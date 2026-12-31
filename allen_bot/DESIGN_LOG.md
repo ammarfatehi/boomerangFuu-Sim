@@ -4479,10 +4479,14 @@ faster training: LEVEL stays 8.
   same line as this morning (.938 against .945), 84 s where it took 10 min on a full PC. `test_gate.py`. ALLEN_OLD_EXAM=1: all in the harness.
 - **Mick's ways through a map** (.3 s a map) were worked out by each of his up to 16 objects a process; now once for all. 100 rounds against him in one process: 52 to 24 s, the same rounds. Scoring gets this too.
 - **Passes are kept for the whole machine** (`~/.bfu_gates.json`), not for each folder.
-- **The line** (`trainq.py`): xs.sh asks for its turn, so every training started with this code is in it. Two trainings and one check at a time, 4.5 GB free before a start, trials of at most 1M first, then the
+- **The line** (`trainq.py`): xs.sh asks for its turn, so every training started with this code is in it. Two trainings and one check at a time, trials of at most 1M first, then the
   folder with fewer runs going, then who came first. A training that ends makes room at once; its own check runs beside the next one. Trainings of older folders are seen and take a place.
   **So: start all runs at once and write no waiting for other sessions' files.** `python3 allen_bot/trainq.py` shows what runs, what waits and for how long there is work; QUEUE_FIRST=1 goes ahead,
   ALLEN_QUEUE=off does not ask. To take a run out: end its xs.sh. `test_trainq.py`.
+- **Its first rule for memory was wrong.** 4.5 GB free, whatever the run: that fits our seven-bot runs (4.3 GB). At 16:00 it let in two leagues of 46 bots, 6.7 GB each (the main session's measurement: the
+  trainer 1.8, each of the six workers .82, swap included), and WSL hung for 7 minutes. Now a run asks for what its workers and the nets in its pool will take; what the running ones have not taken yet is
+  counted as gone, and 1 GB of memory and swap has to stay over. Two with seven bots go together, two with 46 do not, nor one of each. `trainq.py` shows what each run holds. A folder with the first version:
+  copy the new `trainq.py` into it (nothing else; it reads POOL and WORKERS from the environment), while none of its runs waits.
 - **Tried for real:** QT_1 to QT_3 (150k steps from PC_s55), started within 2 s of each other: checks and trainings one after the other, all three gates PASS, QT_2 and QT_3 took over the pass of QT_1, never
   below 2 GB free where I looked (with eight test processes beside them), no ticket left at the end. What a check before a run still costs: 1:50 with the gate, 1:10 to 1:30 when the pass is known.
 

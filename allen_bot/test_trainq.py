@@ -19,9 +19,16 @@ def ticket(pid, state="wait", t=0.0, folder="a", total=8_000_000, first=False, k
     return dict(kind=kind, name=f"R{pid}", folder=folder, pid=pid, born=0.0, t=t, total=total, first=first, state=state, since=since)
 
 
-def nexts(all_, ps=None, now=1000.0, gb=9.0):
+def nexts(all_, ps=None, now=1000.0, gb=9.0, swap=3.0):
     """whose turn it is"""
-    return [t["pid"] for t in all_ if t["state"] == "wait" and q.turn(t, all_, ps or {}, now, gb)[0]]
+    return [t["pid"] for t in all_ if t["state"] == "wait" and q.turn(t, all_, ps or {}, now, (gb, swap))[0]]
+
+
+@pytest.fixture(autouse=True)
+def full(monkeypatch):
+    """Whatever runs has taken all its memory, but where a test says otherwise. These processes are made up."""
+    had = q.taken; monkeypatch.setattr(q, "taken", lambda pid, ps: 999.0)
+    return had
 
 
 def test_who_is_next(monkeypatch):
@@ -33,21 +40,50 @@ def test_who_is_next(monkeypatch):
     assert nexts([run, a, b, c, ticket(4, t=4, total=300_000)]) == [4]  # a trial of some minutes
     assert nexts([run, a, b, c, ticket(5, t=5, first=True)]) == [5]
     assert nexts([run, ticket(8, "run", folder="b"), a, b, c]) == []  # both places are taken
-    assert "R9, R8" in q.turn(a, [run, ticket(8, "run"), a], {}, 1000.0, 9.0)[1]
+    assert "R9, R8" in q.turn(a, [run, ticket(8, "run"), a], {}, 1000.0, (9.0, 3.0))[1]
 
 
 def test_a_training_needs_memory_and_the_one_before_must_have_taken_its_own(monkeypatch):
     monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False)
-    a = ticket(1)
-    assert nexts([a], gb=4.4) == [] and nexts([a], gb=4.6) == [1] and "4.4 GB free" in q.turn(a, [a], {}, 1000.0, 4.4)[1]
+    a = {**ticket(1), "need": 4.5}
+    assert nexts([a], gb=4.4) == [] and nexts([a], gb=4.6) == [1] and "4.4 GB free, 4.5 needed" in q.turn(a, [a], {}, 1000.0, (4.4, 3.0))[1]
+    assert nexts([a], gb=4.6, swap=0.5) == [] and nexts([a], gb=5.6, swap=0.0) == [1]  # a full swap is a warning: something has to stay over
     assert nexts([ticket(9, "run", since=950.0), a]) == [] and nexts([ticket(9, "run", since=900.0), a]) == [1]
+
+
+def pool(bots, workers=6):
+    return f"python -m allen_bot.train_ppo --total 8 --out runs/xs/X --pool-ckpts mickbot juker aimbot:1.0 {' '.join(f'n/{k}.pt' for k in range(bots - 3))} --pool-weights {'1 ' * bots}--envs 384 --workers {workers} --seed 1"
+
+
+def test_a_big_league_needs_more_than_seven_bots():
+    """Measured on the PC, with swap: 7 bots 4.3 GB, 46 bots 6.7"""
+    assert abs(q.need(pool(7).split()) - 4.3) < 0.15 and abs(q.need(pool(46).split()) - 6.7) < 0.15
+    assert q.need(pool(46, 3).split()) < 4.5 and q.need([]) == q.need(["--workers", "6"]) > 4
+
+
+def test_two_big_leagues_never_together(monkeypatch):
+    """2026-12-30, 16:00: ST_1 and ST_2, 46 bots each, in 12 GB. The second came 90 s after the first, which had not taken all of its memory."""
+    monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False); big, small = q.need(pool(46).split()), q.need(pool(7).split())
+    held = {}; monkeypatch.setattr(q, "taken", lambda pid, ps: held.get(pid, 0.0))
+    run, me = lambda n: {**ticket(9, "run", since=800.0), "need": n}, lambda n: {**ticket(1), "need": n}
+    assert nexts([me(big)], gb=9.2) == [1]
+    held[9] = 1.5; assert nexts([run(big), me(big)], gb=9.2 - 1.5) == [] and "take 5.3 more), 6.8 needed" in q.turn(me(big), [run(big), me(big)], {}, 1000.0, (7.7, 3.0))[1]
+    held[9] = big; assert nexts([run(big), me(big)], gb=9.2 - big) == [] and nexts([run(big), me(small)], gb=9.2 - big) == []
+    for had in (0.0, 1.5, small):  # two with seven bots fit, however far the first one is
+        held[9] = had; assert nexts([run(small), me(small)], gb=9.2 - had) == [1]
+    held[9] = 1.5; old = {k: v for k, v in run(0).items() if k != "need"}  # a ticket of the first version, and a training without one: their command says it
+    assert nexts([old, me(small)], {9: (1, 0.0, "bash xs.sh"), 10: (9, 0.0, pool(46))}, gb=7.7) == [] and nexts([old, me(small)], {9: (1, 0.0, "bash xs.sh"), 10: (9, 0.0, pool(7))}, gb=7.7) == [1]
+    held[10] = 1.5; assert nexts([me(small)], {10: (1, 800.0, pool(46))}, gb=7.7) == [] and nexts([me(small)], {10: (1, 800.0, pool(7))}, gb=7.7) == [1]
+    held[9] = 0.5; assert nexts([{**ticket(9, "run", kind="check"), "procs": 4}, me(small)], gb=5.5) == [] and nexts([{**ticket(9, "run", kind="check"), "procs": 2}, me(small)], gb=5.5) == [1]
+    held[9] = 1.5; c = ticket(2, kind="check"); assert q.turn(c, [run(big), c], {}, 1000.0, (7.7, 3.0))[0] == 2  # 2.5 GB is what the league leaves
+    monkeypatch.setenv("ALLEN_QUEUE_GB", "8"); assert nexts([me(small)], gb=7.9) == [] and nexts([me(small)], gb=8.1, swap=0.0) == [1]
 
 
 def test_checks_one_at_a_time_beside_the_trainings():
     a, b = ticket(1, kind="check", t=1), ticket(2, kind="check", t=2)
     full = [ticket(8, "run"), ticket(9, "run")]
     assert nexts([*full, a, b]) == [1] and nexts([*full, ticket(3, "run", kind="check"), a, b]) == []
-    assert [q.turn(a, [a], {}, 0.0, gb)[0] for gb in (5.0, 2.0, 1.0)] == [4, 2, 0]  # fewer processes when memory is short
+    assert [q.turn(a, [a], {}, 0.0, (gb, 3.0))[0] for gb in (5.0, 2.0, 1.0)] == [4, 2, 0]  # fewer processes when memory is short
     assert nexts([ticket(7, "run", kind="check"), ticket(1)]) == [1]  # a check takes no place of a training
 
 
@@ -59,6 +95,20 @@ def test_trainings_without_a_ticket_are_seen():
     assert q.strangers(ps, [A]) == [(21, 500.0, "B")] and len(q.strangers(ps, [])) == 2  # with its ticket gone A still counts, once
     c = ticket(3)
     assert nexts([A, c], ps) == [] and nexts([c], {k: v for k, v in ps.items() if k >= 20}) == [3] and nexts([c], {k: v for k, v in ps.items() if k >= 20}, now=550.0) == []
+
+
+@pytest.mark.skipif(not Path("/proc/meminfo").exists(), reason="Linux")
+def test_memory_is_counted_with_everything_below(full, tmp_path):
+    """A shell that starts a Python that takes 60 MB"""
+    p = subprocess.Popen(["bash", "-c", f"{sys.executable} -I -c \"x = bytearray(b'1' * 60_000_000); open('{tmp_path}/there', 'w').close(); import time; time.sleep(30)\"; true"])
+    try:
+        for _ in range(100):
+            if (tmp_path / "there").exists(): break
+            time.sleep(0.1)
+        assert 0.06 < full(p.pid, q.processes()) < 0.1 and full(2 ** 22 + 5, {}) == 0.0
+        gb, swap = q.free_gb(); assert 0 < gb < 999 and 0 <= swap < 999
+    finally:
+        subprocess.run(["pkill", "-P", str(p.pid)]); p.kill()
 
 
 @unix
@@ -102,12 +152,12 @@ def test_runs_take_turns_and_a_dead_one_frees_its_place(tmp_path):
 def test_the_one_who_waits_goes_when_its_owner_is_gone(tmp_path):
     env = {**os.environ, "ALLEN_QUEUE_DIR": str(tmp_path), "ALLEN_QUEUE_GB": "99999", "ALLEN_QUEUE_SLOTS": "50"}; env.pop("ALLEN_QUEUE", None)
     owner = subprocess.Popen(["sleep", "60"])
-    t = subprocess.Popen([sys.executable, "-I", str(HERE), "take", "train", "x", "--pid", str(owner.pid)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    t = subprocess.Popen([sys.executable, "-I", str(HERE), "take", "train", "x", "--pid", str(owner.pid), "--total", "5", "--", *pool(46).split()[3:]], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     for _ in range(100):
         if list(tmp_path.glob("train-*.json")): break
         time.sleep(0.1)
     s = subprocess.run([sys.executable, "-I", str(HERE)], env=env, capture_output=True, text=True).stdout
-    assert "waits    x" in s and "needed" in s
+    assert "waits    x" in s and "needed" in s and "6.8 GB, about" in s
     owner.kill(); owner.wait()
     out, err = t.communicate(timeout=30)
     assert t.returncode == 1 and out.strip() == "0" and "x waits (train)" in err and not list(tmp_path.glob("train-*.json"))
@@ -117,9 +167,9 @@ def test_status_adds_up_the_work(tmp_path, monkeypatch):
     """One halfway (4M at 5000/s left: 13 min), one that has said nothing yet (8M: 27 min less the 2 since its start), one that waits (6M: 20 min)."""
     d = tmp_path / "runs/xs/R1"; d.mkdir(parents=True); (d / "metrics.jsonl").write_text('{"step": 1, "sps": 1.0}\n{"step": 4000000, "sps": 5000.0}\n')
     now = 10_000.0; T = [dict(kind="train", name=f"R{k}", folder=str(tmp_path), pid=k, born=0.0, t=float(k), total=n, first=False, state=s, since=now - 120) for k, n, s in ((1, 8_000_000, "run"), (2, 8_000_000, "run"), (3, 6_000_000, "wait"))]
-    monkeypatch.setattr(q, "processes", dict); monkeypatch.setattr(q, "tickets", lambda ps: list(all_)); monkeypatch.setattr(q, "locked", contextlib.nullcontext); monkeypatch.setattr(q.time, "time", lambda: now); monkeypatch.setattr(q, "free_gb", lambda: 3.0)
+    monkeypatch.setattr(q, "processes", dict); monkeypatch.setattr(q, "tickets", lambda ps: list(all_)); monkeypatch.setattr(q, "locked", contextlib.nullcontext); monkeypatch.setattr(q.time, "time", lambda: now); monkeypatch.setattr(q, "free_gb", lambda: (3.0, 1.0))
     all_ = T; s = q.status().splitlines()
-    assert " 50%, about 13 min left" in s[0] and "since 2 min" in s[1] and "6M, about 20 min once it runs; running: R1, R2" in s[2] and s[3] == "work for about 0.5 h more (3.0 GB free)"
+    assert " 50%, about 13 min left" in s[0] and "GB" not in s[0] and "since 2 min" in s[1] and "6M, 0.0 GB, about 20 min once it runs; running: R1, R2" in s[2] and s[3] == "work for about 0.5 h more (3.0 GB free)"
     all_ = [{**T[2], "kind": "check"}]; assert q.status().splitlines()[-1] == "nothing trains, the next ones are being checked"
     all_ = []; assert q.status() == "nothing trains and nothing waits: the machine is free"
 

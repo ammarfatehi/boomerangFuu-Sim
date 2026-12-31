@@ -5,12 +5,14 @@ ran in 10 of 18.5 hours, and in 3.6 of those hours one was waiting. Now xs.sh as
 start all runs at once (`&`, or one job each), every one begins when a place is free. Do not wait for other sessions' files any more.
 
   python3 allen_bot/trainq.py                                   what runs, what waits, until when there is work
-  python3 allen_bot/trainq.py take train|check NAME --pid PID [--total N]     waits for its turn (xs.sh does this). Prints how many processes it may use.
+  python3 allen_bot/trainq.py take train|check NAME --pid PID [--total N] [-- the arguments of train_ppo]     waits for its turn (xs.sh does this). Prints how many processes it may use.
   python3 allen_bot/trainq.py give train|check --pid PID        done (a ticket also ends with its process)
 
-A machine has 2 places for trainings and 1 for the checks around them. A training needs 4.5 GB free (Linux) and starts at least 90 s after the last one, which by then has taken its memory.
+A machine has 2 places for trainings and 1 for the checks around them. A training starts when what it will take (`need`: by its workers and the nets in its pool, 4.3 GB with 7 bots, 6.7 with 46)
+fits into the free memory, less what the runs that go already will still take, and 1 GB of memory and swap stays over (Linux). And at least 90 s after the last one.
+(The first version asked for 4.5 GB whatever the run: on 2026-12-30 at 16:00 it let two leagues of 46 in, 13.4 GB, and WSL hung for 7 minutes.)
 Who is next: trials (1M decisions at most), then QUEUE_FIRST=1, then the folder that has fewer trainings running, then who came first.
-Trainings that did not ask (older folders) are seen and take a place too. ALLEN_QUEUE=off: do not ask. ALLEN_QUEUE_SLOTS, ALLEN_QUEUE_GB: other numbers.
+Trainings that did not ask (older folders) are seen and take a place too. ALLEN_QUEUE=off: do not ask. ALLEN_QUEUE_SLOTS: other places; ALLEN_QUEUE_GB: this much has to be free, whatever the run.
 Only the standard library, and nothing from allen_bot: it also has to run when a build is broken."""
 from __future__ import annotations
 
@@ -27,6 +29,9 @@ from pathlib import Path
 TRIAL = 1_000_000  # decisions
 SETTLE = 90  # s until a training has the memory it needs
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
+CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
+OVER = 1.0  # GB of memory and swap that have to stay free
+TRAINER, WORKER, NET = 1.85, 0.38, 0.0103  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers)
 
 
 def home() -> Path:
@@ -37,12 +42,59 @@ def slots(kind: str) -> int:
     return int(os.environ.get("ALLEN_QUEUE_SLOTS", 2)) if kind == "train" else 1
 
 
-def free_gb() -> float:
-    """What can still be taken; not measured on a Mac (no limit of 12 GB there)."""
+def free_gb() -> tuple[float, float]:
+    """(memory, swap) that can still be taken; not measured on a Mac (no limit of 12 GB there)."""
     try:
-        return int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) / 1e6
+        t = Path("/proc/meminfo").read_text()
+        return tuple(int(re.search(k + r":\s+(\d+)", t).group(1)) / 1e6 for k in ("MemAvailable", "SwapFree"))
     except (OSError, AttributeError):
+        return 999.0, 999.0
+
+
+def need(args: list[str]) -> float:
+    """GB a training with these arguments will take in all"""
+    def after(flag):
+        at = args.index(flag) + 1 if flag in args else len(args)
+        return args[at:next((i for i in range(at, len(args)) if args[i].startswith("--")), len(args))]
+    scripted = lambda x: x in ("mickbot", "juker", "jukers") or x.startswith(("aimbot:", "fighter:", "commit:"))
+    w = after("--workers")
+    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (WORKER + NET * sum(not scripted(x) for x in after("--pool-ckpts")))
+
+
+def own_args() -> list[str]:
+    """An xs.sh from before this passes no arguments, but its settings are in the environment."""
+    return ["--workers", os.environ.get("WORKERS", "6"), "--pool-ckpts", *os.environ.get("POOL", "").split()]
+
+
+def taken(pid: int, ps: dict) -> float:
+    """GB that this process and all below it hold, swap included. Without /proc: everything it will ever need."""
+    if not Path("/proc/meminfo").exists():
         return 999.0
+    below = {}
+    for p, (up, _, _) in ps.items():
+        below.setdefault(up, []).append(p)
+    todo, kb = [pid], 0
+    while todo:
+        p = todo.pop()
+        todo += below.get(p, [])
+        with contextlib.suppress(OSError):
+            kb += sum(int(x) for x in re.findall(r"^(?:RssAnon|VmSwap):\s+(\d+)", Path(f"/proc/{p}/status").read_text(), re.M))
+    return kb / 1e6
+
+
+def to_come(all_: list[dict], ps: dict) -> float:
+    """GB that everything that runs will still take: a run that has just begun holds little yet"""
+    s = 0.0
+    for t in all_:
+        if t["state"] == "run":
+            all_of_it = CHECK_TAKES.get(t.get("procs", 4), 2.0) if t["kind"] == "check" else t.get("need") or max([need(c.split()) for c in cmds(t["pid"], ps)], default=need(["--workers", "6"]))
+            s += max(0.0, all_of_it - taken(t["pid"], ps))
+    return s + sum(max(0.0, need(ps[pid][2].split()) - taken(pid, ps)) for pid, _, _ in strangers(ps, all_))
+
+
+def cmds(pid: int, ps: dict) -> list[str]:
+    """The trainings right below this process (a ticket of an older trainq.py does not say what its run needs)"""
+    return [c for up, _, c in ps.values() if up == pid and "allen_bot.train_ppo" in c]
 
 
 def processes() -> dict[int, tuple[int, float, str]]:
@@ -107,7 +159,7 @@ def strangers(ps: dict, mine: list[dict]) -> list[tuple[int, float, str]]:
     return out
 
 
-def turn(me: dict, all_: list[dict], ps: dict, now: float, gb: float) -> tuple[int, str]:
+def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, float]) -> tuple[int, str]:
     """(processes it may use, "") when it is my turn, else (0, why not)"""
     same = [t for t in all_ if t["kind"] == me["kind"]]
     run, wait = [t for t in same if t["state"] == "run"], [t for t in same if t["state"] == "wait"]
@@ -116,7 +168,8 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, gb: float) -> tuple[i
             return 0, f"the check of {run[0]['name']} is running"
         if wait and wait[0]["pid"] != me["pid"]:
             return 0, f"{wait[0]['name']} came first"
-        n = next((n for need, n in CHECK_GB if gb >= need), 0)
+        gb = free[0] - to_come(all_, ps)
+        n = next((n for least, n in CHECK_GB if gb >= least), 0)
         return n, "" if n else f"{gb:.1f} GB free, {CHECK_GB[-1][0]} needed"
     other = strangers(ps, all_)
     if len(run) + len(other) >= slots("train"):
@@ -127,11 +180,15 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, gb: float) -> tuple[i
     last = max([t["since"] for t in run] + [x[1] for x in other], default=0)
     if now - last < SETTLE:
         return 0, "the last one is still taking its memory"
-    need = float(os.environ.get("ALLEN_QUEUE_GB", 4.5))
-    return (1, "") if gb >= need else (0, f"{gb:.1f} GB free, {need:g} needed")
+    late = to_come(all_, ps)
+    gb, fixed = free[0] - late, os.environ.get("ALLEN_QUEUE_GB")
+    least = float(fixed) if fixed else me.get("need") or need(["--workers", "6"])
+    if gb < least:
+        return 0, f"{gb:.1f} GB free" + (f" (the runs that go take {late:.1f} more)" if late >= 0.1 else "") + f", {least:.1f} needed"
+    return (1, "") if fixed or gb + free[1] >= least + OVER else (0, f"{gb:.1f} GB and {free[1]:.1f} of swap free, {least + OVER:.1f} needed")
 
 
-def take(kind: str, name: str, pid: int, total: int = 0, every: float = 5.0) -> int:
+def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None = None, every: float = 5.0) -> int:
     """Waits until it is this one's turn -> processes it may use. 0: its owner is gone"""
     say = lambda s: print(f"queue {time.strftime('%H:%M')}: {name} {s}", file=sys.stderr, flush=True)
     ps = processes()
@@ -139,6 +196,8 @@ def take(kind: str, name: str, pid: int, total: int = 0, every: float = 5.0) -> 
         return 0
     t0 = time.time()
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
+    if kind == "train":
+        me["need"] = round(need(args or own_args()), 2)
     with locked():
         save(me)
     told = None
@@ -150,7 +209,7 @@ def take(kind: str, name: str, pid: int, total: int = 0, every: float = 5.0) -> 
                 return 0
             n, why = turn(me, all_, ps, time.time(), free_gb())
             if n:
-                save({**me, "state": "run", "since": time.time()})
+                save({**me, "state": "run", "since": time.time(), "procs": n})
         if n:
             if time.time() - t0 > 60:
                 say(f"has its turn after {(time.time() - t0) / 60:.0f} min")
@@ -187,22 +246,22 @@ def status() -> str:
     for pid, born, n in strangers(ps, all_):
         with contextlib.suppress(OSError):
             m = re.search(r"--total (\d+)", ps[pid][2])
-            run.append(dict(name=n, folder=os.readlink(f"/proc/{pid}/cwd") if Path("/proc").is_dir() else "?", total=int(m.group(1)) if m else 0, since=born))
+            run.append(dict(name=n, stray=pid, folder=os.readlink(f"/proc/{pid}/cwd") if Path("/proc").is_dir() else "?", total=int(m.group(1)) if m else 0, since=born))
     far = [progress(t) for t in run]
     speed = [p[1] for p in far if p]
     v = sum(speed) / len(speed) if speed else 5000.0
     for t, p in zip(run, far):  # one that has not said anything yet: as fast as the others
         left.append((1 - p[0]) * t["total"] / p[1] / 60 if p else max(0.0, t["total"] / v / 60 - (now - t["since"]) / 60))
-        out.append(f"trains   {t['name']:14s} {Path(t['folder']).name:14s} " + (f"{p[0]:4.0%}, about {left[-1]:.0f} min left" if p else f"since {(now - t['since']) / 60:.0f} min") + ("" if "pid" in t else "   (did not ask)"))
+        out.append(f"trains   {t['name']:14s} {Path(t['folder']).name:14s} " + (f"{p[0]:4.0%}, about {left[-1]:.0f} min left" if p else f"since {(now - t['since']) / 60:.0f} min") + (f", {took:.1f} GB" if (took := taken(t.get("pid", t.get("stray")), ps)) < 900 else "") + ("" if "pid" in t else "   (did not ask)"))
     for t in all_:
         if t["kind"] == "train" and t["state"] == "wait":
             left.append(t["total"] / v / 60)
-            out.append(f"waits    {t['name']:14s} {Path(t['folder']).name:14s} {t['total'] / 1e6:g}M, about {left[-1]:.0f} min once it runs; {turn(t, all_, ps, now, free_gb())[1] or 'starts now'}")
+            out.append(f"waits    {t['name']:14s} {Path(t['folder']).name:14s} {t['total'] / 1e6:g}M, {t.get('need') or 0:.1f} GB, about {left[-1]:.0f} min once it runs; {turn(t, all_, ps, now, free_gb())[1] or 'starts now'}")
     out += [f"{'checks  ' if t['state'] == 'run' else 'to check'} {t['name']:14s} {Path(t['folder']).name}" for t in all_ if t["kind"] == "check"]
     if not any(x.startswith(("trains", "waits")) for x in out):
         return "\n".join(out + ["nothing trains, the next ones are being checked" if out else "nothing trains and nothing waits: the machine is free"])
     end = sum(left) / slots("train") if len(left) > 1 else sum(left)
-    return "\n".join(out + [f"work for about {max([end, *left[:slots('train')]], default=0) / 60:.1f} h more ({free_gb():.1f} GB free)"])
+    return "\n".join(out + [f"work for about {max([end, *left[:slots('train')]], default=0) / 60:.1f} h more ({free_gb()[0]:.1f} GB free)"])
 
 
 def main() -> int:
@@ -215,13 +274,15 @@ def main() -> int:
             a.add_argument("name")
             a.add_argument("--total", type=int, default=0)
         a.add_argument("--pid", type=int, required=True)
-    a = ap.parse_args()
+    argv = sys.argv[1:]
+    cut = argv.index("--") if "--" in argv else len(argv)
+    a = ap.parse_args(argv[:cut])
     if a.do is None:
         print(status())
     elif os.environ.get("ALLEN_QUEUE") == "off":
         print(4 if a.do == "take" else "")
     elif a.do == "take":
-        n = take(a.kind, a.name, a.pid, a.total)
+        n = take(a.kind, a.name, a.pid, a.total, argv[cut + 1:])
         print(n)
         return 0 if n else 1
     else:

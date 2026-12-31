@@ -25,8 +25,8 @@ export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
 D=runs/xs/$NAME; mkdir -p "$D"
 # One line for all sessions (trainq.py): a check waits for the check before it, a training for a free place and free memory. Start all runs at once, they take their turns.
 QUEUE="python3 -I $ROOT/allen_bot/trainq.py"
-turn() {  # train|check -> how many processes it may use, once it is our turn
-  local n; n=$($QUEUE take "$1" "$NAME" --pid $$ --total "$TOTAL")
+turn() {  # train|check [-- the training's arguments: its memory depends on them] -> how many processes it may use, once it is our turn
+  local n; n=$($QUEUE take "$1" "$NAME" --pid $$ --total "$TOTAL" "${@:2}")
   [[ $n =~ ^[1-9]$ ]] || { echo "queue: no answer, $NAME goes on without it" >&2; n=4; }
   echo "$n"
 }
@@ -56,7 +56,7 @@ if [ "$PREFLIGHT" != off ]; then
   p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check
   if [ $rc -ne 0 ] && [ "$PREFLIGHT" = stop ]; then echo "preflight before the run: exit $rc" > "$D/STOPPED.txt"; exit 4; fi
 fi
-turn train > /dev/null
+turn train -- "${ARGS[@]}" > /dev/null
 python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1 &
 pid=$!
 [ "$PREFLIGHT" != off ] && { OMP_NUM_THREADS=1 python -m allen_bot.preflight watch "$D" --pid $pid --mode "$PREFLIGHT" > "$D/watch.log" 2>&1 & }
