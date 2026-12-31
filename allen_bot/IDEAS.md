@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T03:16
+Read up to: 2026-12-31T03:56
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -169,7 +169,9 @@ Read up to: 2026-12-31T03:16
 | 156 | "do we need to retune lambda?" (Quality talk) | in | D257 | .98 worse; .90 ahead by 2.1 over three seeds, so .90 is the default from scratch (Allen); continued runs keep .95 |
 | 157 | "can it generalize which way to push an opponent into the nearest hazard [...] and how far it is", "modifying that distance with like an inverse log", "enemy, then wall, then water [...] a very large number", edge of the map and hot zone as one thing (AURORA session) | open | D258 | next: the count of map kills there says whether there is enough to learn from; then the hazard numbers as an input |
 | 158 | "let's do that new dimension [...] score the existing bots on if they play in the open or fire along the walls, and then find our meta holes" | in | D260 | scored: with walls that have an opening close by (D261) all 14 boxes behind walls are empty |
-| 159 | "take existing good meta bots and then add rewards for being near a wall"; "it pays if there's a wall in between and there's a opening nearby [...] bait them in and go past the wall so you could slash them" | open | D261 | measured: his kills had it, our bots hardly; next: build the pay, count it, train from GA_pat and SA_118 |
-| 160 | "maybe you could throw your boomerang and get it across to the other side" (of the wall, by the opening) | open | D261 | next: after the slash bot of row 159, the same number for a throw |
+| 159 | "take existing good meta bots and then add rewards for being near a wall"; "it pays if there's a wall in between and there's a opening nearby [...] bait them in and go past the wall so you could slash them" | open | D261 | measured: his kills had it, our bots hardly; next: SPEC_WALLS row 1, from GA_pat (Allen's go) |
+| 160 | "maybe you could throw your boomerang and get it across to the other side" (of the wall, by the opening) | open | D261 | next: SPEC_WALLS rows 3 to 5, two throwing bots |
 | 161 | "how it chooses which direction and how far each player would fly [...] multiple distances, one for like left, one for center, one for right" (after a clash; AURORA session) | open | D258 | next: that session works out the push of a clash for its hazard numbers |
 | 162 | "Should we also test like 0.85 and 0.8 for lambda?" | running | D257 | six runs from scratch to 6M on the laptop, against the three of .90 |
+| 163 | "determine what it really means to have a wall sandwich in between. Like how far can you be?"; 4 units "might be too little", further for a throw; "evaluate on my trace" | open | D261 | next: SPEC_WALLS rows 2, 6, 7: measure on his rounds and our recordings |
+| 164 | "maybe we should be providing multiple distances, one for like left, one for center, one for right"; "every like 15 degrees or something is a new number for the distance. So kind of like raise" (AURORA session) | running | D262 | built as left, center, right; that session tests it on maps it never saw |

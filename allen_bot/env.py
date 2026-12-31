@@ -52,7 +52,8 @@ SLASH_CD_S = 0.66
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
 FALL = "fall_kill"  # D262: per kill by water, a cliff or the border of the map; not by the zone (he would wait for it) nor by a gate
 CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+WALLS = ("wall_slash", "wall_far", "wall_close")  # D263: a kill after a second (of the last two) behind a wall with an opening close by: by slash, by our disc on its way out from afar (all of it from 6 on, nothing within 4), the same from up close (CLOSE)
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, *WALLS, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
@@ -189,6 +190,12 @@ class AllenVecEnv:
         if "look" in self.bias:  # pay learned from clips (clipreward.py)
             from allen_bot.clipreward import ClipReward
             self.look = ClipReward(os.environ["ALLEN_CLIP_REWARD"], num_envs)
+        self.sand = None
+        if set(self.bias) & set(WALLS):  # D263
+            if learner_seats != 1 or self.active_players != 2:
+                raise ValueError("the wall pays are for duels")
+            from allen_bot.walltab import Sandwich
+            self.sand, self._odd = Sandwich(num_envs, self.arena_infos, self.arena_wh, self.arena_walls), False
         self.events = None
         if self.grid or set(self.bias) & {*RATES, *ONCE}:
             if learner_seats != 1 or self.active_players != 2:
@@ -745,7 +752,13 @@ class AllenVecEnv:
             hit = (stats[:, L:self.active_players, 5] > 0) & self._was_stunned[:, L:self.active_players]
             add("combo", killed & hit.any(1)[:, None])
             self._was_stunned = np.where(live[:, None], obs2[:, :, 11] > 0.5, self._was_stunned)
-        if "back_kill" in b or set(CLOSE) & set(b):
+        if self.sand is not None and killed.any():  # before the places of this tick go in: what was so until the kill
+            disc, far = killed[:, 0] & (stats[:, 1, 5] > 0) & ~self._was_back[:, 0], self._apart[:, 0]; slash, throw, wall = self.sand.share().T
+            throw = np.where(self.sand.last(), wall, throw)  # hit him with the wall still between us, off another wall: then this wall was one to use
+            for k, x in (("wall_slash", killed[:, 0] * (stats[:, 1, 6] > 0) * slash), ("wall_far", disc * throw * np.clip((far - 4.0) / 2.0, 0.0, 1.0)), ("wall_close", disc * throw * np.clip((6.0 - far) / 2.5, 0.0, 1.0))):
+                if k in b:
+                    add(k, x[:, None])
+        if "back_kill" in b or {*CLOSE, *WALLS} & set(b):
             hit, near = killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None], np.clip((6.0 - self._apart) / 2.5, 0.0, 1.0)
             for k, x in (("back_kill", hit & self._was_back), ("back_close", hit * self._was_back * near), ("out_close", hit * ~self._was_back * near)):
                 if k in b:
@@ -753,9 +766,13 @@ class AllenVecEnv:
             d = obs2[:, :L, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(self.N, L, N_DISC, V2_DISC_W)
             back = ((d[..., 6] > 0.5) & (d[..., 7] > 0.5) & (d[..., 9] > 0.5)).any(-1)
             self._was_back = np.where(live[:, None], back, self._was_back)
-            if set(CLOSE) & set(b):
+            if {*CLOSE, *WALLS} & set(b):
                 pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
                 self._apart = np.where(live[:, None], np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1), self._apart)
+                if self.sand is not None:
+                    self._odd = not self._odd
+                    if self._odd:  # 30 looks a second
+                        self.sand.add(self.sand.look(self.get_arena_indices(), *(self.arena_centers[self.get_arena_indices()] + pos[:, k] for k in (0, 1))), live & ~fin)
         if FALL in b:  # column 3: water, cliff, border, and crushed by a gate, who does neither fall nor stand outside
             add(FALL, killed & ((stats[:, L:self.active_players, 3] > 0) & self._off[:, L:self.active_players]).any(1)[:, None])
             self._off = np.where(live[:, None], ((obs2[:, :, 12] > 0.5) | (self._oob_side_next[:, :, 5] > 0.5)) & ~fin[:, None], self._off)
@@ -791,6 +808,8 @@ class AllenVecEnv:
                 x[new] = 0.0
             if self.events is not None:
                 self.events.reset(fin)
+            if self.sand is not None:
+                self.sand.reset(new)
 
     def _update_opp_cooldowns(self, obs_next: np.ndarray, fin: np.ndarray) -> None:
         if self.obs_version != 2:
