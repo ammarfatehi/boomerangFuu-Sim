@@ -59,7 +59,11 @@ def taught(router: Router, path: str, sharp: float = 200.0) -> None:
     d = torch.load(path, map_location="cpu", weights_only=True)
     if d["kind"] != "own":
         raise ValueError(f"{path}: kind {d['kind']}, only a net of its own can be put into another bot")
-    router.load_state_dict(d["router"])
+    sd, k = dict(d["router"]), "enc.trunk.0.weight"; old, want = sd[k], router.enc.trunk[0].weight.shape[1]
+    if want - old.shape[1] == N_GOALS and not hasattr(router.enc, "style_gate") and not hasattr(router.enc, "edge_input"):  # taught before D204: the last inputs of the places (does a dash there fit) are new to him and stay without a word
+        from allen_bot.recall import SEER_W
+        i = old.shape[1] - SEER_W * hasattr(router.enc, "seer"); sd[k] = torch.cat([old[:, :i], old.new_zeros(len(old), N_GOALS), old[:, i:]], 1)
+    router.load_state_dict(sd)
     with torch.no_grad():
         router.head.weight.mul_(sharp); router.head.bias.mul_(sharp)
     for p in router.parameters():

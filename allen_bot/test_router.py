@@ -83,6 +83,16 @@ def test_the_workers_carry_both_memories_and_training_sees_what_was_played(monke
         env.close()
 
 
+def test_a_router_taught_before_the_dash_inputs_says_what_it_said(tmp_path):
+    """D267: 13 inputs are new since; the old ones keep their places, the prediction net's come after them."""
+    from allen_bot.recall import SEER_W; from allen_bot.router import taught
+    a, b = _net(seer=32).actor_enc.router, _net(seer=32).actor_enc.router; k = "enc.trunk.0.weight"; n = a.enc.trunk[0].in_features; at = n - SEER_W - G.N_GOALS
+    with torch.no_grad(): a.enc.trunk[0].weight.normal_(0, .05); a.head.weight.normal_(); a.enc.trunk[0].weight[:, at:at + G.N_GOALS] = 0
+    sd = a.state_dict(); old = {**sd, k: torch.cat([sd[k][:, :at], sd[k][:, at + G.N_GOALS:]], 1)}; torch.save({"kind": "own", "router": old, "net": "x"}, tmp_path / "o.pt"); taught(b, str(tmp_path / "o.pt"), sharp=1.0)
+    o = torch.randn(6, D); np.testing.assert_allclose(a.step(o, None)[0].detach(), b.step(o, None)[0].detach(), atol=1e-5)
+    other = o.clone(); other[:, -G.N_GOALS:] += 5; np.testing.assert_allclose(b.step(o, None)[0].detach(), b.step(other, None)[0].detach(), atol=1e-5)  # the 13 are the last of his inputs, and say nothing to him
+
+
 def test_a_taught_router_goes_in_as_it_is(tmp_path):
     from allen_bot.router import taught
     a, b = _net(seer=0), _net(seer=0); torch.manual_seed(3); r = a.actor_enc.router
