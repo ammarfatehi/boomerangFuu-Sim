@@ -54,7 +54,10 @@ SLASH_CD_S = 0.66
 FALL = "fall_kill"  # D262: per kill by water, a cliff or the border of the map; not by the zone (he would wait for it) nor by a gate
 CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
 WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill after a second (of the last two) behind a wall with an opening close by: by slash, by our disc on its way out from afar (all of it from 6 on, nothing within 4), the same from up close (CLOSE), by our disc on its way out after a bounce (half of it for that, half for the wall)
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, *WALLS, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+# one box of the playstyle grid each: a kill with this weapon, from this far, in the open or from behind a useful wall
+BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map") for r in ("far", "close") for p in ("open", "wall"))
+PLACED = (*CLOSE, *WALLS, *BOXES)  # these need to know how far apart the two were a tick ago
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
@@ -193,7 +196,7 @@ class AllenVecEnv:
             from allen_bot.clipreward import ClipReward
             self.look = ClipReward(os.environ["ALLEN_CLIP_REWARD"], num_envs)
         self.sand = None
-        if set(self.bias) & set(WALLS):  # D263
+        if set(self.bias) & {*WALLS, *BOXES}:  # D263
             if learner_seats != 1 or self.active_players != 2:
                 raise ValueError("the wall pays are for duels")
             from allen_bot.walltab import Sandwich
@@ -764,9 +767,17 @@ class AllenVecEnv:
             for k, x in (("wall_slash", killed[:, 0] * (stats[:, 1, 6] > 0) * slash), ("wall_far", disc * throw * np.clip((far - 4.0) / 2.0, 0.0, 1.0)), ("wall_close", disc * throw * np.clip((6.0 - far) / 2.5, 0.0, 1.0))):
                 if k in b:
                     add(k, x[:, None])
+            if any(k in b for k in BOXES):
+                one = lambda c: stats[:, 1, c] > 0
+                bounced, back = self.vec.get_tick_extra()[:, 0, 6] > 0, self._was_back[:, 0]; kill = killed[:, 0]
+                how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6))
+                span = dict(far=np.clip((far - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - far) / 2.5, 0.0, 1.0)); behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, map=0.3 + 0.7 * wall)
+                for k in BOXES:
+                    if k in b:
+                        _, w, r, p = k.split("_"); add(k, (how[w] * span[r] * (behind[w] if p == "wall" else 1.0))[:, None])
             if "wall_bank" in b:
                 add("wall_bank", (disc * (self.vec.get_tick_extra()[:, 0, 6] > 0) * (0.5 + 0.5 * throw))[:, None])
-        if "back_kill" in b or {*CLOSE, *WALLS} & set(b):
+        if "back_kill" in b or set(PLACED) & set(b):
             hit, near = killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None], np.clip((6.0 - self._apart) / 2.5, 0.0, 1.0)
             for k, x in (("back_kill", hit & self._was_back), ("back_close", hit * self._was_back * near), ("out_close", hit * ~self._was_back * near)):
                 if k in b:
@@ -774,7 +785,7 @@ class AllenVecEnv:
             d = obs2[:, :L, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(self.N, L, N_DISC, V2_DISC_W)
             back = ((d[..., 6] > 0.5) & (d[..., 7] > 0.5) & (d[..., 9] > 0.5)).any(-1)
             self._was_back = np.where(live[:, None], back, self._was_back)
-            if {*CLOSE, *WALLS} & set(b):
+            if set(PLACED) & set(b):
                 pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
                 self._apart = np.where(live[:, None], np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1), self._apart)
                 if self.sand is not None:

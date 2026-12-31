@@ -64,6 +64,22 @@ def test_the_env_pays_the_right_kill(monkeypatch):
     e._bias_pay(np.zeros_like(stats), np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, ~fin); assert not e.sand.ring.any()  # a new round starts from nothing
 
 
+def test_each_box_pays_its_own_kill_only(monkeypatch):
+    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import BOXES, AllenVecEnv
+    assert len(BOXES) == 20; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
+    #  0 slash 3 | direct: 1 from 7, 2 from 3 | bounced: 3 from 7, 4 from 3 | recalled: 5 from 7, 6 from 3 (it bounced before) | map: 7 far, 8 close by the zone | 9 his kill | 10 direct from 5 | 11 slash, no kill of mine
+    dist = [3, 7, 3, 7, 3, 7, 3, 7, 3, 3, 5, 3]; col = [6, 5, 5, 5, 5, 5, 5, 3, 4, 6, 5, 6]; stats = np.zeros((n, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[[9, 11], 0, 0] = 0; stats[np.arange(n), 1, col] = 1
+    extra = np.zeros((n, 6, 7)); extra[[3, 4, 6], 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices()))()
+    def pays(k, share):
+        e.bias = {k: 1.0}; e.sand.ring[:] = 0; e.sand.ring[:, :int(30 * share)] = 1; e.sand.i = 40; e._apart[:, 0] = dist; e._was_back[:, 0] = np.isin(np.arange(n), (5, 6))
+        x = e._bias_pay(stats, np.zeros_like(e.obs), up, np.ones((n, 1), bool), np.ones(n, bool), wh, np.zeros(n, bool))[:, 0]; return {i: round(float(v), 3) for i, v in enumerate(x) if v}
+    want = dict(slash_far={}, slash_close={0: 1}, direct_far={1: 1, 10: .5}, direct_close={2: 1, 10: .4}, bounce_far={3: 1}, bounce_close={4: 1}, recall_far={5: 1}, recall_close={6: 1}, map_far={7: 1}, map_close={8: 1})
+    for k, w in want.items():
+        assert pays(f"box_{k}_open", 0) == w and pays(f"box_{k}_wall", 1) == w  # in the open it asks for nothing; the wall for a full second
+        assert pays(f"box_{k}_wall", 0) == ({} if k.split("_")[0] in ("slash", "direct") else {i: round(.3 * v, 3) for i, v in w.items()})
+    e.vec = vec
+
+
 def test_a_missing_table_stops_the_run(monkeypatch, tmp_path):
     monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); monkeypatch.delenv("ALLEN_WALL_BUILD", raising=False); i, a, e = _room(BORDER); w = type("w", (), dict(seg_a=a, seg_dir=e / 10, seg_len=np.full(4, 10.0)))
     with pytest.raises(SystemExit, match="not there yet"): W.WallTable([i], [i["wh"]], [w])

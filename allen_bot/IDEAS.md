@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T03:56
+Read up to: 2026-12-31T06:08
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -175,3 +175,9 @@ Read up to: 2026-12-31T03:56
 | 162 | "Should we also test like 0.85 and 0.8 for lambda?" | running | D257 | at 6M both beat .90 with all three seeds; .80 is the default from scratch (Allen's choice, exam 63.3 against 58.5); .7, .5, .2 and 0 are being trained, then the best at 20M |
 | 163 | "determine what it really means to have a wall sandwich in between. Like how far can you be?"; 4 units "might be too little", further for a throw; "evaluate on my trace" | in | D263 | measured: walk up to 4 to 6 units for a slash, 4 to 8 for a throw; I near the wall (2 to 4), he anywhere |
 | 164 | "maybe we should be providing multiple distances, one for like left, one for center, one for right"; "every like 15 degrees or something is a new number for the distance. So kind of like raise" (AURORA session) | running | D262 | built as left, center, right; that session tests it on maps it never saw |
+| 165 | "Did we train SK117 with this reward? And if not, I think we have to retrain that. [...] Can we try to fill in the rest of these? And can we try to train them all and see if we can get them all?" (the empty boxes of the playstyle grid) | running | D266 | 24 practice bots, one per empty or weak box, each paid only for that box's kill; SPEC_GRID.md has the boxes; score them and redraw the grid |
+| 166 | "add a new column and rename the thrown disk one to direct throw, and then another for bounced throws. [...] I think all of them throw directly, but just check for me" | running | D266 | checked: the specialists throw straight (0 to 3% off a wall), 30 of the all-round bots do not (30 to 92% of their thrown kills bounce); next: the grid drawn with five columns |
+| 167 | "a value for if I dash in the current direction I'm facing right now" (how far the next hazard is; AURORA session) | running | D264 | that session trains the bot with it (EDGE_1) |
+| 168 | "train edge bot on the full league for just 10 million steps [...] just the meta bots", not the tournament bots (AURORA session) | running | D264 | EDGE_1 trains on the laptop; that session scores it |
+| 169 | "If they are clearly worse than our existing ones, then we should just kill the run" | in | D257 | curvewatch.py: 3 points under the worst good run at two marks in a row, or 10 at one; `bfu` does not call it yet |
+| 170 | "carrot doesnt seem to have the navigator working correctly" (ALW_1 unarmed on Enclosed and Maze; Quality session) | open | - | next: that session looks into it; in the Enclosed replay ALW_1 walked to and fro for 15 s with its own disc lying 5 away |

@@ -1,0 +1,79 @@
+name  = "grid_pc"
+where = "pc"
+why   = "D266, IDEAS row 165: one practice bot for every empty box of the playstyle grid"
+idea  = 165
+steps = 5_000_000
+test  = ["--bias", "--init"]
+score = false
+
+[pool]                              # the seven the wall bots trained against, equal time
+"past:laptop:~/src/bfu-wal/walnets/best.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SB_117.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main2.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main0.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main1.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SK_119.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/ALW_1.pt" = 1
+
+[all]
+NAV = 0
+PUSH = 0                            # the start nets do not know the hazard inputs
+PREFLIGHT = "warn"
+SKIP_EVAL = 1
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]
+
+[arms.DMCO]                       # direct, many, close, open; from RW_4
+seeds = [1]
+INIT = "pc:~/src/bfu-clo/league/nets/RW_4.pt"
+args = "--bias box_direct_close_open=0.9 dash=0.01"
+
+[arms.RFFO]                       # recall, few, far, open; from RQ_few
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/RQ_few.pt"
+args = "--bias box_recall_far_open=0.9 dash=-0.01"
+
+[arms.RFCW]                       # recall, few, close, wall; from RQ_few
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/RQ_few.pt"
+args = "--bias box_recall_close_wall=0.9 dash=-0.01"
+
+[arms.RMCW]                       # recall, many, close, wall; from CR_many
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/CR_many.pt"
+args = "--bias box_recall_close_wall=0.9 dash=0.01"
+
+[arms.BFFW]                       # bounce, few, far, wall; from WB_maze
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
+args = "--bias box_bounce_far_wall=0.9 dash=-0.01"
+
+[arms.BMFO]                       # bounce, many, far, open; from WB_maze
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
+args = "--bias box_bounce_far_open=0.9 dash=0.01"
+
+[arms.BFCO]                       # bounce, few, close, open; from WB_maze
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
+args = "--bias box_bounce_close_open=0.9 box_bounce_far_open=0.2 dash=-0.01"
+
+[arms.BMCW]                       # bounce, many, close, wall; from WB_maze
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
+args = "--bias box_bounce_close_wall=0.9 box_bounce_far_open=0.2 dash=0.01"
+
+[arms.MFFW]                       # map, few, far, wall; from MK_push
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"
+args = "--bias box_map_far_wall=0.9 dash=-0.01"
+
+[arms.MMFO]                       # map, many, far, open; from MK_push
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"
+args = "--bias box_map_far_open=0.9 dash=0.01"
+
+[arms.MFCW]                       # map, few, close, wall; from MK_push
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"
+args = "--bias box_map_close_wall=0.9 box_map_close_open=0.3 dash=-0.01"
