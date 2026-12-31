@@ -41,7 +41,7 @@ LOCK_MAX = 0.75  # D195: decisions in which the stick does nothing because of hi
 DROP_WARN, DROP_STOP, DROP_FROM = 0.04, 0.05, 5  # win rate below the run's best 1M; stop only from this many M on
 OLD_INPUTS = {"--path-feats", "--grid-feats", "--oob-feats"}  # in every net since D58, proven long ago
 PUT_RIGHT = ("--true-inputs", "--rel-inputs", "--ready-inputs", "--fight-inputs", "--kill-input", "--seat-input", "--shield-input", "--push-input", "--edge-input", "--dash-clock", "--map-truth", "--disc-way", "--body-route", "--opp-style")  # no group of their own that could be blanked: they put numbers right that are there anyway, or were judged in a test of their own
-GROUPS = {"--recall-feats": "button", "--dash-ahead": "dashes"}  # new-input flag -> the group that has to be used (see input_use)
+GROUPS = {"--recall-feats": "button", "--dash-ahead": "dashes", "--nav-input": "way"}  # new-input flag -> the group that has to be used (see input_use)
 
 # What each opponent is in the pool for: (what is measured, at least this much). A new scripted one has to be added here.
 ROLES = {
@@ -211,7 +211,7 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
     torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
     env, p = _duel(net, opp, N)
     from allen_bot.recall import DASH_W, REC_ME, REC_W
-    if GROUPS[flag] not in ("button", "dashes") or not env.obs_dim > REC_W:
+    if GROUPS[flag] not in ("button", "dashes", "way") or not env.obs_dim > REC_W:
         raise RuntimeError(f"no blanking rule for {flag}")
     from allen_bot.recall import split_rec
     if not split_rec(env.obs_dim)[1]:
@@ -220,6 +220,9 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
     i, j, tv = TOTAL_FEAT_DIM_PATH, TOTAL_FEAT_DIM_PATH + REC_ME, []
     if GROUPS[flag] == "dashes":  # D175
         i, j = TOTAL_FEAT_DIM_PATH + REC_W, TOTAL_FEAT_DIM_PATH + REC_W + DASH_W
+    if GROUPS[flag] == "way":  # D286
+        from allen_bot.navigator import NAV_AT, NAV_W
+        i, j = NAV_AT, NAV_AT + NAV_W
 
     def each(t, o, P, run):
         if t % 5 == 0:

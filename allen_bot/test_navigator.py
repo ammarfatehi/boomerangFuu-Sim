@@ -137,7 +137,20 @@ def test_a_match_makes_the_navigators_tables_before_the_first_decision(tmp_path,
     from bfu_sim.scoring import DeathMatchScore
     from tournament.backends import SimBackend
     torch.manual_seed(1); p = AllenPolicy(obs_dim=FULL, **{**RECIPE, "nav": True, "route": True}).eval(); torch.save(p.state_dict(), tmp_path / "a.pt"); S.export(str(tmp_path / "a.pt"), str(tmp_path / "a.npz"))
-    ready, put = [], N.Navigator.put
+    ready, put = [], N.Navigator.put; monkeypatch.setenv("ALLEN_BOT_NUMPY", "0")
     monkeypatch.setattr(G, "_tables", {}); monkeypatch.setattr(N.Navigator, "put", lambda self, *a: (ready.append(hasattr(self.goals.t[0], "_core")), put(self, *a))[1])
-    SimBackend(record_replays=False).play_round([field_eval._make(("net", str(tmp_path / "a.npz"), False), s, False) for s in (0, 1)], "rooms", 5, scorer=DeathMatchScore(2, 60))
+    SimBackend(record_replays=False).play_round([field_eval._make(str(tmp_path / "a.npz"), s, False) for s in (0, 1)], "rooms", 5, scorer=DeathMatchScore(2, 60))
     assert ready and all(ready)
+
+
+def test_the_checks_know_the_input_and_see_who_listens(tmp_path, monkeypatch):
+    from allen_bot.preflight import GROUPS, input_use, parse_train
+    from allen_bot.standard import INPUTS
+    from allen_bot.test_quickexam import FULL, RECIPE
+    assert "--nav-input" in INPUTS and parse_train(["--nav-input"])["inputs"] == ["--nav-input"] and "--nav-input" in GROUPS
+    use = []; monkeypatch.setenv("ALLEN_ARENAS", "rooms")
+    for std in (0.0, 3.0):
+        torch.manual_seed(1); p = AllenPolicy(obs_dim=FULL, **{**RECIPE, "nav": True}).eval()
+        with torch.no_grad(): p.actor_enc.trunk[0].weight[:, -NAV_W:].normal_(std=std) if std else p.actor_enc.trunk[0].weight[:, -NAV_W:].zero_()
+        torch.save(p.state_dict(), tmp_path / "a.pt"); use.append(input_use(str(tmp_path / "a.pt"), "--nav-input", N=8, steps=40))
+    assert use[0] == 0 < use[1]

@@ -6380,6 +6380,10 @@ Allen: "Why are we using the simpler router? [...] we should make sure that this
 
 **Not done yet:** runs with `--goals --own-router` (router4, ways, D285) keep the router inside the net and get no `--nav-input`; that form and its code go once those comparisons are over. D283 (a router put into a net by `widen.py`) is out.
 
+**Put right after the first runs (14:10):**
+- The checks did not know the input ("new input without a use check"), so NAVI and all runs of `bigbatch` have PREFLIGHT FAIL, and their opponents were not measured beforehand. The runs themselves are whole (GATE PASS, SMALL_1 .911 against .920). Now `preflight.py` blanks the seven numbers. Share of the walking choices that change, at 1M and at the end (5M): SMALL 14 to 16% and 55 to 60%, BIG 5% and 45 to 52%; needed .3%. So they listen.
+- Tables from the disk (Speed 23) and the Rust part of the navigator before the first decision of a match (`fastbot.py`): both were tied to `--goals`. Found by the speed session.
+
 **Trial, plan `nav_in`** (PC, 4M from PC_s55, 3 seeds an arm, judged by the eight unseen bots of q_mix): NAVI against BASE of q_mix, 31.8 on these eight (corrected before any result: 40.7, written here first, is its mean over all eleven, the three outside bots included): the same start net, steps, seeds, practice bots and rounds, without this input and with the old arrow, which was level in D272. (A new arm without the router was planned and taken out before it trained: Allen, 09:49, "No, I want to keep the router.") Marks, before any run: more than 3.6 below 31.8: it does not go into flagship 2 and Allen is told. Anything else: it goes in. More than 3.6 above: it helps a finished net.
 **What it cannot say:** what it does from scratch or in 40M steps.
 
