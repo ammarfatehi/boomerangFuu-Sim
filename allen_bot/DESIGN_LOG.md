@@ -6302,3 +6302,17 @@ Most of it was one question asked thousands of times, "can his body walk there i
 3. The tables of the navigator (`Routes`, body=True) are made with it too: a worker of a router training was busy with them for 30 to 40 s at its start, now 6.
 **The same results:** the numpy code stays as it was and is what Rust has to say, to the bit (`test_fastways.py`: all 6 maps and crate_yard, gates in their places and on the way between them, pots whole and broken, places in the water and off the map, the area that stays). `ALLEN_FAST_WAYS=0` runs numpy.
 The match bot uses it wherever it uses our compiled inputs; a bot with an older build runs numpy, with the same numbers.
+
+## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
+**What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
+1. `goals.kept` now keeps both kinds. The name of the file is a sum over the map and every file that takes part (with body: routes, nav, ways, livemap, zonenav, mapgrid, physics), so changed code never reads old tables.
+2. The arrays stay in the file and are mapped, not read: all processes of a machine share one copy, which nobody can write on. The table with the goal first (Speed 22) is part of it; Rust no longer makes one of its own.
+3. What cannot be kept (walls and water for Rust) is made again by `Routes.body_world`.
+**Measured, making the env of one worker, old and new in turns, the sums of all distances equal:**
+| | before | now |
+|---|---|---|
+| PC, the 6 training maps | 26 to 37 s | 4.7 s |
+| laptop, the 6 training maps | 9 to 12 s | 1.4 to 2.6 s |
+| laptop, all 79 maps (what a test without ALLEN_ARENAS makes) | 222 to 224 s | 35 s |
+The first process after a change of that code still works them out (PC 22 s). Memory: 40 MB a worker before, 51 MB for all together now, so by calculation some 0.2 GB less for a router training with 6 workers; measured with two workers 460 -> 441 MB each.
+**Also:** `bfu speedup` took the folders of `bfu test` for trainings, because a test waits in the same line, and swapped Speed 22 into one while its test ran. They are left out now, and a test folder with a speedup on top is copied whole the next time.

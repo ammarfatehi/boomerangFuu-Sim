@@ -88,6 +88,8 @@ class Routes:
         near = np.where(self.ok[:, None], np.linalg.norm(self._grid_xy()[None, :, None] - self.cells[None, None], axis=-1), np.inf)
         self.of = near.argmin(-1)  # (C, grid cells) -> nearest cell he can stand on
         self.hits = np.stack([self._at_lever(s) for s in range(len(self.levers))]) if self.levers else np.zeros((0, n), bool)
+        if body:
+            self.back = np.ascontiguousarray(self.D.transpose(0, 2, 1)); self._around(np.zeros((1, 2), np.float32))  # for Rust: the goal first
         main = np.isfinite(self.D[0]).sum(1) > 0.5 * n
         self.mid = int(np.where(main & self.ok[0], np.hypot(*self.cells.T), 99.0).argmin()); self.spots = self._spots(main)
 
@@ -155,8 +157,12 @@ class Routes:
         return out
 
     # ---- D272: as wide as his body
-    def _body_steps(self, mi, ok):
-        """(C, nx, ny) uint8: ways._edges with every pot broken and the gates as in each state"""
+    def __getstate__(self):
+        """For the disk (goals.kept): `body_world` makes these again"""
+        return {k: v for k, v in vars(self).items() if k not in ("_ways", "_live", "_core")}
+
+    def body_world(self, mi):
+        """The walls and the water of this map for `_clear` and `_holds`, every pot broken, a row for each state of the gates -> (ZoneNav, where the gates are in each state)"""
         from allen_bot.livemap import LiveMap
         from allen_bot.ways import Ways
         from allen_bot.zonenav import ZoneNav
@@ -164,6 +170,11 @@ class Routes:
         for g, ps in enumerate(self.gate_pos):
             mw[:, g] = ps[np.minimum(self.cfgs[:, g], len(ps) - 1)]
         live.sync(np.zeros(C, np.int64), mw, np.ones((C, live.n_pr))); self._ways, self._live = Ways(nav, live), live
+        return nav, mw
+
+    def _body_steps(self, mi, ok):
+        """(C, nx, ny) uint8: ways._edges with every pot broken and the gates as in each state"""
+        C = len(self.cfgs); nav, mw = self.body_world(mi)
         return np.stack([self._ways._edges(0, nav._state(0, None, mw[c, :len(self.gate_pos)])[0], 0)[1] for c in range(C)])
 
     def _body_sight(self, ok):
@@ -181,8 +192,9 @@ class Routes:
             return None
         if not hasattr(self, "_core"):
             from allen_bot.rustcore import core
-            self._around(np.zeros((1, 2), np.float32)); mean = np.where(np.arange(256)[:, None] >> np.arange(8) & 1, np.float32(CRATE_COST / 2.5), np.float32(0)).mean(-1)
-            self._core = core().AllenSteps(tuple(self.org.tolist()), self.shape, *(np.ascontiguousarray(x) for x in (self.cells, self.ok, self.D, self.S, self.way, self.kind, self._win, self.of, self.pic > 0, self.in_crate)), mean.tolist())
+            mean = np.where(np.arange(256)[:, None] >> np.arange(8) & 1, np.float32(CRATE_COST / 2.5), np.float32(0)).mean(-1)
+            make = core().AllenSteps; back = (np.ascontiguousarray(self.back),) if hasattr(make, "SHARED") else ()  # a build of Speed 22 makes its own
+            self._core = make(tuple(self.org.tolist()), self.shape, *(np.ascontiguousarray(x) for x in (self.cells, self.ok, self.D, self.S, self.way, self.kind, self._win, self.of, self.pic > 0, self.in_crate)), mean.tolist(), *back)
         return self._core, w, live.fast.core
 
     def _around(self, p):

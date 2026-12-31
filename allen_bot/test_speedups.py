@@ -102,12 +102,12 @@ def test_the_level_waits_for_the_trainings_in_line(machine, monkeypatch):
 @pytest.mark.skipif(os.name == "nt", reason="the queue is on the training machines")
 def test_who_waits_in_an_older_folder(machine, monkeypatch):
     from allen_bot import trainq as q
-    for n, lv in (("bfu-old", speedups.LEVEL - 1), ("bfu-runs", speedups.LEVEL - 1), ("bfu-new", speedups.LEVEL), ("bfu-plan", 1)):
+    for n, lv in (("bfu-old", speedups.LEVEL - 1), ("bfu-runs", speedups.LEVEL - 1), ("bfu-new", speedups.LEVEL), ("bfu-plan", 1), ("bfu-test-x", 1)):
         (machine / n / "allen_bot").mkdir(parents=True)
         (machine / n / "allen_bot" / "speedups.py").write_text(f"LEVEL = {lv}\n")
     monkeypatch.setattr(q, "processes", lambda: {5: (1, 1000.0, "bfu_there.py run"), 6: (1, 1000.0, "something else")})
     monkeypatch.setattr(q, "home", lambda: machine / "q")
-    monkeypatch.setattr(q, "tickets", lambda ps: [dict(folder=str(machine / n), state=s, kind=k) for n, s, k in (("bfu-old", "wait", "train"), ("bfu-runs", "run", "train"), ("bfu-new", "wait", "check"))])
+    monkeypatch.setattr(q, "tickets", lambda ps: [dict(folder=str(machine / n), state=s, kind=k) for n, s, k in (("bfu-old", "wait", "train"), ("bfu-runs", "run", "train"), ("bfu-new", "wait", "check"), ("bfu-test-x", "wait", "check"))])
     monkeypatch.setattr(Path, "home", lambda: machine)
     (machine / ".bfu_runs").mkdir(), (machine / "q").mkdir()
     for n, pid, born in (("plan", 5, 1000), ("runs", 6, 5)):  # the second one's process is gone, its number belongs to another
@@ -169,5 +169,5 @@ def test_every_waiting_folder_gets_the_newest_line(tmp_path):
 
 def test_only_folders_with_trainings_to_come():
     from allen_bot import bfu_speedup as U
-    r = dict(runs=[dict(folder="bfu-a", state="trains"), dict(folder="bfu-b", state="waits"), dict(folder="bfu-c", state="is checked")], plans=[dict(name="d", alive=True), dict(name="e", alive=False)])
+    r = dict(runs=[dict(folder="bfu-a", state="trains"), dict(folder="bfu-b", state="waits"), dict(folder="bfu-c", state="is checked"), dict(folder="bfu-test-x", state="waits")], plans=[dict(name="d", alive=True), dict(name="e", alive=False)])
     assert U.waiting(r) == ["bfu-b", "bfu-c", "bfu-d"]

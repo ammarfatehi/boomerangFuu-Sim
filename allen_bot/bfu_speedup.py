@@ -104,8 +104,8 @@ def newer_queue(root: Path, base: str, there: dict[str, str], commits: list[str]
 
 
 def waiting(r: dict) -> list[str]:
-    """Folders in which a training will still start, from the report of a machine"""
-    f = {x["folder"] for x in r["runs"] if x["state"] != "trains"}
+    """Folders in which a training will still start, from the report of a machine. Not those of `bfu test`, which stand in the line too: a test is of the code it was started with (2026-12-31)"""
+    f = {x["folder"] for x in r["runs"] if x["state"] != "trains" and not x["folder"].startswith("bfu-test-")}
     return sorted(f | {f"bfu-{p['name']}" for p in r["plans"] if p["alive"]})
 
 

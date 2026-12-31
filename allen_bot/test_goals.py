@@ -182,7 +182,8 @@ def test_in_bounds_when_the_arena_shrinks(alone):
 
 
 def test_kept_tables_are_the_ones_worked_out(env, tmp_path, monkeypatch):
-    """Speed 14: from the disk every number is the same; another map or a broken file is worked out again; the match bot by itself writes nothing"""
+    """Speed 14, 23: from the disk every number is the same; another map or a broken file is worked out again; the match bot by itself writes nothing; all share one copy that nobody can write on"""
+    body = env.goals.body
     monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); mi = min(env.arena_infos, key=lambda m: len(m.get("solid_walls") or [])); files = lambda: sorted(tmp_path.iterdir())
 
     def same(a, b):
@@ -193,14 +194,20 @@ def test_kept_tables_are_the_ones_worked_out(env, tmp_path, monkeypatch):
             assert len(a) == len(b) and [same(x, y) for x, y in zip(a, b)] is not None
         else:
             assert a == b
-    new, first = G.Routes(mi), G.kept(mi); assert len(files()) == 1
+    new, first = G.Routes(mi, body=body), G.kept(mi, body); assert len(files()) == 1
     with monkeypatch.context() as m:
-        m.setattr(G, "Routes", None); again = G.kept(mi)  # read, not worked out
+        m.setattr(G, "Routes", None); again = G.kept(mi, body)  # read, not worked out
     assert again is not first and vars(again).keys() == vars(new).keys()
     for k, v in vars(new).items():
-        same(v, vars(again)[k]); same(v, vars(first)[k])
-    files()[0].write_bytes(files()[0].read_bytes()[:1000]); same(G.kept(mi).D, new.D); assert len(files()) == 1  # half a file
-    other = {**mi, "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 0.5}}; G.kept(other); assert len(files()) == 2
+        if k not in ("_ways", "_live"): same(v, vars(again)[k]); same(v, vars(first)[k])
+    assert not again.D.flags.writeable and again.D.flags.aligned
+    if body:
+        from allen_bot.livemap import LiveMap
+        live = LiveMap([mi], 200); z = np.zeros(200, np.int64); live.sync(z, live.home[z], np.ones((200, live.n_pr))); p = new.cells[np.random.default_rng(1).integers(0, new.n, 200)] + np.float32(.3)
+        same(*(t.stand(z, live, np.arange(200), p)[0] for t in (new, again)))
+    whole = files()[0].read_bytes()
+    for n in (0, 1000, len(whole) // 2, len(whole) - 9): files()[0].write_bytes(whole[:n]); same(G.kept(mi, body).D, new.D); assert len(files()) == 1 and files()[0].read_bytes() == whole  # half a file
+    other = {**mi, "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 0.5}}; G.kept(other, body); assert len(files()) == 2
     monkeypatch.setattr(G, "FROM_DISK", False); monkeypatch.setattr(G, "_tables", {}); G.table({**mi, "arena_id": "x", "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 1}}); assert len(files()) == 2
 
 

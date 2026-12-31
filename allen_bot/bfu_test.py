@@ -204,7 +204,7 @@ def alone(d: str) -> str:
 
 def bring(B, m: str, commit: str, d: str) -> None:
     """The code to the machine, unless it is there already"""
-    was = B.text(B.on(m, f"cat ~/src/{d}/.whole 2>/dev/null; true")).strip()
+    was = B.text(B.on(m, f"grep -q '+' ~/src/{d}/allen_bot/COMMIT 2>/dev/null || cat ~/src/{d}/.whole 2>/dev/null; true")).strip()  # +: a speedup was put on top, so it is not that commit
     if was == commit:
         return
     if was and quick(B, m, was, commit, d):
