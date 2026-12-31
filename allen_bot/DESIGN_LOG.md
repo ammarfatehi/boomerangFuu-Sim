@@ -6289,3 +6289,14 @@ Allen: "Why are we using the simpler router? [...] we should make sure that this
 
 **Trial, plan `nav_in`** (PC, 4M from PC_s55, 3 seeds an arm, judged by the eight unseen bots of q_mix): NAVI against OFF, which has all standard inputs but this one. Marks, before any run: NAVI more than 3.6 below OFF: it does not go into flagship 2 and Allen is told. Anything else: it goes in. More than 3.6 above: it helps a finished net.
 **What it cannot say:** what it does from scratch or in 40M steps.
+
+### Flagship 1, result (2026-12-31, 10:35; plan `flag1`)
+40M from PC_s55w (4x), all of `league.toml` and the practice bots, no tournament bot, no router, the inputs of 07:52 (without --body-route). 480 rounds a pair, wins in %:
+| | FLAG_1 | ALN_1, ALN_2 (D244, the same idea a day earlier) | PC_s55 |
+|---|---|---|---|
+| Ammar | 57 (19 drawn) | 72, 72 | 90.6 |
+| Chiraag | 51 (12) | 66, 55 | 69.4 |
+| Self-play A | 54 (9) | 64, 62 | 54.8 |
+| **mean** | **53.7** | 67.7, 62.9 | **71.6** |
+
+**Against strangers it is worse than what it started from, and worse than ALN.** That it falls against outside bots after 40M against our own is D244 once more; that it falls this far is new. One seed. Not known yet: when it fell (its stages at 0, 3, 10, 20M are being scored, `bfu-flag1/out/stages.json`) and how it does against our own bots. Changed since ALN: the league (39 enemies then, 81 now), the inputs, `--dash-right`. The stages are for the reason only, not to choose a number of steps with.
