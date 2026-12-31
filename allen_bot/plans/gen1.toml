@@ -6,7 +6,8 @@ metas = true
 why   = "Allen, 2026-12-31: every meta bot retrained against the whole league and the flagships, not the tournament bots; without the seven weak ones. Recipe of gen1_trial (D273, question 2). First the strongest of each box, then the rest"
 idea  = 145
 steps = 5_000_000
-test  = ["--bias", "--init", "--reward"]
+test  = ["--bias", "--init", "--reward", "--hold", "--two-step"]   # the last two only for TH_s4, which was built with them
+trial = 40_000
 cut   = false
 score = false                       # bfu style gen1
 
@@ -312,7 +313,7 @@ args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0
 title = "TH_s4: recaller, many dashes, from afar"
 seeds = [1]
 INIT = "laptop:~/.bfu/league/TH_s4.pt"
-args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+args = "--hold --two-step --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
 
 [arms.G1_RR_3]                       # direct many far open
 title = "RR_3: straight thrower, many dashes, from afar"
