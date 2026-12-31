@@ -5303,6 +5303,19 @@ Allen: "ok try it out. like in theory right, if we just overfit a ton on each bo
 **Memory:** a training against 46 bots takes 6.7 GB (trainer 1.8, six workers .82 each: every worker loads all opponents). The shared queue starts a second one at 4.5 GB free; two together hung WSL from 16:00 to 16:07. SC_1 was stopped in its first minutes and starts again; ST_1 lived through it (its numbers do not depend on the clock). Now one at a time: ALLEN_QUEUE_SLOTS=1 ALLEN_QUEUE_GB=8.
 **Marks, before any code** (wins, told minus not told, mean of two seeds): build the real version if the held-out bots of ours gain 4 or more AND the exam does not fall; under 2 on the held-out = knowing the style does not help strangers, out. Read as well: the trained bots (5 or more expected if Allen's theory holds), the worst five, and the same told net with nothing told and with another bot's counts: if that costs nothing, it does not use them.
 
+**Result** (averaged nets, wins, a draw is not a win; 240 rounds a pairing against new bots, 480 in the exam, 96 against the trained ones):
+| | SC_1 | SC_2 | ST_1 told | ST_2 told | ST_1, 2 told nothing | ST_1, 2 told another bot's style |
+|---|---|---|---|---|---|---|
+| 10 new bots of ours | 58.3 | 58.7 | 71.4 | 56.8 | 70.6, 60.8 | 72.1, 57.6 |
+| the exam three | 54.0 | 55.8 | 64.8 | 50.6 | 64.2, 56.0 | - |
+| the 45 it trained against | 61.2 | 63.0 | 74.3 | 61.4 | - | 68.5, 58.7 |
+- By the letter the mark is passed (new bots +5.6, exam +2.8). **I do not build on it:** the gain is one net of two (+13, -2), and that net plays new bots just as well with a wrong style or none. The style did not do it.
+- **It is read, and it works against known enemies:** right against wrong style +5.7 (+- 2.7) and +2.7 (+- 3.2) on the trained bots. Swapping it changes 22 to 39% of the choice of move (total variation, three enemies).
+- **Against new bots it is worth nothing** (-.7, -.8). ANALYSIS: 46 styles are 46 points in 16 numbers; that is enough to look up what works against each, not to learn a rule that holds in between. As the name in D97. Nobody is crushed: 90% or more against 2 and 1 of 45.
+- Why ST_1 is 13 ahead: not known. One seed; it draws 3.5% where the other three draw 16%.
+**Next, without training: is there anything to gain against a stranger at all?** (`bfu-res/style/ceil.py`) The same two nets against the 10 new bots, told in turn to be facing each of 8 trained bots that lie far apart, their own style, nothing. Two sets of 96 rounds; the best setting per enemy is chosen on one set and scored on the other.
+**Mark, before the rounds:** 4 or more above its own style (mean of both nets): there is something to switch to and only the reading of a stranger is wrong; then the style squeezed into 2 to 4 numbers (Allen's autoencoder, SPEC row 2), so that it cannot learn bots by heart, is the next training. Under 2: these nets have nothing to switch to against a stranger; a wider league comes before any playstyle input. Between: look closer.
+
 ## D257 (2026-12-30): lambda, how far back a result is credited (row 156)
 Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known: .985 together with T=64 was much worse on the old recipe (D87); lower was never tried, and nothing on today's recipe (menu, memory, T=16).
 **Test:** plain K2 from scratch, lambda .90 and .98, seeds 7 and 8, to 6M on the schedule of 20M, on the laptop (`~/src/bfu-walk/lam.sh`). Controls: Wplain_7 and Wplain_8 of D253 (.95; practice 84.6, 86.6, exam 54.0, 51.7), same machine, same pool; the code since then changed only held walking.
