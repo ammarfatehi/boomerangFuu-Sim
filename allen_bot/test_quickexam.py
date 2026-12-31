@@ -41,7 +41,7 @@ def save(folder, name: str, seed: int, **kw) -> str:
 def nets(tmp_path_factory):
     d = tmp_path_factory.mktemp("nets")
     out = {}
-    for name, seed, kw in (("a", 1, dict(clock=True)), ("b", 2, dict(aim=True, no_slash=True, res=2, seat=True)), ("alone", 3, dict(lstm=0, attn=1)), ("old", 4, {})):
+    for name, seed, kw in (("a", 1, dict(clock=True, seat=True, fight=True)), ("b", 2, dict(aim=True, no_slash=True, res=2, seat=True)), ("alone", 3, dict(lstm=0, attn=1)), ("old", 4, {})):
         out[name] = str(d / f"{name}.npz")
         S.export(save(d, name, seed, **kw), out[name])
     return out
