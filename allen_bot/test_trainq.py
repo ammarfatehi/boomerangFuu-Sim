@@ -50,6 +50,7 @@ def test_a_training_needs_memory_and_the_one_before_must_have_taken_its_own(monk
     assert nexts([a], gb=4.4) == [] and nexts([a], gb=4.6) == [1] and "4.4 GB free, 4.5 needed" in q.turn(a, [a], {}, 1000.0, (4.4, 3.0))[1]
     assert nexts([a], gb=4.6, swap=0.5) == [] and nexts([a], gb=5.6, swap=0.0) == [1]  # a full swap is a warning: something has to stay over
     assert nexts([ticket(9, "run", since=950.0), a]) == [] and nexts([ticket(9, "run", since=900.0), a]) == [1]
+    assert nexts([ticket(9, "run", since=950.0), a], gb=999.0, swap=999.0) == [1]  # a Mac: nothing to wait for
 
 
 def pool(bots, workers=6):

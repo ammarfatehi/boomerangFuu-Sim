@@ -185,7 +185,7 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     if first["pid"] != me["pid"]:
         return 0, f"{first['name']} is next"
     last = max([t["since"] for t in run] + [x[1] for x in other], default=0)
-    if now - last < SETTLE:
+    if now - last < SETTLE and free[0] < 900:  # not on a Mac: 34 GB, and not measured
         return 0, "the last one is still taking its memory"
     late = to_come(all_, ps)
     gb, fixed = free[0] - late, os.environ.get("ALLEN_QUEUE_GB")
@@ -269,7 +269,7 @@ def status() -> str:
     if not any(x.startswith(("trains", "waits")) for x in out):
         return "\n".join(out + ["nothing trains, the next ones are being checked" if out else "nothing trains and nothing waits: the machine is free"])
     end = sum(left) / slots("train") if len(left) > 1 else sum(left)
-    return "\n".join(out + [f"work for about {max([end, *left[:slots('train')]], default=0) / 60:.1f} h more ({free_gb()[0]:.1f} GB free)"])
+    return "\n".join(out + [f"work for about {max([end, *left[:slots('train')]], default=0) / 60:.1f} h more" + (f" ({gb:.1f} GB free)" if (gb := free_gb()[0]) < 900 else "")])
 
 
 def main() -> int:
