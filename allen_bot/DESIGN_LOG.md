@@ -5253,6 +5253,8 @@ So among the five counted the pay came almost only from PC_s55, and the dashes c
 Mean 65.35, the mark was 65.7; the two nets are 5.7 apart, so this alone cannot tell harm from luck. Telling the finished net the truth costs it nothing to speak of (71.6 before). Rounds lost to zone, cliff and water: 5.0% and 3.2% of all, 3.2% without training: no sign that the right map helps there; both lose more to the disc (24.8, 22.8 against 19.4).
 **As written before:** two controls on the merged code without the two new switches (dash clocks stay): MC_1, MC_2, seeds 371, 372. They wait until the four nets of D255 are trained. Until then nothing new is built on the switches: D255 runs on the inputs of D239.
 
+**Verdict (2026-12-30): no harm, no gain.** The controls without the two switches: MC_1 66.3, MC_2 66.1, mean 66.2, against 65.35 with them. The dip under the mark comes from the merged code or from luck, not from the right map. By the rule above both switches go into the next net from scratch, because they are the truth.
+
 ## D252 (2026-12-30): does a net taught on saved games call the winner better than the judge? (row 152; Allen: "have we tried an off policy predictor of win probability of the bot in the current state?", "yeah lets try it out")
 Run by the Quality session, offline, no bot is trained. Full plan: `win-chance.md` in the notes folder, written before any result.
 **W** learns from 87,000 saved rounds what the bot saw -> does he win this round, with a memory over the round so that it can work out who is playing. It has no map pictures and no hidden facts. **J** is the critic of the net that plays, told the hidden facts and the map. Both get the same smooth map from their number to a chance.
@@ -5315,6 +5317,8 @@ Allen: "ok try it out. like in theory right, if we just overfit a ton on each bo
 - Why ST_1 is 13 ahead: not known. One seed; it draws 3.5% where the other three draw 16%.
 **Next, without training: is there anything to gain against a stranger at all?** (`bfu-res/style/ceil.py`) The same two nets against the 10 new bots, told in turn to be facing each of 8 trained bots that lie far apart, their own style, nothing. Two sets of 96 rounds; the best setting per enemy is chosen on one set and scored on the other.
 **Mark, before the rounds:** 4 or more above its own style (mean of both nets): there is something to switch to and only the reading of a stranger is wrong; then the style squeezed into 2 to 4 numbers (Allen's autoencoder, SPEC row 2), so that it cannot learn bots by heart, is the next training. Under 2: these nets have nothing to switch to against a stranger; a wider league comes before any playstyle input. Between: look closer.
+
+**Result of the ceiling check (2026-12-30): there is something to switch to.** Best setting per stranger, chosen on one half and scored on the other, over its own style: ST_1 +6.1 (+- 4.5), ST_2 +4.8 (+- 2.8), mean 5.5, mark 4. Over telling it nothing it is only +2.1 and +3.1. By the mark the style squeezed into 2 to 4 numbers is the next training of this line.
 
 ## D257 (2026-12-30): lambda, how far back a result is credited (row 156)
 Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known: .985 together with T=64 was much worse on the old recipe (D87); lower was never tried, and nothing on today's recipe (menu, memory, T=16).
@@ -5397,3 +5401,13 @@ Allen played ALW_1 on the laptop: 5 of the first 20 rounds won, all five with a 
 | losses | 15 | 29% | 42% | 7 | 14 | 30 |
 - The two kills Allen asked about (205716, 205754, both maze): the bot threw 8 and 16 times and hit nothing, its disc ended behind the wall, it stood unarmed for 1.7 and 2.1 s, walked back into reach, and Allen slashed as the view opened (.15 and .60 s of clear view before the kill). Same as against K2 (D210: no dash, one slash).
 - On the map: "slash, few dashes, up close". Covered on paper (SA_118, which ALW_1 trained against, and GA_pat), but the map has no column for walls. **Not measured:** whether any league bot fights around walls like this. 20 rounds by one person, so a lead and not a rate.
+
+**Correction to D259 (2026-12-30):** the 84% is pooled over looks and comes from Maze. By map: won, Maze 93% (3 rounds), Enclosed 25% (2 rounds); lost, Maze 40%, Rooms 22%, Enclosed 21%. So the wall play is three of the five wins, all on Maze.
+
+## D260 (2026-12-30): a third dimension for the playstyle map: in the open or behind walls (row 158; Allen: "score the existing bots on if they play in the open or fight along the walls, and then find our meta holes")
+**Measure, "cover":** of the looks with the enemy within 5 units, the share with a wall between the two; mean of Rooms, Maze, Enclosed, Square (Temple and Pinball: 11% at most for any bot). From the recordings of the map against PC_s55, no new matches. 50% or more = walls. Halves of a bot's games agree r .79. Checked: nobody stands nearer to a wall than half a body (1% of looks at .5); gates count at their resting place.
+**Of 67 bots one is over the line: SK_116, 64%,** and it is weak (24% against PC_s55, ALW_1 beats it 79%). Next RW_3 35, N2 34, GP_walk and RW_36 32. Allen's wins 59 (Maze 93), losses 28. On Maze alone the best strong bot is SA_118 with 53.
+**Holes:** of the 14 possible boxes behind walls 13 have no bot and one a weak one, Allen's own (slash, few dashes, up close). In the open as before: 8 covered, 3 weak, 3 missing.
+**Not the same thing:** killing as the enemy comes round a corner (a wall between at some moment of the last second before the kill): SK_116 82, GA_pat 76, CT_many 62, SA_118 58, d73 61% of their kills. Such bots exist and are strong; none of them STAYS behind the wall.
+**Does it matter for ALW_1?** Hint only: its lowest maps are Square 72 and Maze 73 (the others 79 to 86). How much cover an opponent takes does not predict its score against ALW_1 (r -.12 over 38 bots), but hardly any of them takes much. The line at 50% was drawn after seeing the numbers.
+Code and picture: notes folder, `playstyle-map/code/walls`, `grid_walls.png`.
