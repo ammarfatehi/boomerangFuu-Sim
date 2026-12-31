@@ -29,6 +29,7 @@ from pathlib import Path
 TRIAL = 1_000_000  # decisions
 PAUSED = "(halted) "
 CHECKS = 90  # s a training needs beside its steps, about: loading, its last check
+WARM = 200_000  # decisions until the speed of a training says anything: it begins at a tenth
 SETTLE = 90  # s until a training has the memory it needs
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
 CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
@@ -269,7 +270,7 @@ def play(line: list[dict], now: float, speed: float) -> None:
     for x in line:
         x["ends"] = None
         if x["state"] == "trains":
-            x["ends"] = now + CHECKS + (max(0, x["size"] - x["step"]) / (x.get("sps") or speed) if x.get("step") else max(0.0, x["size"] / speed - (now - x.get("since", now))))
+            x["ends"] = now + CHECKS + (max(0, x["size"] - x["step"]) / (x.get("sps") if x.get("sps") and x["step"] >= WARM else speed) if x.get("step") else max(0.0, x["size"] / speed - (now - x.get("since", now))))
             busy.append((x["ends"], x["folder"]))
         elif x["state"] == "waits":
             wait.append(x)
@@ -303,7 +304,7 @@ def status() -> str:
             run.append(dict(name=n, stray=pid, folder=os.readlink(f"/proc/{pid}/cwd") if Path("/proc").is_dir() else "?", total=int(m.group(1)) if m else 0, since=born))
     wait = [t for t in all_ if t["kind"] == "train" and t["state"] == "wait"]
     far = [pace(Path(t["folder"]) / "runs/xs" / t["name"]) for t in run]
-    speed = [p[1] for p in far if p[1]]
+    speed = [p[1] for p in far if p[1] and p[0] >= WARM]
     line = [dict(folder=t["folder"], name=t["name"], size=t["total"], state="trains", step=p[0], sps=p[1], since=t["since"]) for t, p in zip(run, far)]
     line += [dict(folder=t["folder"], name=t["name"], size=t["total"], state="waits", first=t.get("first"), asked=t["t"]) for t in wait]
     play(line, now, sum(speed) / len(speed) if speed else 5000.0)  # one that has not said anything yet: as fast as the others

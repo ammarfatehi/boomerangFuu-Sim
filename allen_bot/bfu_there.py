@@ -183,7 +183,7 @@ def forecast(q, r: dict, now: float) -> None:
         if k not in mine:
             s = ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if x["total"] and x["step"] >= .98 * x["total"] else "waits"
             line.append(dict(folder=k[0], name=k[1], size=x["total"], state=s, step=x["step"], sps=x["sps"], since=x["since"], first=x.get("first"), asked=x.get("asked", now)))
-    seen = sorted(x["sps"] for x in line if x["state"] == "trains" and x["sps"] > 500)
+    seen = sorted(x["sps"] for x in line if x["state"] == "trains" and x["sps"] > 500 and x["step"] >= q.WARM)
     r["speed"] = sum(x["sps"] for x in line if x["state"] == "trains")
     f = RUNS / "machine/speed.json"
     usual = load(f).get("sps") or SPEED
