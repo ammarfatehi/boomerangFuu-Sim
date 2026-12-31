@@ -5766,6 +5766,13 @@ Second row, only if time is left: past selves (D142: +.071 and -.063), death at 
 4. PULL: first exam above FREE by the margin, and not more than 10 below it against SA_117 to 119.
 5. ROUTER, before it trains: on recordings it never saw, +.03 or more over the bot's own choice, clear of 0 (the bar of D187). Below it nothing is trained.
 
+**The night of December 31, changed before any of these runs had a step** (Allen: "finish up the rest of the Gen 0 bots and then do Gen 1 [...] 40 million steps, 4x the size [...] train it on all of the bots except the tournament bots", then "you should answer the questions first. So then if we learn stuff from the questions, you can change our training or architecture respectively"):
+- All question runs that start now have `--dash-right`: q_mix, q_shield, gen1_trial, pull3, again. Its own gain (RIGHT) is still measured; it goes in either way (mark 1).
+- gen1_trial (D273, question 2): 5M instead of 10M, so that Gen 1 fits into the night. The marks stay.
+- q_mix moved from the laptop to the PC. All its arms are on the PC, so they compare; SHD against its BASE (question 6) is now laptop against PC.
+- ROUTER is not run here: D278 (router3) asks that question already. SAFE waits for its count.
+- **How the recipe of the flagship and of Gen 1 is set:** an arm that passes its mark goes in on three seeds, called "not confirmed", because there is no time for three more before the flagship starts. An arm that does not pass stays out.
+
 ## D276 (2026-12-31): A page with all jobs for Allen: bfu board
 Allen: "a dashboard or just something extremely simple i can view to just track what are all the jobs in queue, ongoing, and done [...] when it's done, i should be able to see the results in this dashboard as a dropdown [...] super simple and reliable", "add like an eta for each job too with like basic info like num steps and what it's training. like every time claude queues this, it should add a very short description of what we're testing", "a final eta for all jobs to finish. also note we have both laptop and desktop to track as separate" (IDEAS row 179).
 - **What he sees:** one file, `~/bfu-jobs.html` on the laptop. The end of everything, then laptop and desktop side by side, each with its own end, what runs and what waits; below, what is done, a click shows the result. An experiment is one job; in a plan with `metas = true` every arm (a meta bot) is one.
