@@ -5325,6 +5325,9 @@ Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known
 **Test:** plain K2 from scratch, lambda .90 and .98, seeds 7 and 8, to 6M on the schedule of 20M, on the laptop (`~/src/bfu-walk/lam.sh`). Controls: Wplain_7 and Wplain_8 of D253 (.95; practice 84.6, 86.6, exam 54.0, 51.7), same machine, same pool; the code since then changed only held walking.
 **Marks, before the runs (practice bots, 240 rounds each):** a value goes on to 20M with its controls if it is 4 or more ahead of 85.6 on average and ahead with both seeds. Between 0 and 4: a third seed for it and the control. Not ahead: out. The exam is only reported.
 
+**Result (2026-12-30, 21:18), practice / exam:** .90: 88.5, 86.9 (87.7) / 61.0, 56.9 (59.0); .95 (controls): 84.6, 86.6 (85.6) / 54.0, 51.7 (52.9); .98: 86.2, 83.0 (84.6) / 50.7, 53.8 (52.3). **.98 is out** (not ahead). **.90 is 2.1 ahead, with both seeds: between the marks**, so a third seed for it and the control (L90_9, Wplain_9, `lam9.sh`, started on the laptop).
+**Mark for the three together, before the third is seen:** practice mean 3 or more ahead and ahead with all three seeds -> 20M with controls. Else .95 stays. That the exam is 6 ahead is only reported.
+
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
 **What:** `--move-hold 8` with the menu: a chosen walk goes on for 8 decisions (.26 s); a dash, slash, throw, charge or recall goes through at once.
@@ -5411,3 +5414,17 @@ Allen played ALW_1 on the laptop: 5 of the first 20 rounds won, all five with a 
 **Not the same thing:** killing as the enemy comes round a corner (a wall between at some moment of the last second before the kill): SK_116 82, GA_pat 76, CT_many 62, SA_118 58, d73 61% of their kills. Such bots exist and are strong; none of them STAYS behind the wall.
 **Does it matter for ALW_1?** Hint only: its lowest maps are Square 72 and Maze 73 (the others 79 to 86). How much cover an opponent takes does not predict its score against ALW_1 (r -.12 over 38 bots), but hardly any of them takes much. The line at 50% was drawn after seeing the numbers.
 Code and picture: notes folder, `playstyle-map/code/walls`, `grid_walls.png`.
+
+## D261 (2026-12-30): a wall is worth something only with an opening close by (row 159; Allen: "it pays if there's a wall in between and there's a opening nearby")
+**Allen's point:** beside a long wall nobody can do anything; what helped in the won rounds was the opening nearby. **As one number, "walk to a slash":** the shortest way on foot to a spot from which a slash reaches the enemy (clear line, 2.8 units). A USEFUL wall = a wall between the two and at most 4 units to walk (about half a second). `playstyle-map/code/walls/peek.py`, grid of .25, gates at rest, 6 ms a look in Python.
+| while close with a wall between | walk to a slash, median | over 6 units |
+|---|---|---|
+| Allen, won on Maze | 3.5 | 5% |
+| GA_pat | 2.6 | 1% |
+| SA_118 | 3.1 | 27% |
+| SK_116 | 14 or more | 81% |
+- **Correction to D260: SK_116 does not play Allen's style.** On Square it stands at one very long wall (no way round within 14 units, traced by hand on the floor plan), on Maze mostly at another. With useful walls only, all 14 boxes behind walls are empty. Useful cover, mean of the four maps: GA_pat 20, GP_walk 18, GC_walk 17, SK_116 and CT_many 16 (Allen: won 40, lost 24; Maze won 55, lost 34; GA_pat on Maze 43).
+**What a pay would see (slash kills; share of the last 2 s behind a useful wall):** Allen's five wins .50, .70, .20 (Maze), .20, .00 (Enclosed); GA_pat .15 on average (176 kills, 6% at half or more, 31% none), SA_118 .14 (8%, 39%), SK_116 .23, SA_119 .11. So the start bots earn some of it from the first day and there is room above.
+**Proposed pay (not built):** a slash kill .1; + .9 x min(1, share / .5), judged at the kill, no fading, nothing for hiding without a kill. Start GA_pat and SA_118; enemies = the strong bots with ALW_1 among them (it beats GA_pat 90%, SA_118 94%; on Maze 82 and 88). Before the start: the pay a round against every enemy, as D256.
+**Paying for "near a wall" was tried:** SA_118, RW_29, RW_38, RW_44 had time@wall and kill@wall (fading out): 37 to 53% of the time near a wall (typical 36), but only 14 to 25% with a wall between.
+**Allen's second case, open:** throwing across to the other side through or over the opening. Same number with "until the disc has a clear line" in place of the slash.
