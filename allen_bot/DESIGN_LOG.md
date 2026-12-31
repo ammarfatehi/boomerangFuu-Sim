@@ -6391,6 +6391,16 @@ Allen: "Why are we using the simpler router? [...] we should make sure that this
 
 **Trial, plan `nav_in`** (PC, 4M from PC_s55, 3 seeds an arm, judged by the eight unseen bots of q_mix): NAVI against BASE of q_mix, 31.8 on these eight (corrected before any result: 40.7, written here first, is its mean over all eleven, the three outside bots included): the same start net, steps, seeds, practice bots and rounds, without this input and with the old arrow, which was level in D272. (A new arm without the router was planned and taken out before it trained: Allen, 09:49, "No, I want to keep the router.") Marks, before any run: more than 3.6 below 31.8: it does not go into flagship 2 and Allen is told. Anything else: it goes in. More than 3.6 above: it helps a finished net.
 **Marks changed at 14:50, before any score of NAVI was seen:** the judges are bots of our league, where equal runs lie further apart than the 2.3 points behind the 3.6 (D284, D288). The margin is now the one `bfu judge` works out from the runs at hand (half from their own scatter, half from what other tests say; new in `bfu`, bigbatch gets +-10.9 with it instead of 5.0). Under BASE by more than that: out, and Allen is told. Else it goes in, and "cannot tell" is said as such.
+**Result (15:10): better, +7.3 +- 6.1. It goes in.** 4M from PC_s55, wins against the eight, 240 rounds a pair, the same rounds:
+| | SK_117 | GA_walk | SA_119 | SK_119 | CR_many | RW_49 | RR_1 | CT_many | all |
+|---|---|---|---|---|---|---|---|---|---|
+| BASE (31.0, 29.9, 34.5) | 55 | 23 | 12 | 72 | 25 | 24 | 36 | 7 | 31.8 |
+| NAVI (39.2, 39.6, 38.7) | 55 | 24 | 23 | 72 | 30 | 36 | 51 | 23 | 39.2 |
+
+- Every NAVI run is above every BASE run. The gain is mostly against SA_119, RW_49, RR_1 and CT_many; none is worse.
+- What differs in the arguments: the navigator's input, its pay (`--nav-pay .25` in place of w_nav .1), and --body-route (level in D272). So it is the router with its pay, not the input alone.
+- Limits: BASE was trained and scored a day earlier on older code; three runs each; judges are our own league bots, the outside bots were not asked.
+- GATE FAIL of NAVI_1 ("win square", 1.000 in training against .879 in 66 matches) was luck: 1,500 rounds on square alone give .970 against .964, NAVI_2 .974 against .977.
 **What it cannot say:** what it does from scratch or in 40M steps.
 
 ### Flagship 1, result (2026-12-31, 10:35; plan `flag1`)
