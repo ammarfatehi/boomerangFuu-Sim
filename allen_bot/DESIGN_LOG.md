@@ -6227,6 +6227,19 @@ If 1 or 3 fails, no training is spent on it.
 **Changed before any data (10:25), after a word of the main session:** the nets of the real rounds were raised on `own_1`, so a better router can look level there only because they are not used to it. So: mark 3 passed or level (interval holds 0) and mark 1 passed = mark 4 is run; worse than `own_1` clear of 0 = stop. Also to look at first: do the walkers play as well with the standard inputs and the corrected navigator, which they never trained with?
 **Other places (10:08):** Allen: "Is there any other locations we should be adding?" Three are tried first, in the slots of the three key spots, nothing in the nets changed (`ALLEN_TRY_PLACES=1`, goals.py): **recall line** (the enemy between him and his disc, so that a recall goes through it), **on his way** (between an enemy without a disc and that disc), **just outside slash range** (4.6 to 6 away, in sight). Every place tried from the same moment under four sets of dice; picked by three, scored by the fourth. **Mark:** a place goes in if it adds .01 or more to the best of the ten others, over the moments in which it exists, clear of 0. The key spots are measured the same way.
 
+### D285, other places: none goes in (2026-12-31, 10:35)
+1,054 moments of NT_7, NT_8, NL_7, NL_8 against 16 enemies, all places, four sets of dice each:
+| place | exists in | adds to the best of the ten others | how often picked | against going to the enemy |
+|---|---|---|---|---|
+| recall line | 11% | -.005 +- .008 | 7% | -.013 +- .052 |
+| on his way to his disc | 8% | +.000 +- .009 | 7% | -.072 +- .064 |
+| just outside slash range | 98% | +.003 +- .005 | 13% | +.002 +- .016 |
+| recall line, and he is made to recall once the line is right | 11% (did so in 29% of them) | +.007 +- .017 | 7% | -.101 +- .078 |
+- **None adds .01.** For the first three the interval leaves that out as well; for the forced recall it does not, but on average it is clearly worse than going to the enemy, and it is a move, not a place.
+- **Limits:** only 116 and 84 moments for the two that seldom exist; the nets were never raised with these places, so they may not know what to do there; the rating looks 2 s ahead. The key spots were not measured beside them, I stopped after the first set because the laptop was full.
+- The test switch is taken out of `goals.py` again. The 13 places stay.
+**The walkers play as well with the standard inputs and the corrected navigator as without** (which they never trained with): 96 rounds against each of PC_s55, SK_118, GA_far, RW_46: NT_7 57.8 (60.7 before), NT_8 72.7 (68.5), NL_7 62.0 (65.9), NL_8 50.3 (46.1): 60.7 against 60.3 on average.
+
 ## Speed 21 (2026-12-31): "training = real match" before a run is played once for a kind of net, not for every net (Allen: "sure drop")
 **What took the time:** before every run its start net plays 400 rounds in the training env and 400 as in the real match, and the finished net plays the same check again after the run. In `G1_MFCO_1` the one before the run held a check's place for 7 minutes (before Speed 20). On the PC it has not stopped a run in 96 tries. This drops a check, so it was Allen's to decide.
 1. **Not played again when it passed with this code and another net of the same kind** (`preflight.kind_key`): the same parts and sizes and the same marks (inputs, rules). A net with another input or part runs through other code, so it plays the check once. New code starts from nothing; a failure is no pass for anybody.
