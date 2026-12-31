@@ -261,6 +261,12 @@ def _there():
     return m
 
 
+def first_look(plan: dict) -> None:
+    """What the plan alone gives away, before a folder is made for it"""
+    flags = _there().flags
+    compare(plan, {n: dict(flags=flags(r["args"])) for n, r in plan["runs"].items()})
+
+
 def compare(plan: dict, args: dict[str, dict]) -> list[str]:
     """What differs between the arms, as lines. Raises when that is not the test, or nothing."""
     T = _there()
@@ -268,7 +274,7 @@ def compare(plan: dict, args: dict[str, dict]) -> list[str]:
 
     def full(n: str) -> dict:
         f = {k: v for k, v in args[n]["flags"].items() if k not in T.APART - {"--init"}}
-        f.update({k: str(v) for k, v in plan["runs"][n]["env"].items() if k.startswith("ALLEN_")})
+        f.update({k: str(v) for k, v in plan["runs"][n]["env"].items() if k.startswith("ALLEN_") or "--ent" not in f and k != "INIT"})  # without xs.sh's answer: its settings by their own names
         return {**f, "--init": str(plan["runs"][n]["env"].get("INIT", ""))}
     first, out = plan["arms"][0], []
     for a in plan["arms"][1:]:
@@ -276,7 +282,7 @@ def compare(plan: dict, args: dict[str, dict]) -> list[str]:
         d = sorted(k for k in {*x, *y} if x.get(k) != y.get(k))
         if not d:
             raise Bad(f"{first} and {a} would train with exactly the same settings: there is nothing to compare")
-        if odd := [k for k in d if k not in plan["test"]]:
+        if odd := [k for k in d if k not in plan["test"] and k.startswith(("--", "ALLEN_"))]:
             raise Bad(f"{a} differs from {first} in more than the test {plan['test']}: " + "; ".join(f"{k}: {x.get(k, 'not there')} / {y.get(k, 'not there')}" for k in odd))
         out += [f"  {a} against {first}: {k} {y.get(k, 'not there') or 'on'} instead of {x.get(k, 'not there') or 'on'}" for k in d]
     return out
@@ -286,6 +292,7 @@ def start(a) -> int:
     plan, t0 = read_plan(a.plan), time.time()
     m, folder = plan["where"], f"~/src/bfu-{plan['name']}"
     say = lambda s: print(f"{time.time() - t0:4.0f} s  {s}", flush=True)
+    first_look(plan)
     if dirty := git("status", "--porcelain", "-uno", "--", "allen_bot", "sim_core"):
         raise Bad(f"commit first, the machine gets the last commit:\n{dirty}")
     try:
@@ -297,6 +304,10 @@ def start(a) -> int:
     r = there(m, "report")
     if not r["charger"]:
         raise Bad(f"the laptop runs on its battery ({r.get('battery')}%): plug it in first")
+    local = {k: k.split(":", 1)[-1] if k.startswith(("past:", m + ":")) else k for x in plan["runs"].values() for k in [*x["pool"], str(x["env"].get("INIT", ""))]}
+    paths = {q for q in (re.sub(rf"^{m}:", "", q) for q in local.values()) if re.match(r"(~|/).*\.(pt|npz)$", q)}
+    if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo {q}" for q in sorted(paths)))).split()):
+        raise Bad(f"not on the {m}: {', '.join(gone)}. A net of the other machine gets its name in front: {MACHINES[m == 'pc']}:{gone[0]}")
     old = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
     if old and old["alive"]:
         raise Bad(f"the plan {plan['name']} is running there already: {old['state']}, {old['say']}")
