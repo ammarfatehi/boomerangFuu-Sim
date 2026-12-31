@@ -5702,6 +5702,47 @@ Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the dis
 
 **Lesson:** a remote test goes on when the caller is cut off. The first version left two whole runs behind and slowed the laptop to a crawl; now what runs there ends with the program that asked for it.
 
+## D274 (2026-12-31): Old tests and meta bots reviewed for broken inputs and tools
+**Allen:** "review all of our previous tests as well and see if there's any that kind of we fucked up on. It's running broken stuff and we should retest the hypothesis [...] And then for any of our existing metabots, see if there's any that we should be retraining because its performance is probably super ass because of broken inputs or something."
+**How:** the whole log read in four parts by four readers with one list of known faults (when repaired, who had them), then the suspects checked by me in code, args.json and manifests.
+
+**Meta bots: none is weak because of its inputs.** Of the 61, 55 have their run folder still: all 55 had `--true-inputs`, `--stick-lock`, `--menu`, both seats; none had all five standard inputs (MK_push the clash one, EDGE_1 clash and edges). With the same inputs their wins against PC_s55 go from 5 to 94%. The weak ones and why:
+| bots | wins | cause | the same box is held by |
+|---|---|---|---|
+| SB_116, SB_118, SB_119 | 5, 5, 28 | no strong enemy in training (D226) | SA_118 85; many |
+| RE_far, RE_few | 11, 22 | dashes cost more than the kills paid (D250) | GP_walk 80; WT_near 88 |
+| SK_116, SK_119 | 24, 32 | odd pay that never faded (D232) | WS_pat 90; SA_118 85 |
+Retraining them one by one fills no box. Proposed, not decided: leave the seven out of Gen 1.
+
+**New faults found, checked in the code**
+1. **The practice bots dash the wrong way since Dec 24** (D145 said so: "not fixed"). A dash leaves along the stick of the tick before; `menu.py` was changed for it, `juker.py`, its Rust copy, Mick and the button nets (d73, ns_s2, hot_s1, mid_s1) were not. **Measured on today's code** (`probes/aimfirst.py`: the same bot, but it turns first and dashes one tick later; real harness, 240 rounds a cell, draw = half, +- is 95%):
+   | | against | as it is | dashes right |
+   |---|---|---|---|
+   | Juker | Ammar | 48 | **80** (+-8) |
+   | Juker | Chiraag, Self-play A | 58, 51 | 59, 48 |
+   | Juker | PC_s55 | 17 | 24 (+-7) |
+   | d73, ns_s2, Mick | PC_s55 | 6, 3, 3 | 10, 4, 3 |
+   | **Self-play A** | PC_s55 | 41 | **72** (+-8) |
+   | **Chiraag** | PC_s55 | 32 | **63** (+-8) |
+   | Ammar | PC_s55 | 10 | 10 |
+   72 to 94% of Juker's dashes and 42 to 48% of those of Self-play A and Chiraag are pressed together with a new direction. **So the exam flatters us:** the submitted bots were made for the tournament simulator, where such a dash goes the new way; on the real game's rule (121 of 121 dashes, test in `sim.rs`) they dash wrong. As submitted, the score is right; a next version of them that dashes right beats PC_s55. ANALYSIS, not tested: our nets may have learned to live off wrong dashes, for every script and button net they practise on makes them. Comparisons between our own nets had the same exam on both sides, so they stay fair, but against such bots their order could change.
+2. **`rewind.py` still counts a value for a dead player** in `noise`, `noise_places` and `collect` (repaired on Dec 30 only in the training and in `check`). `collect` taught the auto router `own_1.pt`, and it was taught on r2ORC_s4, locked 86% of the time by the wrong walking pay (D195). **The NT arm of D267 uses that router: if NT is behind, that is no verdict on a router taught right.**
+3. **grid3: the critic does not see the dashes so far**, on which `pace_many` and `pace_few` pay (D242, D246: told of them it learns, `ALLEN_STYLE_CRITIC` never came into the repo). A grid3 bot that misses its dashes does not show that the box is impossible.
+4. `--pool-keep` was missing in ALL, ALW, ALR and ALN (known, D244).
+
+**To test again** (each from scratch, 6M, seeds 7 to 9, against IN_7 to _9 of D273, unless it says otherwise)
+| | idea | why the old verdict does not hold |
+|---|---|---|
+| 1 | practice bots that dash right; and score all our best nets a second time against exam bots that dash right | fault 1; never trained against, never scored |
+| 2 | "keep holding or stop" (Allen, rows 49, 67: "I would bet we probably did something wrong there") | D168: a dash threw the charged disc away and a recall after a dash did not start. With both repaired only tried on top of two steps, which cost .056 themselves (D192) |
+| 3 | auto router | fault 2: repair, record with a healthy net, fit again, then as D267 |
+| 4 | how long a stun lasts, can he slash now (`--fight-inputs`, D153) | judged at 10M, where the score says "has it jumped yet" (D154), with dead walks; "judge again" was written down and not done. Needs another place in the inputs, the seat has its own |
+| 5 | "it's extremely safe to throw" as an input (Allen, row 75) | the forced throws of D196 did not check that he can aim: 94% kills within 3.2 if he can, 8% if not (D197). Count first how often it comes up, then the input |
+| 6 | staying near the old self while learning the league (`--pull-to`, D249) | not broken: exam 66.6 against a mark of 66.7, two seeds, +4.4 over the league without it. Two more seeds, with the practice share kept |
+| 7 | how much it tries at random (`--ent`, .003) | chosen in D92 because a throw BUTTON flickered; the menu has no buttons |
+Second row, only if time is left: past selves (D142: +.071 and -.063), death at -1 with rounds played out (D114, D220 only apart), random starts (D208), aim lock at 6M (D197), normalisation from scratch (D116), gamma (D98).
+**Broken but settled since, no retest:** training as player 1 only, wrong inputs of D148, league scores from one seat, rounds ended early, box bots that farmed dashes, everything before D83.
+
 ## D276 (2026-12-31): A page with all jobs for Allen: bfu board
 Allen: "a dashboard or just something extremely simple i can view to just track what are all the jobs in queue, ongoing, and done [...] when it's done, i should be able to see the results in this dashboard as a dropdown [...] super simple and reliable", "add like an eta for each job too with like basic info like num steps and what it's training. like every time claude queues this, it should add a very short description of what we're testing", "a final eta for all jobs to finish. also note we have both laptop and desktop to track as separate" (IDEAS row 179).
 - **What he sees:** one file, `~/bfu-jobs.html` on the laptop. The end of everything, then laptop and desktop side by side, each with its own end, what runs and what waits; below, what is done, a click shows the result. An experiment is one job; in a plan with `metas = true` every arm (a meta bot) is one.
@@ -5709,4 +5750,4 @@ Allen: "a dashboard or just something extremely simple i can view to just track 
 - **End of a job:** the line of `trainq.py` played forward with the speed measured now, 90 s of checks a run, 10 exam rounds a second. Both of these are rough. First comparison: 2.0 h for the laptop where trainq.py said 1.7.
 - **Every plan now needs `title` and `about`** in plain words (60 and 160 characters, no log numbers or flags), or `bfu start` refuses it. **Every finished job needs `bfu result JOB good|bad|unclear "..."`**; without it the page says that nobody has written the result.
 - **Not in it:** trainings started without a plan show their name only, and leave the page when they end. After a restart of the PC it stands still until the next `bfu` command of any session.
-- **Tests:** `test_bfu_board.py`, 19.
+- **Tests:** `test_bfu_board.py`, 17.

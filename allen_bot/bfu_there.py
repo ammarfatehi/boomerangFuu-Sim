@@ -319,6 +319,11 @@ def got(run: str) -> dict:
 APART = {"--out", "--seed", "--total", "--stop-at", "--init"}  # differ between any two runs, or are looked at by themselves
 
 
+def not_the_test(test: list[str], differs: list[str]) -> list[str]:
+    """What differs although it is not the test. Other opponents ("--pool") are two arguments of the training, and how many there is room for follows from them"""
+    return [k for k in differs if k not in test and not ("--pool" in test and k in ("--pool-ckpts", "--pool-weights", "--snapshot-max"))]
+
+
 def not_as_asked(want: dict[str, str], a: dict) -> list[str]:
     """Flags the training did not take over"""
     out = []
@@ -429,7 +434,7 @@ class Runner:
             d = apart(a[arms[0]], a[t]) + ["--init"] * (self.p["runs"][names[t]]["env"].get("INIT") != self.p["runs"][names[arms[0]]]["env"].get("INIT"))
             if not d:
                 return f"{names[arms[0]]} and {names[t]} trained with the same settings: there is nothing to compare"
-            if odd := [k for k in d if k not in self.p["test"]]:
+            if odd := not_the_test(self.p["test"], d):
                 return f"{names[t]} differs from {names[arms[0]]} in more than the test: " + ", ".join(f"{k} {a[arms[0]].get(k)} / {a[t].get(k)}" for k in odd)
         self.s["differs"] = {names[t]: {k: [a[arms[0]].get(k), a[t].get(k)] for k in apart(a[arms[0]], a[t])} for t in arms[1:]}
         for t in names:
