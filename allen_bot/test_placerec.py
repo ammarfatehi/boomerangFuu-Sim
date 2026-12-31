@@ -55,6 +55,29 @@ def test_a_recording(tmp_path):
     with torch.no_grad(): v, z = r.score(r.hid(o, None), o) * 200, q.actor_enc.router.step(o, None)[0]
     from allen_bot.router import block
     assert torch.allclose(block(v, o, torch), z, atol=1e-2)
+    # rated on the recording: as the fit itself says, and a router against itself is 0
+    (tmp_path / "t").mkdir(); (tmp_path / "2.npz").rename(tmp_path / "t/old_0_0.npz"); (tmp_path / "r2.pt").write_bytes((tmp_path / "r.pt").read_bytes()); got = R.rate(tmp_path / "t", [str(tmp_path / "r.pt"), str(tmp_path / "r2.pt")])
+    _, _, Q, L = routerfit.load([tmp_path / "t/old_0_0.npz"]); assert abs(got["r"][0] - routerfit.judge("x", z, Q, L)) < 1e-4 and got["r against r2"] == (0, 0)
+
+
+def test_the_fit_begins_with_what_another_net_knows(tmp_path, monkeypatch, capsys):
+    import torch
+    from allen_bot import routerfit as F
+    from allen_bot.test_router import D, _net
+    a, b = _net(), _net()
+    with torch.no_grad(): [x.add_(.01 * torch.randn_like(x)) for x in b.actor_enc.parameters()]
+    for k, p in (("a", a), ("b", b)): torch.save(p.state_dict(), tmp_path / f"{k}.pt")
+    r = F.Own(str(tmp_path / "a.pt"), True); h = r.head.weight.clone(); F.begin(r, str(tmp_path / "b.pt")); eyes = b.actor_enc.state_dict()
+    assert all(torch.equal(v, eyes[k]) for k, v in r.enc.state_dict().items()) and torch.equal(h, r.head.weight)
+    s = b.state_dict(); s["actor_enc.trunk.0.weight"] = s["actor_enc.trunk.0.weight"][:, :-1]; torch.save(s, tmp_path / "c.pt")
+    with pytest.raises(ValueError): F.begin(r, str(tmp_path / "c.pt"))
+    # an eighth of the enemies stays out of the lessons; a router that was fitted goes on where it stopped (learning rate 0: it stays what it was)
+    g = np.random.default_rng(0); n = 160; foe = np.arange(n) % 16
+    for i in range(2): np.savez(tmp_path / f"N_{i}_0.npz", foes=np.array([f"/x/f{j}.pt" for j in range(16)]), net="n", o=g.random((n, D)).astype(np.float16), m=np.tile(np.arange(N_GOALS, dtype=np.int8), (n, 1)), q=g.random((n, N_GOALS)).astype(np.float32), l=np.zeros((n, N_GOALS), np.float32), foe=foe, arena=foe)
+    x = [str(tmp_path / f"N_{i}_0.npz") for i in range(2)]; assert (F.enemies(x) == [f"f{j}" for j in np.tile(foe, 2)]).all()
+    monkeypatch.setenv("START", str(tmp_path / "b.pt")); monkeypatch.setenv("LR", "1e-9"); F.fit(str(tmp_path / "r.pt"), str(tmp_path / "a.pt"), x[:1], x[1:], epochs=1); assert "%, 20 moments)" in capsys.readouterr().out
+    one = torch.load(tmp_path / "r.pt", weights_only=True)["router"]; assert torch.allclose(one["enc.trunk.0.weight"], eyes["trunk.0.weight"], atol=1e-5)
+    monkeypatch.setenv("START", str(tmp_path / "r.pt")); r = F.Own(str(tmp_path / "a.pt"), True); F.begin(r, str(tmp_path / "r.pt")); assert all(torch.equal(v, one[k]) for k, v in r.state_dict().items())
 
 
 def test_the_summary_counts_the_plans_folders_only(tmp_path, capsys):
