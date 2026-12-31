@@ -57,6 +57,14 @@ def test_a_recording(tmp_path):
     assert torch.allclose(block(v, o, torch), z, atol=1e-2)
 
 
+def test_the_summary_counts_the_plans_folders_only(tmp_path, capsys):
+    """Other files lie in the same folder (2026-12-31: it stopped at one of them)."""
+    (tmp_path / "plan.json").write_text(json.dumps({"learn": {}, "test": {}}))
+    for d in ("learn", "other"): (tmp_path / d).mkdir()
+    np.savez(tmp_path / "learn/NT_7_0_0.npz", m=np.zeros((5, 6))); np.savez(tmp_path / "learn/NT_7_0_1.npz.part.npz", m=np.zeros((5, 6))); np.savez(tmp_path / "other/NT_7_0_0.npz", Q=np.zeros(3))
+    R.show(tmp_path); assert capsys.readouterr().out == "learn: 5 moments; NT_7 5\n"
+
+
 def test_only_some_enemies(tmp_path):
     from allen_bot import routerfit
     foe = np.array([0, 1, 1, 2]); np.savez(tmp_path / "a.npz", foes=np.array(["/x/A.pt", "juker", "/x/B.pt"]), net="n", o=np.arange(8.).reshape(4, 2).astype(np.float16), m=np.zeros((4, 1), np.int8), q=np.arange(4.)[:, None], l=np.zeros((4, N_GOALS)), foe=foe, arena=foe)
