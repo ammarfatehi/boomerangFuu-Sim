@@ -359,9 +359,9 @@ def test_style_takes_what_is_finished_and_not_yet_looked_at(monkeypatch, capsys)
 def test_judges_of_the_league_can_be_kept_out_of_the_training():
     d = dict(name="lea", where="pc", why="w", title="Judges", about="Who may train", steps=1_000_000, pool={"league": 1}, all={"args": "--pool-live --pool-keep 7 0.5"}, arms={"A": {"seeds": [1]}})
     names = lambda x: [k for k in bfu.plan_of(x)["runs"]["A_1"]["pool"]]
-    every = names(d); d["pool"] = {"league": 1, "without": ["SK_117", "RR_1"]}; some = names(d)
-    assert [k for k in every if k not in some] == [f"past:~/.bfu/league/{n}.pt" for n in ("RR_1", "SK_117")] and len(some) == len(every) - 2
-    for bad in (["NOBODY"], "RR_1"):
+    every = names(d); two = [k[len("past:~/.bfu/league/"):-3] for k in every[-2:]]; d["pool"] = {"league": 1, "without": two[::-1]}; some = names(d)  # whoever is in it today
+    assert [k for k in every if k not in some] == every[-2:] and len(some) == len(every) - 2
+    for bad in (["NOBODY"], two[0]):
         with pytest.raises(bfu.Bad, match="without"):
             bfu.plan_of({**d, "pool": {"league": 1, "without": bad}})
 
