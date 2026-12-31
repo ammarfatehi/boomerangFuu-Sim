@@ -86,7 +86,7 @@ def test_an_arm_can_have_opponents_of_its_own():
     real = {n: dict(flags={**there.flags(r["args"]), "--pool-ckpts": " ".join(r["pool"]), "--pool-weights": str(r["pool"].values())}) for n, r in p["runs"].items()}  # as the machine says it
     assert bfu.compare(p, real) and "--pool-ckpts" not in "".join(bfu.compare(p, real))
     assert "n.pt*3" in "".join(bfu.compare(p, {n: dict(flags=there.flags(r["args"])) for n, r in p["runs"].items()}))
-    assert there.not_the_test(["--pool"], ["--pool-ckpts", "--pool-weights"]) == [] and there.not_the_test(["--pool"], ["--pool-ckpts", "--lr"]) == ["--lr"] and there.not_the_test(["--lr"], ["--pool-ckpts"]) == ["--pool-ckpts"]
+    assert there.not_the_test(["--pool"], ["--pool-ckpts", "--pool-weights", "--snapshot-max"]) == [] and there.not_the_test(["--pool"], ["--pool-ckpts", "--lr"]) == ["--lr"] and there.not_the_test(["--lr"], ["--pool-ckpts"]) == ["--pool-ckpts"]
     for bad in (dict(arms=arms), dict(arms={**arms, "B": dict(seeds=[1])}, test=["--pool"]), dict(arms={**arms, "B": dict(seeds=[1], pool={"juker": 0})}, test=["--pool"])):
         with pytest.raises(bfu.Bad):
             q = plan(**bad); bfu.first_look(q)
