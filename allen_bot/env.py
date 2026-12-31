@@ -52,7 +52,7 @@ SLASH_CD_S = 0.66
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
 FALL = "fall_kill"  # D262: per kill by water, a cliff or the border of the map; not by the zone (he would wait for it) nor by a gate
 CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
-WALLS = ("wall_slash", "wall_far", "wall_close")  # D263: a kill after a second (of the last two) behind a wall with an opening close by: by slash, by our disc on its way out from afar (all of it from 6 on, nothing within 4), the same from up close (CLOSE)
+WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill after a second (of the last two) behind a wall with an opening close by: by slash, by our disc on its way out from afar (all of it from 6 on, nothing within 4), the same from up close (CLOSE), by our disc on its way out after a bounce (half of it for that, half for the wall)
 BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, *WALLS, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
@@ -758,6 +758,8 @@ class AllenVecEnv:
             for k, x in (("wall_slash", killed[:, 0] * (stats[:, 1, 6] > 0) * slash), ("wall_far", disc * throw * np.clip((far - 4.0) / 2.0, 0.0, 1.0)), ("wall_close", disc * throw * np.clip((6.0 - far) / 2.5, 0.0, 1.0))):
                 if k in b:
                     add(k, x[:, None])
+            if "wall_bank" in b:
+                add("wall_bank", (disc * (self.vec.get_tick_extra()[:, 0, 6] > 0) * (0.5 + 0.5 * throw))[:, None])
         if "back_kill" in b or {*CLOSE, *WALLS} & set(b):
             hit, near = killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None], np.clip((6.0 - self._apart) / 2.5, 0.0, 1.0)
             for k, x in (("back_kill", hit & self._was_back), ("back_close", hit * self._was_back * near), ("out_close", hit * ~self._was_back * near)):

@@ -5335,6 +5335,13 @@ Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known
 **Lower still: .85 and .80 (row 162; Allen: "Should we also test like 0.85 and 0.8 for lambda?").** Practice rose with every step down (.98 84.6, .95 85.1, .90 87.2), so the top may lie below .90. A result is credited back over about .33 s at .90, .22 s at .85, .17 s at .80; the rest reaches a move through the critic.
 **Test:** L85_7 to _9, L80_7 to _9, everything else as L90_7 to _9 (seeds 7, 8, 9, 6M, the same folder and code, the same rounds), `lam3.sh`, laptop, behind the two hazard runs.
 **Mark, before the runs** (switching is free, so it is lower than the last one, but not zero: single seeds differ by 1 to 3 points): a value becomes the default from scratch if its practice mean is 1 or more above .90's 87.2, it is ahead with at least two of three seeds, and its exam mean is not more than 2 under .90's 58.5. If both pass, the higher practice mean. Else .90 stays.
+**Result (2026-12-30): both pass, .85 is the default from scratch now** (`xs.sh`; `LAMBDA=0.90` for a comparison with older nets; going on from a net stays .95, not tested lower).
+| rounds won, mean of 3 seeds (6M) | practice | by seed | ahead of .90 | exam |
+|---|---|---|---|---|
+| .90 | 87.2 | 88.5, 86.9, 86.3 | | 58.5 |
+| **.85** | **90.3** | 91.8, 88.6, 90.3 | 3 of 3 | 59.9 |
+| .80 | 88.5 | 89.2, 87.1, 89.3 | 3 of 3 | 63.3 |
+.80 is behind .85 only through Juker (67 against 79 on average; 92.8 against 92.5 without Juker); on the exam it is 3.4 ahead. The mark goes by the practice mean and the exam chooses nothing, so .85. ANALYSIS, medium confidence: below .90 the choice between .85 and .80 is open, single seeds differ by up to 3 points. Not shown yet: that it holds at 20M; the speed session trains .90 and .85 to 20M (seed 7) as the test of its start script, and that pair is to be read here.
 
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
@@ -5514,4 +5521,6 @@ Dashes .4 to 3.8 a round, so the price is .00 to .04, below the pay except again
 **Marks, against PC_s55 as for the map, 288 rounds, the average of 6M, 7M and the end:**
 1. right weapon the largest share of its kills; 2. under 25 dashes a minute over whole rounds; 3. WT_far: under half of its kills from within 4.5 units, WT_near: half or more; 4. 45% or more, draw = half;
 5. **from behind a wall: at least half of its kills by that weapon have a share of .5 or more.** (Starts: GA_pat 16%, SK_118 24%, CT_many 56%; typical 5 to 15%; Allen 5 of the 10, 4 of 5 against ALW_1.) WT_near starts above that line, so it must reach 70%, else the pay did nothing and CT_many itself is the bot for that box.
+**A fourth, WB_maze, for the bounces (SPEC_WALLS row 5), written before its run:** starts from RQ_few, since the two throwers do not bounce. RQ_few would have earned next to nothing from `wall_far` and `wall_close` (.00 to .03 a round), so it has its own pay, `wall_bank`: a kill by its disc on the way out after a bounce (the simulator's count: a parry or another disc is a bounce too) brings half of .9, the other half by the share behind a useful wall. Pay a round: PC_s55 .06, SB_117 .09, main2 .12, main0 .07, main1 .07, SK_119 .03, ALW_1 .04; dashes 1.6 to 3.0 a round, price .02 to .03; so above the price against all but SK_119, equal there and near it for ALW_1. Counted again with other code: 476 rounds, no wrong pay; the picture and the simulator agree on 58 of 70 bounced kills. Laptop, `~/src/bfu-wal`, 8M, seed 734, else as the three.
+**Marks for WB_maze, same rounds as the others:** under 25 dashes a minute; 45% or more against PC_s55; at least 40% of all its kills by a disc on the way out that had bounced (RQ_few 22%: 70 of about 317); on Maze reported apart.
 Reported beside it: the same on Maze, rounds won against ALW_1 (GA_pat 10%, SK_118 and CT_many to be played), how many kills came off a wall. One run each, so a pass is a pass for the bot, not a proof for the pay.
