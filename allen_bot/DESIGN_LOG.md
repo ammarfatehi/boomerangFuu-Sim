@@ -6273,6 +6273,23 @@ Allen: "If the bot devolves into a different form of playstyle, but it ends up p
 **The rule:** same box as counted on fresh rounds (not those it was found on); mean of the wins against our three main bots (PC_s55, EM_1, ALW_1), the same rounds for both; 5 points or more above the holder. The holder goes to [out] of league.toml, its file stays. Flagships are never replaced. `bfu league add NEW=... --box "..." --replaces OLD --why "..."` does it and refuses another box.
 **First use:** the six that drifted (SMCW3, DMCW3, RFFO3, BFFO3 of grid4, SMCW4, BFFO4 of grid5; averaged nets) and the 15 strongest holders of the boxes they may have ended in, seeds 41 42.
 
+**Result, seeds 41 42, some 90 to 700 rounds a pair, % of rounds won:**
+| box (against PC_s55) | bot | PC_s55 | EM_1 | ALW_1 | mean | |
+|---|---|---|---|---|---|---|
+| slash many close open | **SMCW4** | 87 | 76 | 47 | **69.8** | in as SMCO |
+| | RW_35, SK_117, SA_116, RW_44 | 56 46 63 56 | 35 39 22 18 | 22 25 11 4 | 37.3 36.9 31.9 25.7 | SK_117 and SA_116 out; RW_35 and RW_44 stay: only a third of their kills are slashes, they mix all five weapons, which the box does not say |
+| bounce many far open | **BFFO4** | 86 | 70 | 48 | **68.1** | in as BMFO; BFFO3 67.3, the same bot in all but name, is not added |
+| | N3, WB_maze, RW_46 | 78 83 89 | 57 48 62 | 39 39 15 | 58.4 56.7 55.4 | out |
+| recall many far open | RFFO3 | 93 | 58 | 34 | 61.5 | 5.9 above the best, close: extra rounds, seeds 51 to 54 |
+| | ST_far, RE_many, ST_pat, SA_117 | 97 93 84 89 | 50 51 40 31 | 20 23 19 16 | 55.6 55.5 48.0 45.5 | |
+| direct few close wall | DMCW3 | 89 | 66 | 41 | 65.3 | 4.8 above the best, under the mark: the same extra rounds |
+| | WT_near, CT_many | 86 92 | 55 45 | 40 26 | 60.5 54.3 | |
+| slash few close, wall 44% | SMCW3 | 93 | 77 | 65 | 78.4 | far above SA_118 (45.3), but it is a near copy of its parent WS_pat (80.5), one point of wall across the line; SA_118 also throws (34%). Not taken |
+- The mark was one number for all; that the two mixed bots stay and SMCW3 is not taken was decided after seeing the scores.
+- **Allen's "better training recipe": supported, not proven.** The new ones started from a STRONG bot of a box next door (SMCW4 from WS_pat, 80.5) and were paid towards the missing part; the old ones came from random pay. The start net, 5M more steps and the newer inputs all differ, so which of them does it is open.
+- **PC_s55 alone is a poor measure:** RW_46 wins 89% against it and 15% against ALW_1. The win column of league.toml is against PC_s55 only.
+**For the close calls, before their rounds:** the four new seeds alone count, same 5 points.
+
 ## D286 (2026-12-31): One auto router, one navigator, one input for every bot
 Allen: "Why are we using the simpler router? [...] we should make sure that this is centralized somewhere, so I don't have multiple copies of this everywhere. [...] Just use the good one." / "the bot should just get like the output of the navigator. [...] that should be very standard in our unified info layer. The navigator is an independent piece that should just get the output of the auto router. And we're just changing the auto router."
 
@@ -6328,9 +6345,10 @@ The second half brought 1 point (3 and 0 for ALN). D245 had said it for ALW_1: 2
 | before (D218, D223, 8M): LL, three seeds | 11% | 55.3 |
 | KP, KF, two seeds each | 50% | 61.9, 59.7 |
 | BF, QF, two seeds each | 80% | 67.0, 62.8 |
+| M2, two seeds, 20M | 80% | 62.0, 60.6 |
 | RC, no league | 100% | 67.9 |
 
-ANALYSIS, medium to high: this is a large part of flagship 1's loss. Against it being all: ALN had little more and lost less, and M2 fell to 62.0 and 60.6 in 20M with 80%. Not tested on the 4x net. **Now `bfu start` refuses a plan with the league that does not say the practice share.** Gen 1 trains without it too; its bots are judged by style and against PC_s55, so it goes on, but they may be weak against strangers.
+ANALYSIS, medium: this is a part of flagship 1's loss, how large is open. (First written here and told to Allen as "a big part", without M2 in the table; corrected the same hour.) Against it being all: ALN had little more practice and lost less, and M2 had 80% of 20M steps and still ended at 62.0 and 60.6, which is why D244 said "more practice is no cure". So half of the time may stop the fall to 50; nothing says it brings back 68. Not tested on the 4x net. **Now `bfu start` refuses a plan with the league that does not say the practice share.** Gen 1 trains without it too; its bots are judged by style and against PC_s55, so it goes on, but they may be weak against strangers.
 The batch test was stopped in its trial, before any training, and started again with half of the time for the practice bots in both arms. SMALL is then also a first look at the cure: its exam against flagship 1's stage at 3M (written down only, no mark, the net sizes differ).
 
 **When flagship 1 fell: in its first 3M steps** (`bfu-flag1/out/stages.json`, 144 rounds a pair, wins, seed 9900000; the end 480 rounds):
@@ -6342,3 +6360,5 @@ The batch test was stopped in its trial, before any training, and started again 
 | mean | 69.7 | 49.8 | 50.7 | 51.2 | 53.7 |
 
 As ALN (50.0 and 56.0 at 3M), but ALN came back to 66 and 63 by 20M and flagship 1 did not. In the same 3M its wins in training against the practice bots fell from 84 to 63%, with 4 to 6% of the time on them. This fits D218: it forgets, it does not learn something wrong slowly.
+
+**Not the cause: time wasted on weak bots** (asked by the main session after D287). `--pool-live` did its work: from 20M on, the 10 enemies it beats in 80% or more had 6% of the time, the 22 it beats in less than 65% had 46%; time and wins go together with r = -.75 (0 to 3M) to -.95. In the first 3M two thirds of the time went to 44 bots that beat it: there it learned them, and lost the three outside bots.

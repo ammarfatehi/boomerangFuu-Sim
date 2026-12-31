@@ -10,7 +10,7 @@ cut   = false                       # all have to be scored
 
 [pool]
 league  = 1
-without = ["SK_117", "GA_walk", "SA_119", "SK_119", "CR_many", "RW_49", "RR_1", "CT_many"]   # the judges
+without = ["GA_walk", "SA_119", "SK_119", "CR_many", "RW_49", "RR_1", "CT_many"]   # the judges; SK_117, the eighth, left the league while this ran (D287)
 
 [all]
 INIT = "laptop:~/.bfu/league/PC_s55.pt"
