@@ -65,26 +65,54 @@ def show(B) -> None:
     print("\nOUT, on purpose: " + "; ".join(f"{n} ({w})" for n, w in out.items()))
 
 
+def replaced(s: str, new: str, old: list[str], box: str, why: str) -> str:
+    """The text of league.toml with `old` taken out for `new` (Allen, 2026-12-31: "If the bot devolves into a different form of playstyle, but it ends up performing better than the bot that was tuned for that specific playstyle, we could just replace it").
+    Only a meta bot of the same box; its file stays, and under [out] it says who took its place"""
+    d = tomllib.loads(s)
+    for n in old:
+        x = d["meta"].get(n)
+        if x is None:
+            raise ValueError(f"{n} is no meta bot of the league: only those are replaced, a flagship stays")
+        if x.get("box") != box:
+            raise ValueError(f"{n} plays another way ({x.get('box')}): {new} takes the place of bots of its own box, {box}")
+        s, k = re.subn(rf"(?m)^{n} = \{{.*\}}\n?", "", s)
+        assert k == 1, n
+        s = s.rstrip("\n") + f'\n{n} = "{why}, {new} took its place"\n'
+    if list(tomllib.loads(s))[-1] != "out" or any(n not in tomllib.loads(s)["out"] for n in old):
+        raise ValueError("[out] has to be the last part of league.toml")
+    return s
+
+
 def main(a, B) -> int:
     if a.what == "add":
         if not (x := re.fullmatch(r"(\w+)=((?:pc|laptop):.+\.pt)", a.net or "")):
             raise B.Bad("bfu league add NAME=laptop:~/.../net.pt --box \"slash many close open\" [--gen 0] [--win 61] [--flagship]")
         n, (m, path) = x.group(1), x.group(2).split(":", 1)
-        if n in read():
+        if n in read() or n in tomllib.loads(LIST.read_text(encoding="utf-8")).get("out", {}):
             raise B.Bad(f"{n} is in the league already. Another net gets another name: a run of before has to mean the same bot")
         if not a.box and not a.flagship:
             raise B.Bad('--box "slash many close open": how it plays, by bfu style')
+        old = [x for x in (a.replaces or "").split(",") if x]
+        s = LIST.read_text(encoding="utf-8")
+        if old:
+            if len((a.why or "").split()) < 3 or '"' in a.why:
+                raise B.Bad('--why "85 against 48 over the three main bots": what it is better by, on the same rounds')
+            try:
+                s = replaced(s, n, old, a.box, a.why)
+            except ValueError as e:
+                raise B.Bad(str(e)) from None
         b = B.fetch(m, path)
         for k in B.MACHINES:
             B.put(k, f"{AT}/{n}.pt", b)
         row = f'{n} = {{ gen = {a.gen}, ' * (not a.flagship) + f"{n} = {{ " * bool(a.flagship) + (f'box = "{a.box}", ' if a.box else "") + (f"win = {a.win:g}, " if a.win is not None else "") + f'sum = "{hashlib.sha256(b).hexdigest()[:16]}" }}\n'
-        s = LIST.read_text(encoding="utf-8")
         head = f"[{'flagship' if a.flagship else 'meta'}]\n"
         i = s.index(head) + len(head)
         j = s.find("\n[", i)
         j = len(s) if j < 0 else j + 1
         LIST.write_text(s[:j].rstrip("\n") + "\n" + row + ("\n" + s[j:] if j < len(s) else ""), encoding="utf-8")
         read()
+        if old:
+            print(f"out, their files stay: {', '.join(old)}")
         print(f"{n} is in the league on both machines. Commit allen_bot/league.toml, the next plan with league = 1 trains against it")
         return 0
     show(B)

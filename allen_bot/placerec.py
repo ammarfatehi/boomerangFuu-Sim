@@ -134,7 +134,7 @@ def swap(out: str, net: str, router: str) -> None:
 
 
 def show(d: Path) -> None:
-    for s in sorted(x for x in d.iterdir() if x.is_dir()):
+    for s in (d / x for x in json.loads((d / "plan.json").read_text())):  # the folder may hold other things too
         c: dict = {}
         for f in sorted(s.glob("*_*_*.npz")):
             if f.name.endswith(".part.npz"): continue

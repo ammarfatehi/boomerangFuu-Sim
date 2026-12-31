@@ -114,8 +114,9 @@ Each is tried in real rounds, then it is in the list of bots of the game. Nothin
 Builds the viewer of origin/main, puts it and the server on the laptop (~/src/bfu-play), waits for the end of a round being played, starts the server again and writes the commit into COMMIT there.
 --check: only says which commit the laptop has and what it lacks. Never copy single files there by hand: until 2026-12-31 nothing said which version it was, and it stood 8 days still.""",
     "league": """bfu league                      shows the list, and copies what a machine lacks
-bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [--gen 0] [--win 61] [--flagship]
+bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [--gen 0] [--win 61] [--flagship] [--replaces RW_35,RW_44 --why "85 against 48 over the three main bots"]
 
+--replaces: a bot that ended in another box than it was made for and is better there than those who hold it takes their place (D287). Same box, same rounds, 5 points or more. They go to [out]; no file is deleted.
 allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for everybody in it. The nets lie in ~/.bfu/league on both machines. The tournament bots (Ian, Ammar, Chiraag) are the test and are refused.""",
     "style": """bfu style NAME
 
@@ -828,6 +829,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--gen", type=int, default=0)
     p.add_argument("--win", type=float)
     p.add_argument("--flagship", action="store_true")
+    p.add_argument("--replaces")
+    p.add_argument("--why")
     p = sub.add_parser("style")
     p.add_argument("plan")
     p = sub.add_parser("speedup")
