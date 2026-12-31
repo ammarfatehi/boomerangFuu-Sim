@@ -6220,6 +6220,15 @@ Allen: "teach our bot different play styles so it can generalize to multiple dif
 - **Why the pay does not save a net that lacks them (ANALYSIS, medium):** it pays only when such a kill HAPPENS. A net that never kills with a recall never sees that extra.
 - **Looked at and dropped:** the four weak nets throw least in the first .25M steps. On the 24 other nets that says nothing (rank r -.15).
 
+**Can a weak net be seen early? Yes, at 3M, by its share of bounce and recall kills (`boxes.py`, against GA_walk and SA_119, one seed of rounds, about 5 s a net).**
+| | 1M | 2M | 3M | wins at the end |
+|---|---|---|---|---|
+| the four weak nets of P13, MIX, FADE | 0 to 14% | 2 to 21% | **4 to 14%** | 34 to 38 |
+| the other eleven | 6 to 69% | 19 to 65% | **22 to 62%** | 54 to 68 |
+- The line was seen on these 15, so it was tried on the 24 nets of the free look, bar said before (rank r .5 between the share at 3M and the end's wins): **.60**. Wins at 3M: .48. Under 18% at 3M: 11 nets, mean end 27; the other 13: 37. It is not perfect: NOEDGE_7 (6%) and NOEDGE_9 (16%) ended among the good ones. The eight kinds of settings are mixed in this.
+- **Use:** to pick among runs of ONE recipe when a good net is wanted (start several, keep the best at 3M). **Not in a comparison of two recipes:** cutting the weak ones of an arm hides what the arm does.
+- Flagship from scratch (NEW_1, `flag_new`), only looked at: bounce and recall 40, 34, 59, 67, 51, 72% at 1 to 6M; 57% wins at 3M, 65% at 6M against the two, which it trains against. No kill with the slash in any of the six.
+
 ## D283 (2026-12-31): A router put into a finished net (widen.py router), for flagship 2
 Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give flagship 2 the router".
 **Built.** `python -m allen_bot.widen OUT.pt IN.pt router enemy_or_disc.pt`: a finished net with an LSTM gets the auto router of D278 (the enemy, or its own disc when it has none). It is shown the places, the way there and where the router sends it; the weights of all that start at 0, in the actor and in the critic. So it plays and values as before, move for move, until training finds a use for the arrow (`test_widen.py`, in torch and in Rust, with and without the standard inputs, the prediction net, the two-step menu and residual blocks).
