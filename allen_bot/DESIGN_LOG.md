@@ -5752,6 +5752,15 @@ Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the dis
 | nobody | 65.6, 70.4, 69.9 = 68.6 | | |
 The mark was that the deaf copies lose 3 or more against a shielded enemy: missed, they do a little better. `--shield-input` stays out of the standard inputs. Whether the PRACTICE with shields helps (5 or more above BASE) waits for BASE of q_mix.
 
+**Question 5, result (2026-12-31): told the enemy's style as an autoencoder's 3 numbers, it plays no better.** 10M, average of 8M, 9M and 10M, whole rounds won, a pair 240 (strangers), 480 (exam), 96 (known), seed 9900000. SC10 = the controls of D255 at the same age.
+| | ten strangers | exam three | the known ones |
+|---|---|---|---|
+| never told (SC10_1, _2) | 58.9, 56.3 = 57.6 | 53.4, 56.7 = 55.1 | 63.7, 59.7 = 61.7 |
+| **told right (CODE_471, _472)** | 60.1, 52.9 = **56.5** | 55.8, 48.5 = 52.2 | 61.7, 58.2 = 60.0 |
+| the same nets, told nothing | 58.2, 57.3 = 57.8 | 54.7, 45.1 = 49.9 | |
+| the same nets, told another bot's | 56.4, 55.3 = 55.9 | | |
+Both marks missed (4 above SC10 against strangers: it is 1.1 below; 3 above the same net told nothing: 1.3 below). With D255 (16 counts) that is the second form of it that fails. Two seeds, first look at 10M of 20M; the runs are not carried on.
+
 ## Speed 11 (2026-12-31): checks beside the training, tests on the laptop (Allen: "we are gonna run sooooo many tests in other sessions that this matters a ton")
 1. **A check that can only warn no longer stands in front of the training** (`xs.sh`). Plans run with `PREFLIGHT=warn`, so its answer never stopped a run, yet every run waited for it, one check at a time for the whole machine: from the launch to
    the first step 4.0 min at the median on the PC and 1.8 on the laptop (30 December, waiting for a place included), with places for trainings free meanwhile. Now it goes on beside the run, and the check after the run waits for it.
