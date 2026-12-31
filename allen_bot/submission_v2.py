@@ -126,7 +126,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input map_truth style_gate walk_hold""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input disc_way map_truth style_gate walk_hold""".split())
 
 
 class AllenBotV2:
@@ -516,6 +516,9 @@ class AllenBotV2:
         if self._truth is not None:
             from allen_bot.maptruth import put_edge
             put_edge(feat, obs[None, :], side, self._arena_wh)
+        if "actor_enc.disc_way" in self.w and self._zonenav is not None:  # D270
+            from allen_bot.discway import put_way
+            put_way(feat, obs[None, :], self._zonenav, np.zeros(1, np.int64), walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, pb[None], mw[None])
         if "actor_enc.push_input" in self.w:  # D262
             from allen_bot.pushes import put_push
             put_push(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)

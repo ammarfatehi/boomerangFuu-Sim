@@ -854,6 +854,40 @@ impl AllenFeat {
         PyArray1::from_vec(py, out).reshape([m, GRID_DIM])
     }
 
+    /// ways._field (D270): edges (nx, ny), bit k = from here one can step ways.STEPS[k]; cells: flat indices of the goal,
+    /// rest: how far it still is from each of them -> how far it is from each cell.
+    #[staticmethod]
+    fn walk_field<'py>(py: Python<'py>, edges: PyReadonlyArray2<'py, u8>, cells: Vec<usize>, rest: Vec<f64>) -> PyResult<Bound<'py, PyArray2<f32>>> {
+        let e = edges.as_array();
+        let (nx, ny) = e.dim();
+        let e: Vec<u8> = e.iter().cloned().collect();
+        let mut d = vec![f64::INFINITY; nx * ny];
+        let mut heap: BinaryHeap<(Reverse<u64>, usize)> = BinaryHeap::new();
+        for (c, r) in cells.into_iter().zip(rest) {
+            if c >= d.len() || !(r >= 0.0) {
+                return Err(PyValueError::new_err("AllenFeat.walk_field: no such cell, or less than no way left"));
+            }
+            d[c] = r;
+            heap.push((Reverse(r.to_bits()), c));
+        }
+        let (n, r2) = (ny as i64, std::f64::consts::SQRT_2);
+        let jump = [(n, 1.0), (1, 1.0), (n + 1, r2), (n - 1, r2), (-n, 1.0), (-1, 1.0), (-n - 1, r2), (1 - n, r2)];
+        while let Some((Reverse(bits), c)) = heap.pop() {
+            let dc = f64::from_bits(bits);
+            if dc > d[c] {
+                continue;
+            }
+            for (k, &(j, w)) in jump.iter().enumerate() {
+                let v = c as i64 + j;
+                if e[c] >> k & 1 == 1 && v >= 0 && (v as usize) < d.len() && dc + w < d[v as usize] {
+                    d[v as usize] = dc + w;
+                    heap.push((Reverse((dc + w).to_bits()), v as usize));
+                }
+            }
+        }
+        Ok(PyArray1::from_vec(py, d.into_iter().map(|x| x as f32).collect()).reshape([nx, ny])?)
+    }
+
     /// ZoneNav.feats (biased=False) or ZoneNav.biased_feats (biased=True).
     /// -> (feats (M, 5), zone dist (M,), enemy dist (M,)). pb/mw row for row m is m / rep.
     #[pyo3(signature = (ai, obs, alive=None, pb=None, mw=None, rep=1, biased=true))]

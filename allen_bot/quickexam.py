@@ -222,6 +222,11 @@ class Seats:
                                  dash_clock=full(np.array(["actor_enc.dash_clock" in self.net[i].b.w for i in r])), true_clocks=full(mapped))
         if mapped.any():
             feat[r[mapped]] = put_edge(feat[r[mapped]], seen[mapped], oob_side_277(raw)[mapped], W.wh[ai[mapped]])
+        told = np.array(["actor_enc.disc_way" in self.net[i].b.w for i in r])
+        if told.any():
+            from allen_bot.discway import put_way
+            q = r[told]
+            feat[q] = put_way(feat[q], seen[told], W.nav, ai[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], pb[told], mw[told])
         self.fresh, told = np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_seat(feat[r[told]], seen[told])

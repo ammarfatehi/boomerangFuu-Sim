@@ -21,6 +21,7 @@ from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor, put_seat, put_shield
 from allen_bot.pushes import put_push
 from allen_bot.edges import put_edges
+from allen_bot.discway import put_way
 from allen_bot.maptruth import RAYS, put_edge
 from allen_bot.memory import split_memory
 from allen_bot.menu import decode as decode_menu, holding
@@ -455,6 +456,10 @@ class SnapshotPool:
                                 recall=self.rec_t, held=self.held, dash_clock=tru & np.array([bool((getattr(n, "arch", None) or {}).get("clock")) for n in self.nets])[at], true_clocks=mapped)
         if len(q):
             f[q] = put_edge(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], env.arena_wh[ai[q]])
+        wy = np.array([bool((getattr(n, "arch", None) or {}).get("way")) for n in self.nets])  # D270
+        if wy.any():
+            q = np.nonzero(tru & wy[at])[0]
+            f[q] = put_way(f[q], raw[q], env.zonenav, ai[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], pb[q], mw[q])
         told = np.array([bool((getattr(n, "arch", None) or {}).get("seat")) for n in self.nets])  # D237
         if told.any():
             q = np.nonzero(tru & told[at])[0]
