@@ -5738,7 +5738,7 @@ With the switch the pay is now how much shorter all of the way that is left beca
 - NEW is +.6 against OLD, margin 3.4: by the marks "at most 2 behind", so in. What it cannot rule out: that it is up to 2.8 worse, or 4 better.
 - It is one more repaired number, not one more number to read. In `again` (D279) the repaired ones cost a bot from scratch nothing that could be seen. From scratch it was not tried by itself.
 - The old arrow led into a corner on at most 4 to 6% of the ways, and only who followed it to the letter; a net sees the walls too. ANALYSIS, medium confidence: that is why there is no gain.
-- Speed: 2,540, 2,740, 3,120 steps/s against 3,460 and 3,020 (OLD_5, OLD_6; OLD_4 ran before Speed 16), all beside other trainings, so not to be compared closely. Not measured by itself.
+- Speed: 2,540, 2,740, 3,120 steps/s against 3,460 and 3,020 (OLD_5, OLD_6; OLD_4 ran before Speed 16), all beside other trainings, so not to be compared closely. **Measured by the speed session afterwards: a game step for 256 players at random play takes 53 ms with it and 26 without (laptop).** I made it standard before that was known; it is being ported to Rust.
 - `standard.py` has it from now on: every `bfu start` after this gets it, and a start net is marked with it. Folders already made keep the recipe they were made with. Not tested: a bot with an auto router wins more with it.
 
 ## D273 (2026-12-31): Six open questions, five tests
