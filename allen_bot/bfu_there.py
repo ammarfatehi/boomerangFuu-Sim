@@ -546,7 +546,7 @@ class Runner:
 
     def trials(self, want: dict) -> str:
         """A short run of every kind of settings: "" or what is wrong. Not of every arm: the look before has built each of them up to its first round and compared them all.
-        Gen 1 (2026-12-31) had 55 arms of 3 kinds: 55 trials, one after the other, would have held up its first run for 70 to 90 minutes."""
+        Gen 1 (2026-12-31) had 55 arms of 3 kinds: 55 trials, one after the other, held up its first run for 45 minutes."""
         first = {same_kind(self.p["runs"][n]): n for n in reversed(self.kinds().values())}
         first = {self.p["runs"][n]["arm"]: n for n in reversed(first.values())}
         self.tell("trial", f"a short run of {len(first)} kind{'s' * (len(first) > 1)}: {', '.join(first)}")

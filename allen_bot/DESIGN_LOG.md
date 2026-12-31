@@ -6109,8 +6109,8 @@ The old way against itself, its start weights nudged by a ten-millionth, parts a
 **Tried, no gain:** more sequences side by side (16 or 32 of a small net, 8 of a big one), with the gates one or two at a time to make room: as fast at best, up to 16 times slower.
 **What is left in a step of the big net (133 ms, busy chip):** trunk 37, LSTM 41, gradients of its weights 19, heads 19, the rest 17.
 
-## Speed 17 (2026-12-31): a plan with many arms starts training after minutes, not after an hour and a half (Allen: "even small optimizations in any aspect will save hours or days of my time")
-**What took the time:** gen 1 has 55 arms. Before its first run each was looked at (05:51 to 06:07, 16 minutes) and each got a short trial, one after the other, about 1.6 minutes each: 70 to 90 minutes, and while they ran the PC had little else to do.
+## Speed 17 (2026-12-31): a plan with many arms starts training after minutes, not after an hour (Allen: "even small optimizations in any aspect will save hours or days of my time")
+**What took the time:** gen 1 has 55 arms. Before its first run each was looked at (05:51 to 06:07, 16 minutes) and each got a short trial, one after the other, 45 minutes (06:07 to 06:52): its first run started 61 minutes after the plan, and while the trials ran the PC had little else to do.
 53 of the 55 differ only in the numbers of their pay and in their start net. And every look, every trial, every training loaded the 81 opponents twice, once for the trainer and once in each worker: 17 of the 29 seconds until a training plays.
 | PC | before | now |
 |---|---|---|

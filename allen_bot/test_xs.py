@@ -94,7 +94,7 @@ def test_a_plan_that_does_not_fit_ends_before_its_trials(tmp_path, monkeypatch):
 
 
 def test_one_trial_for_every_kind_of_settings(tmp_path, monkeypatch):
-    """Gen 1 had 55 arms that differ in pay and start net: 55 trials one after the other, 70 to 90 minutes before its first run. Arms with another flag, another value of one or a net of another size still get their own."""
+    """Gen 1 had 55 arms that differ in pay and start net: 55 trials one after the other, 45 minutes before its first run. Arms with another flag, another value of one or a net of another size still get their own."""
     from allen_bot import bfu_there as T
     monkeypatch.chdir(tmp_path); monkeypatch.setattr(T, "RUNS", tmp_path); monkeypatch.setattr(T.time, "sleep", lambda s: None)
     for n, size in (("a", 1000), ("b", 1000), ("big", 900_000)):
