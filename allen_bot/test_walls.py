@@ -65,7 +65,7 @@ def test_the_env_pays_the_right_kill(monkeypatch):
 
 
 def test_each_box_pays_its_own_kill_only(monkeypatch):
-    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import BOXES, AllenVecEnv
+    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot import env as E; from allen_bot.env import BOXES, AllenVecEnv
     assert len(BOXES) == 20; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
     #  0 slash 3 | direct: 1 from 7, 2 from 3 | bounced: 3 from 7, 4 from 3 | recalled: 5 from 7, 6 from 3 (it bounced before) | map: 7 far, 8 close by the zone | 9 his kill | 10 direct from 5 | 11 slash, no kill of mine
     dist = [3, 7, 3, 7, 3, 7, 3, 7, 3, 3, 5, 3]; col = [6, 5, 5, 5, 5, 5, 5, 3, 4, 6, 5, 6]; stats = np.zeros((n, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[[9, 11], 0, 0] = 0; stats[np.arange(n), 1, col] = 1
@@ -77,6 +77,16 @@ def test_each_box_pays_its_own_kill_only(monkeypatch):
     for k, w in want.items():
         assert pays(f"box_{k}_open", 0) == w and pays(f"box_{k}_wall", 1) == w  # in the open it asks for nothing; the wall for a full second
         assert pays(f"box_{k}_wall", 0) == ({} if k.split("_")[0] in ("slash", "direct") else {i: round(.3 * v, 3) for i, v in w.items()})
+    # a map kill began where the clashes began: up close behind a wall, though he falls 7 away in the open
+    e.bias = dict(box_map_close_wall=1.0); e._clash[:] = 1e6; e._apart[:, 0] = 2; e.sand.ring[:] = 1; e.sand.i = 40; none = np.zeros_like(stats); on, no = np.ones(n, bool), np.zeros(n, bool)
+    def step(s, f=no, clash=False):
+        o = np.zeros_like(e.obs); o[[7, 9], 1, 11] = clash; return e._bias_pay(s, o, up, np.ones((n, 1), bool), on, wh, f)[:, 0]
+    assert not step(none, clash=True).any(); e._apart[:, 0] = 5; e.sand.ring[:] = 0
+    for _ in range(40): step(none)
+    step(none, clash=True); e._apart[:, 0] = 7; e.sand.ring[:] = 0; x = step(stats); np.testing.assert_allclose([x[7], x[8]], [1, 0], atol=1e-6)  # the second clash belongs to the first; 8 had none and is far
+    for _ in range(E.THROWN): step(none)
+    e._apart[:, 0] = 7; assert not step(stats).any()  # too long ago
+    step(none, clash=True); step(none, on); assert (e._clash >= 1e6).all()  # a new round
     e.vec = vec
 
 
