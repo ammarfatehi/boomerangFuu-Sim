@@ -5303,7 +5303,8 @@ Allen: "how can we force exploration even more?", literature first, then "ok".
 **Marks, set again before any run (the Quality session):**
 - *First look at 6M, not 3M.* Out if the two held nets are not ahead of the two plain ones on average against the practice bots; the exam is reported then, not used. At 3M the seeds of one recipe lie 7.7 points apart (standard deviation; OV_s4 to s6 won .759, .645, .831, AL_s4 and s6 .865, .876), at 6M 2.9: the first rule, "5 ahead at 3M", would have let a useless change through one time in four and stopped a true gain of 5 every second time. Only five nets, so these spreads are rough.
 - *At 20M:* in if the exam mean is 5 or more ahead over the two pairs and ahead in both. Between 0 and 5, or ahead in one pair only: a third pair (seed 9), in at 4 or more over the three. Otherwise out. With exam seeds 3 apart (K2_s4 to s6) luck alone reaches 5 about one time in twenty, and a true gain of 5 is seen only about half the time: a small gain can be missed here.
-**When:** after D255 and the two controls of D251.
+**When:** now, on the laptop (Allen gave it back on Dec 30): `~/src/bfu-walk` at 9ab418a, `walk_all.sh`. All four stop at 6M on the schedule of 20M (`--stop-at`); the first look is 240 rounds against each practice bot (without aimbot), the exam only reported.
+**Caught before the runs:** the gate before the run could not load its stand-in net: that older net has no menu but got the mark `walk_hold`. In warn mode the run would have gone on without its check. Fixed with a test; a broken check now stops this job.
 
 ## D256 (2026-12-30): the two "many dashes, up close" boxes, with the recipe of D250 (row 145; Allen: "go")
 **Recipe:** a start that already makes some of these kills, enemies against whom the pay comes in (counted first), a price only below that pay, then the marks.
