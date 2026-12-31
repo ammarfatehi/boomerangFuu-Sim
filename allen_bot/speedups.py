@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-LEVEL = 22  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
+LEVEL = 23  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
 HERE = Path(__file__).resolve().parent
 
 
@@ -74,7 +74,7 @@ def behind(src: Path, days: float = 3.0) -> list[tuple[Path, int]]:
 
 
 def in_line(src: Path) -> list[str]:
-    """Folders below this code's level in which a training waits for its turn, or a plan still has some to start: they would be refused when their turn comes"""
+    """Folders below this code's level in which a training waits for its turn, or a plan still has some to start: they would be refused when their turn comes. The folders of `bfu test` stand in the line as well, but train nothing."""
     try:
         from allen_bot import trainq as q
         ps = q.processes()
@@ -84,7 +84,7 @@ def in_line(src: Path) -> list[str]:
             p = json.loads(x.read_text())
             if p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120:
                 f.add(src / f"bfu-{p['name']}")
-        return sorted(d.name for d in f if d.parent == src and level_of(d) < LEVEL)
+        return sorted(d.name for d in f if d.parent == src and not d.name.startswith("bfu-test-") and level_of(d) < LEVEL)
     except Exception as e:  # no queue here, as in the tests or on Windows
         print(f"speedups: the queue does not answer ({type(e).__name__})")
         return []

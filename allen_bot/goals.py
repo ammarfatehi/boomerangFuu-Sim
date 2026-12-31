@@ -47,28 +47,48 @@ def table(mi: dict, body: bool = False) -> Routes:
     if k is None:
         return Routes(mi, body=body)
     if (k, body) not in _tables:
-        _tables[k, body] = kept(mi) if FROM_DISK and not body else Routes(mi, body=body)
+        _tables[k, body] = kept(mi, body) if FROM_DISK else Routes(mi, body=body)
     return _tables[k, body]
 
 
-def kept(mi: dict) -> Routes:
+def _line(n: int) -> int:
+    return -(-n // 64) * 64
+
+
+def _read(f: Path) -> Routes:
+    """All that ask share one copy in memory: the numbers stay in the file (Speed 23)"""
+    raw = np.memmap(f, np.uint8, "r"); n = int.from_bytes(raw[:8].tobytes(), "little"); data, at = pickle.loads(raw[8:8 + n].tobytes()); start = _line(8 + n)
+    return pickle.loads(data, buffers=[raw[start + i:start + i + size] for i, size in at])
+
+
+def _write(t: Routes, g) -> None:
+    """Into the file g: how long the next part is (8 bytes); the object, and where each of its arrays begins after that part; the arrays"""
+    arrays = []; data = pickle.dumps(t, protocol=5, buffer_callback=arrays.append); at, end = [], 0
+    for a in arrays: at.append((end, a.raw().nbytes)); end = _line(end + a.raw().nbytes)
+    head = pickle.dumps((data, at)); start = _line(8 + len(head)); g.write(len(head).to_bytes(8, "little") + head)
+    for a, (i, _) in zip(arrays, at): g.seek(start + i); g.write(a.raw())
+
+
+def kept(mi: dict, body: bool = False) -> Routes:
     """The table of this map from ~/.cache/allen_bot; the first who asks works it out and puts it there. About a second a map, and every worker, check, test and script made its own.
-    The name of the file is all it depends on: the map and the two files that work it out (without `body`: with it more of the folder takes part, those are not kept)."""
-    from allen_bot import nav, routes
-    h = hashlib.sha1(json.dumps(mi, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode() + np.__version__.encode())
-    for m in (routes, nav):
+    The name of the file is all it depends on: the map and the files that work it out (with `body` more of the folder takes part)."""
+    from allen_bot import livemap, mapgrid, nav, physics, routes, ways, zonenav
+    h = hashlib.sha1(json.dumps(mi, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode() + np.__version__.encode() + b"file 2" + b"body" * body)
+    for m in (routes, nav) + (ways, livemap, zonenav, mapgrid, physics) * body:
         h.update(Path(m.__file__).read_bytes().replace(b"\r\n", b"\n"))
     f = Path(os.environ.get("ALLEN_CACHE") or Path.home() / ".cache/allen_bot") / f"routes_{h.hexdigest()}.pkl"
     try:
-        t = pickle.loads(f.read_bytes())
+        t = _read(f)
         os.utime(f)
+        if body:
+            t.body_world(mi)
         return t
     except Exception:  # not there, or not whole
-        t = Routes(mi)
+        t = Routes(mi, body=body)
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=f.parent, prefix="routes_", suffix=".tmp", delete=False) as g:
-            pickle.dump(t, g, protocol=5)
+            _write(t, g)
         os.replace(g.name, f)
         for old in f.parent.glob("routes_*"):  # 6 MB each: older code's, unread for three days
             if time.time() - old.stat().st_mtime > 3 * 86400:
