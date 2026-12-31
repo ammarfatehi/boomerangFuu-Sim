@@ -5774,3 +5774,51 @@ Allen: "a dashboard or just something extremely simple i can view to just track 
 - **Every plan now needs `title` and `about`** in plain words (60 and 160 characters, no log numbers or flags), or `bfu start` refuses it. **Every finished job needs `bfu result JOB good|bad|unclear "..."`**; without it the page says that nobody has written the result.
 - **Not in it:** trainings started without a plan show their name only, and leave the page when they end. After a restart of the PC it stands still until the next `bfu` command of any session.
 - **Tests:** `test_bfu_board.py`, 17.
+
+## D277 (2026-12-31): Speed and use of the machines, and one list of jobs for everything
+Allen: "show utilization and speed [...] speed per job and also speed total for like laptop and CPU [...] You might need to refactor our pipeline or something to make this work well and cleanly, so that it's like one source of truth to handle everything" (IDEAS row 183).
+- **Before:** the end of a job was worked out in three places (`trainq.py`, `bfu_there.py`, `bfu_board.py`) with three results, the state of a job in two.
+- **Now, each fact once:** `trainq.py`: whose turn it is, how fast a run is (`pace`), when each is through (`play`). `bfu_there.py report`: one machine now, with `forecast` (runs, plans, ends) and `busy` (CPU, GPU, mean of the last 3 min). `bfu_jobs.look()`: both machines, titles, answers, finished jobs, written to `~/.bfu_runs/board/state.json`. The page (`bfu_board.py`) and `bfu status` only show that. A test compares the two.
+- **Speed is that of the last two minutes.** The number in `metrics.jsonl` is the mean since the start, too low for hours after a halt.
+- **CPU of the PC is the whole PC, measured on Windows:** Linux sees only itself (40% while the PC was at 93%, checked against the counter of Hyper-V). The page names the part that is not from training.
+- **Found on the way:** a training on the laptop that `battery.sh` halted was shown as running, because only its workers were looked at.
+- Rough: memory is left out of the forecast; the first look after a long pause covers one second only.
+
+## D278 (2026-12-31): Should the auto router just stay on the enemy? And why the learning one is worse
+Allen: "maybe we should just have the router stay routed to the enemy. [...] test and determine this and maybe see why. If so, possibly like training the router to change targets is bad, like root cause it" (IDEAS row 184).
+
+**What router2 (D267) shows so far.** Exam, mean of three seeds: no router (L80) 63.3, fixed taught router (NT) **64.6**, learning router (NL) **55.6**. Luck between two threes is about 3 to 3.6 points, so NL is behind and NT is level.
+
+**From the logs of those six runs:**
+| | NL (learns along) | NT (taught, fixed) |
+|---|---|---|
+| spread of its choice, start -> 6M (a net that knows nothing: 2.3) | 2.27 to 2.32 -> 2.19 to 2.23 | does not learn |
+| changes the place, share of decisions | 4 to 5% | 14 to 16% |
+| sends to the enemy, at 6M | 24 to 34% | 7 to 11% |
+- **Changing targets is not what hurts:** NT changes three times as often and seldom names the enemy, and is level.
+- **ANALYSIS (medium): the learning router hardly learns.** After 6M decisions its choice is nearly as open as at the start, so the bot is paid .25 on every decision for walking to places picked almost by chance. It gets one lesson from each fight, with the luck of the whole fight in it, and is paid for staying open (`--goal-ent`).
+- **Being measured** (`goaluse.py`, on the trained nets): own choices against random ones and always the enemy. If own is not better than random, the analysis holds.
+
+**Test, plan `router3`** (PC, from scratch, 6M, seeds 7 to 9, all else as router2): a fixed router that knows two sentences. **ES:** always the enemy. **ED:** the enemy, or its own disc when it has none (that place exists only then).
+**Marks, before the runs.** Scored as L80, NL, NT: practice six and exam three, 240 rounds each, seed 9900000. Staying on the enemy beats a learning router if it is 3.5 or more above NL in the mean of both; it goes into the real recipe in place of NT if it is 3.5 or more above NT, or level with it (simpler) and not more than 1 under L80's 75.9.
+**Old navigator on purpose:** the Quality session is repairing the arrow and the routes; NL and NT ran on the old ones, so these runs do too.
+
+## Speed 12 (2026-12-31): no waiting for trials, a wrong plan ends in seconds, and a training on the PC takes a quarter less memory (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+| | before | now |
+|---|---|---|
+| a plan with a mistake says so (q_mix, 5 arms, laptop) | after 8 min | after 32 s |
+| `bfu start` asks every run for its settings (15 runs, laptop) | 86 s | 10-12 s |
+| a trial of half a minute waits for a place | 8-10 min | goes beside the two trainings |
+| memory of a training on the PC (6 workers, 14 bots) | 4.4 GB | 3.2 GB |
+
+1. **A look before the trials** (`bfu_there.look`, `LOOK=1` in xs.sh, `ALLEN_LOOK=1` in train_ppo.py): every arm goes its real way up to the first round, small, on the processor and without a place in the line. A flag that does not exist, a start net or
+   an opponent that does not fit, a setting that was not taken over, arms that differ in more than the test: all of it was found by the trials, and those waited for a place first. The trials stay.
+2. **One trial goes beside the full trainings** (`trainq.py`). A third long run is not worth it: two make 13,200 steps/s together on the laptop, three 14,300 (+8%), each one a quarter slower. On the PC the memory still decides.
+3. **Linux: all workers are copies of one process** that has loaded everything (`cores.crew`, forkserver), where each held its own 0.3 GB of the same libraries. The processes of the checks too, and the watcher beside a run no longer keeps torch in memory (0.35 GB).
+   WSL's 12 GB and its swap were full with two trainings and a check. `ALLEN_CREW=0`: as before.
+4. **The card reads what the workers wrote** from the shared memory itself (`cardplay.Reads`). The trainer copied it first, 2 x 2 MB for every decision; torch shares such a copy among two threads and waits for the later one. Beside other work .15 to .18 ms
+   instead of .8 to 1.4 of the main thread, at worst .6 instead of 16. In a run on a busy PC the two copies had 20% of the trainer's samples (py-spy). **On a quiet PC a training is not faster for it** (.45 s of play each way). `ALLEN_CARD_READS=0`: copies.
+
+**The same training?** Twice the old way and twice the new way, 24 updates each: the first rollout is the same in all four (kills, throws, wins); the learning differs from its first update in the 6th digit, two old runs from each other as much as old from new.
+**What slows the PC is the rest of the PC:** the same run made 1.0 s of play an update at first and 2.2 later, while Bambu Studio sliced on 7 to 10 cores. Quiet, one training makes 7,300 steps/s.
+**Not a cause:** the load of 36 in WSL. 28 processes of the robot tests hang in the kernel's network code since 29 December and count as load, but use no processor. WSL's network is stuck for everybody through them (`uv`, `pip`), until WSL starts again.

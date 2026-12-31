@@ -76,6 +76,7 @@ Trainings that wait in line then get this commit and nothing else of the newer c
 |---|---|
 | `xs.sh` | one training with its checks. Refuses to be called by hand (`ALLEN_BY_HAND=1` for a real exception) |
 | `trainq.py` | the line of a machine: which training runs next, by memory and places |
+| `bfu_jobs.py` | the one list of all jobs, speeds and ends of both machines: `look()`. Show or read a job only from there or from `~/.bfu_runs/board/state.json`, never count it anew |
 | `battery.sh` | the laptop trains above 50% battery, pauses there, goes on with its charger |
 | `pcsync.sh NAME sim`, `macsync.sh NAME` | a folder with the last commit, for tests by hand. Never into another session's folder |
 | `standard.py` | the inputs every net gets |

@@ -28,10 +28,12 @@ from pathlib import Path
 
 TRIAL = 1_000_000  # decisions
 PAUSED = "(halted) "
+CHECKS = 90  # s a training needs beside its steps, about: loading, its last check
 SETTLE = 90  # s until a training has the memory it needs
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
 CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
 OVER = 1.0  # GB of memory and swap that have to stay free
+SHARES = 0.19  # GB a worker holds by itself where all are copies of one process (cores.crew): 6 workers and 14 bots 3.2 GB in all instead of 4.4 (Speed 12)
 TRAINER, WORKER, NET, GONE = 1.85, 0.38, 0.0103, 0.0007  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers); a net whose weights were let go
 
 
@@ -58,14 +60,20 @@ def lets_go(args: list[str]) -> bool:
     return f.exists() and "def let_go(" in f.read_text(encoding="utf-8") and os.environ.get("ALLEN_CARD_PLAY", "1") != "0" and not {"--overlap", "--rewind", "--own-router", "--router-from", "--oracle-actor", "--no-rollout-workers"} & set(args)
 
 
-def need(args: list[str], net: float = NET) -> float:
+def shares() -> bool:
+    """Whether the workers of this folder's code share what they load (cores.crew; Linux only)."""
+    f = Path(__file__).with_name("parallel_env.py")
+    return sys.platform == "linux" and os.environ.get("ALLEN_CREW", "1") != "0" and f.exists() and "ctx = crew(" in f.read_text(encoding="utf-8")
+
+
+def need(args: list[str], net: float = NET, worker: float = WORKER) -> float:
     """GB a training with these arguments will take in all. net: for each opponent's net in a worker; a past self ("self") always keeps its weights"""
     def after(flag):
         at = args.index(flag) + 1 if flag in args else len(args)
         return args[at:next((i for i in range(at, len(args)) if args[i].startswith("--")), len(args))]
     scripted = lambda x: x in ("mickbot", "juker", "jukers") or x.startswith(("aimbot:", "fighter:", "commit:"))
     w = after("--workers")
-    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (WORKER + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
+    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (worker + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
 
 
 def own_args() -> list[str]:
@@ -85,7 +93,7 @@ def taken(pid: int, ps: dict) -> float:
         p = todo.pop()
         todo += below.get(p, [])
         with contextlib.suppress(OSError):
-            kb += sum(int(x) for x in re.findall(r"^(?:RssAnon|VmSwap):\s+(\d+)", Path(f"/proc/{p}/status").read_text(), re.M))
+            kb += sum(int(x) for x in re.findall(r"^(?:Pss_Anon|SwapPss):\s+(\d+)", Path(f"/proc/{p}/smaps_rollup").read_text(), re.M))  # workers share a part (cores.crew): each has its share of it
     return kb / 1e6
 
 
@@ -179,7 +187,10 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
         n = next((n for least, n in CHECK_GB if gb >= least), 0)
         return n, "" if n else f"{gb:.1f} GB free, {CHECK_GB[-1][0]} needed"
     other = strangers(ps, all_)
-    if len(run) + len(other) >= slots("train"):
+    # One trial goes beside the full trainings: it is over in half a minute, and a whole plan waits for it (Speed 12)
+    short = sum(0 < t["total"] <= TRIAL for t in run)
+    long_, trial = len(run) - short + len(other), 0 < me["total"] <= TRIAL
+    if long_ + short > slots("train") if trial else long_ + max(short - 1, 0) >= slots("train"):
         return 0, "running: " + ", ".join([t["name"] for t in run] + [x[2] for x in other])
     first = min(wait, key=lambda t: (t["total"] > TRIAL, not t["first"], sum(r["folder"] == t["folder"] for r in run), t["t"]))
     if first["pid"] != me["pid"]:
@@ -207,7 +218,7 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
     if kind == "train":
         args = args or own_args()
-        me["need"] = round(need(args, GONE if lets_go(args) else NET), 2)
+        me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
     with locked():
         save(me)
     told = None
@@ -235,43 +246,76 @@ def give(kind: str, pid: int) -> None:
         (home() / f"{kind}-{pid}.json").unlink(missing_ok=True)
 
 
-def progress(t: dict) -> tuple[float, float] | None:
-    """(share done, decisions a second) of a training that runs, from its last lines"""
-    f = Path(t["folder"]) / "runs/xs" / t["name"] / "metrics.jsonl"
+def pace(d: Path) -> tuple[int, int]:
+    """(steps, steps a second over its last two minutes) of the run in folder d; (0, 0) when it has not written any. The `sps` in the file is the mean since its start, halts and all."""
+    f = d / "metrics.jsonl"
     try:
         with open(f, "rb") as h:
-            h.seek(max(0, f.stat().st_size - 20000))
-            last = [json.loads(x) for x in h.read().decode(errors="replace").splitlines()[1:] if '"sps"' in x and x.endswith("}")][-1]
-        return last["step"] / max(1, t["total"]), last["sps"]
-    except (OSError, ValueError, IndexError, KeyError):
-        return None
+            h.seek(max(0, f.stat().st_size - 300_000))
+            rows = [x for x in h.read().decode(errors="replace").splitlines() if '"sps"' in x and x.startswith("{") and x.endswith("}")]
+        last = json.loads(rows[-1])
+        old = [(int(m.group(1)), float(m.group(2))) for x in rows[:-1] if (m := re.search(r'"step": (\d+).*?"time": ([\d.]+)', x))]
+    except (OSError, ValueError, IndexError):
+        return 0, 0
+    old = [(s, t) for s, t in old if 0 < last.get("time", 0) - t <= 120 and s < last["step"]]
+    return last["step"], round((last["step"] - old[0][0]) / (last["time"] - old[0][1]) if old else last["sps"])
+
+
+def play(line: list[dict], now: float, speed: float) -> None:
+    """Puts `ends` into every one of the line: when it is through, by letting the rules of turn() run on (memory left out: nobody knows it beforehand).
+    Each has folder, name, size, state (trains, paused, last check, waits) and what is known of: step, sps, since, first, asked. A paused one never ends. speed: of a training that has not begun.
+    The only place that works this out: `bfu status`, the page for Allen and status() below all take it from here."""
+    busy, wait = [], []
+    for x in line:
+        x["ends"] = None
+        if x["state"] == "trains":
+            x["ends"] = now + CHECKS + (max(0, x["size"] - x["step"]) / (x.get("sps") or speed) if x.get("step") else max(0.0, x["size"] / speed - (now - x.get("since", now))))
+            busy.append((x["ends"], x["folder"]))
+        elif x["state"] == "waits":
+            wait.append(x)
+    for i, x in enumerate(sorted((x for x in line if x["state"] == "last check"), key=lambda x: x.get("asked", now))):
+        x["ends"] = now + CHECKS * (i + 1)  # one at a time
+    free = max([now, *(x["ends"] for x in line if x["state"] == "trains" and 0 < x["size"] <= TRIAL)])
+    busy = [(x["ends"], x["folder"]) for x in line if x["state"] == "trains" and not 0 < x["size"] <= TRIAL]
+    for x in sorted((x for x in wait if 0 < x["size"] <= TRIAL), key=lambda x: (not x.get("first"), x.get("asked", now))):  # one after the other, beside the full ones
+        x["ends"] = free = free + x["size"] / speed + CHECKS
+        wait.remove(x)
+    while wait:
+        busy.sort()
+        at = now
+        while len(busy) >= slots("train"):
+            at = max(now, busy.pop(0)[0])
+        x = min(wait, key=lambda x: (x["size"] > TRIAL, not x.get("first"), sum(f == x["folder"] for _, f in busy), x.get("asked", now)))
+        wait.remove(x)
+        x["ends"] = at + x["size"] / speed + CHECKS
+        busy.append((x["ends"], x["folder"]))
 
 
 def status() -> str:
     ps, now = processes(), time.time()
     with locked():
         all_ = tickets(ps)
-    out, left = [], []
+    out = []
     run = [t for t in all_ if t["kind"] == "train" and t["state"] == "run"]
     for pid, born, n in strangers(ps, all_):
         with contextlib.suppress(OSError):
             m = re.search(r"--total (\d+)", ps[pid][2])
             run.append(dict(name=n, stray=pid, folder=os.readlink(f"/proc/{pid}/cwd") if Path("/proc").is_dir() else "?", total=int(m.group(1)) if m else 0, since=born))
-    far = [progress(t) for t in run]
-    speed = [p[1] for p in far if p]
-    v = sum(speed) / len(speed) if speed else 5000.0
-    for t, p in zip(run, far):  # one that has not said anything yet: as fast as the others
-        left.append((1 - p[0]) * t["total"] / p[1] / 60 if p else max(0.0, t["total"] / v / 60 - (now - t["since"]) / 60))
-        out.append(f"trains   {t['name']:14s} {Path(t['folder']).name:14s} " + (f"{p[0]:4.0%}, about {left[-1]:.0f} min left" if p else f"since {(now - t['since']) / 60:.0f} min") + (f", {took:.1f} GB" if (took := taken(t.get("pid", t.get("stray")), ps)) < 900 else "") + ("" if "pid" in t else "   (did not ask)"))
-    for t in all_:
-        if t["kind"] == "train" and t["state"] == "wait":
-            left.append(t["total"] / v / 60)
-            out.append(f"waits    {t['name']:14s} {Path(t['folder']).name:14s} {t['total'] / 1e6:g}M, {t.get('need') or 0:.1f} GB, about {left[-1]:.0f} min once it runs; {turn(t, all_, ps, now, free_gb())[1] or 'starts now'}")
+    wait = [t for t in all_ if t["kind"] == "train" and t["state"] == "wait"]
+    far = [pace(Path(t["folder"]) / "runs/xs" / t["name"]) for t in run]
+    speed = [p[1] for p in far if p[1]]
+    line = [dict(folder=t["folder"], name=t["name"], size=t["total"], state="trains", step=p[0], sps=p[1], since=t["since"]) for t, p in zip(run, far)]
+    line += [dict(folder=t["folder"], name=t["name"], size=t["total"], state="waits", first=t.get("first"), asked=t["t"]) for t in wait]
+    play(line, now, sum(speed) / len(speed) if speed else 5000.0)  # one that has not said anything yet: as fast as the others
+    end = lambda x: f"{(x['ends'] - now) / 60:.0f} min"
+    for t, p, x in zip(run, far, line):
+        out.append(f"trains   {t['name']:14s} {Path(t['folder']).name:14s} " + (f"{p[0] / max(1, t['total']):4.0%}, {p[1]:,}/s, done in about {end(x)}" if p[0] else f"since {(now - t['since']) / 60:.0f} min") + (f", {took:.1f} GB" if (took := taken(t.get("pid", t.get("stray")), ps)) < 900 else "") + ("" if "pid" in t else "   (did not ask)"))
+    for t, x in zip(wait, line[len(run):]):
+        out.append(f"waits    {t['name']:14s} {Path(t['folder']).name:14s} {t['total'] / 1e6:g}M, {t.get('need') or 0:.1f} GB, done in about {end(x)}; {turn(t, all_, ps, now, free_gb())[1] or 'starts now'}")
     out += [f"{'checks  ' if t['state'] == 'run' else 'to check'} {t['name']:14s} {Path(t['folder']).name}" for t in all_ if t["kind"] == "check"]
     if not any(x.startswith(("trains", "waits")) for x in out):
         return "\n".join(out + ["nothing trains, the next ones are being checked" if out else "nothing trains and nothing waits: the machine is free"])
-    end = sum(left) / slots("train") if len(left) > 1 else sum(left)
-    return "\n".join(out + [f"work for about {max([end, *left[:slots('train')]], default=0) / 60:.1f} h more" + (f" ({gb:.1f} GB free)" if (gb := free_gb()[0]) < 900 else "")])
+    return "\n".join(out + [f"work for about {max(x['ends'] - now for x in line) / 3600:.1f} h more" + (f" ({gb:.1f} GB free)" if (gb := free_gb()[0]) < 900 else "")])
 
 
 def main() -> int:

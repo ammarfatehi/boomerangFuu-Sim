@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T09:12
+Read up to: 2026-12-31T09:26
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -193,3 +193,5 @@ Read up to: 2026-12-31T09:12
 | 180 | "yes close the gap to 0%" (enemy arrow and navigator never lead into a corner; Quality session, 08:25) | open | - | next: the Quality session changes goals.py, routes.py and the enemy arrow, behind a mark in the net |
 | 181 | "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered" (08:27) | running | D273 | the six questions of D273: plans q_inputs, q_mix, q_code, q_shield |
 | 182 | "review all of our previous tests as well and see if there's any that kind of we fucked up on [...] And then for any of our existing metabots, see if there's any that we should be retraining" (08:49); "yes. all of these" (09:10) | open | - | reviewed in D274, seven ideas to test again; next: the session that wrote D274 starts them |
+| 183 | "show utilization and speed [...] speed per job and also speed total for like laptop and CPU"; "one source of truth to handle everything" (09:21) | in | D277 | on the page and in `bfu status`, both from `bfu_jobs.look()` |
+| 184 | "maybe we should just have the router stay routed to the enemy. [...] test and determine this and maybe see why. If so, possibly like training the router to change targets is bad, like root cause it" (09:23) | running | D278 | the learning router hardly learns, changing targets is not the trouble; plan `router3`: always the enemy (ES), or its own disc when it has none (ED) |

@@ -111,6 +111,7 @@ def test_the_runner_cuts_the_bad_run_and_the_plan_goes_on(tmp_path, monkeypatch,
     fake = 'python3 -c "import time; time.sleep(%s)" -m allen_bot.train_ppo --out runs/xs/%s & wait $!; [ -f runs/xs/%s/STOPPED.txt ] && exit 3; echo x > runs/xs/%s/final.pt'
     monkeypatch.setattr(there.Runner, "go", lambda s, n, r, total, **k: subprocess.Popen(["bash", "-c", fake % (12, n, n, n)]))
     monkeypatch.setattr(there, "asked", lambda p: {n: dict(missing=[], flags={}, error="") for n in p["runs"]})
+    monkeypatch.setattr(there.Runner, "look", lambda s, want: "")  # test_xs.py
     monkeypatch.setattr(there.Runner, "score", lambda s: s.s.update(scored=[n for n, r in s.s["runs"].items() if r["state"] == "done"]) or "")
     r = there.Runner(dict(name="p", why="w", steps=1, arms=["A", "B"], runs=runs, trial=0, score={"x": 1}, cut=cut))
     t = time.time()

@@ -773,6 +773,9 @@ def main() -> None:
     np.random.seed(seed)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"))
     torch.set_num_threads(2)
+    look = os.environ.get("ALLEN_LOOK", "0") == "1"  # Speed 12: only up to the first round, small and without workers: do the settings, the start net and the opponents fit together?
+    if look:
+        device = torch.device("cpu")
 
     env_cls = AllenVecEnv
     env_extra = {}
@@ -784,9 +787,11 @@ def main() -> None:
                                                 "worker_envs": args.worker_envs}
         if args.worker_envs:
             args.envs = sum(args.worker_envs)
+    if look:
+        env_cls, env_extra = AllenVecEnv, {}
     env = env_cls(
         **env_extra,
-        num_envs=args.envs,
+        num_envs=2 if look else args.envs,
         learner_seats=args.learner_seats,
         opp_mix=tuple(args.opp_mix),
         aimbot_skill=tuple(args.skill),
@@ -1092,6 +1097,7 @@ def main() -> None:
             pool.avg_ticks, pool.n_timed = map(list, was["pool_ticks"])
         if args.workers > 1:
             assert args.pool_ckpts, "--workers > 1 needs --pool-ckpts (workers rebuild the pool from checkpoints)"
+        if args.workers > 1 and not look:
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
                                 "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
@@ -1128,6 +1134,9 @@ def main() -> None:
             raise SystemExit(f"--pull-first {first}: the pool has {len(args.pool_ckpts)} members")
         old_self = OldSelf(args.init if args.pull_to == "init" else args.pull_to, first, env.obs_dim, device, args.pull_coef)
         same_inputs(old_self.net, policy.arch, f"--pull-to {args.pull_to}")
+    if look:
+        print("everything fits together", flush=True)
+        return
 
     T = args.num_steps
     B = env.num_agents

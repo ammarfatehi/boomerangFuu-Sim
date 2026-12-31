@@ -144,13 +144,58 @@ def test_report_finds_what_died_and_what_does_not_move(machine):
     machine("bfu-b", "OLD_1", age=3 * 86400, train__log="Error")
     r = there.report()
     go = next(x for x in r["runs"] if x["name"] == "GO_1")
-    assert (go["step"], go["total"], go["left"]) == (2_000_000, 6_000_000, 67)  # up to its stop, not its schedule
+    assert (go["step"], go["total"], round((go["ends"] - time.time() - 90) / 60)) == (2_000_000, 6_000_000, 67)  # up to its stop, not its schedule
     look = "\n".join(r["look"])
     assert "STUCK_1 (bfu-a) has not moved for 15 min" in look and "DEAD_1 (bfu-b) died: RuntimeError: out of memory" in look and "WATCH_1 (bfu-b) stopped by its checks: preflight: frozen" in look
     assert "GO_1" not in look and "OLD_1" not in look and "DONE_1" not in look
     assert "WORSE_1" not in look and "ended early, on purpose: WORSE_1 clearly worse at 2.0M" in bfu.show("pc", r, 24)
     assert {x["name"] for x in r["ended"] if x["ok"]} == {"DONE_1", "WORSE_1"}
     assert "DEAD_1" in bfu.show("pc", r, 24)
+
+
+def test_a_plan_knows_its_runs_speed_and_end(machine, monkeypatch):
+    """what the page and the status show is worked out here, once"""
+    machine("bfu-p", "A_1", step=6_000_000, age=100, final__pt="x")
+    machine("bfu-p", "A_2", step=2_000_000, pid=100)
+    f = there.SRC / "bfu-p/runs/xs/A_2/metrics.jsonl"
+    f.write_text(json.dumps({"step": 2_000_000, "sps": 1000.0, "opp/win": [None, .5, 1.0]}) + "\n")  # one he has not met yet
+    machine("bfu-x", "HALT_1", step=1_000_000, pid=300)
+    q = there.queue()
+    ps = q.processes()
+    ps[301] = (*ps[301][:2], q.PAUSED + ps[301][2])
+    ps[50] = (1, 5.0, "python bfu_there.py run plan.json")
+    there.save(there.RUNS / "p.json", dict(name="p", state="runs", say="", pid=50, born=5.0, stop_at=6_000_000, steps=20_000_000, score=dict(vs="a,b", rounds=100), arms=["A"],
+                                           runs={"A_1": dict(arm="A", state="done"), "A_2": dict(arm="A", state="in line"), "A_3": dict(arm="A", state="in line")}))
+    r = there.report()
+    p, now = r["plans"][0], time.time()
+    assert {n: x["state"] for n, x in p["now"].items()} == dict(A_1="done", A_2="trains", A_3="waits") and p["size"] == 6_000_000 and p["now"]["A_2"]["win"] == 75
+    assert r["speed"] == p["now"]["A_2"]["sps"] == 1000 and next(x for x in r["runs"] if x["name"] == "HALT_1")["sps"] == 0  # a halted one makes no speed
+    usual = there.load(there.RUNS / "machine/speed.json")["sps"]
+    assert p["now"]["A_3"]["ends"] - now == pytest.approx(90 + 6e6 / usual, abs=5)  # one place is free
+    assert p["ends"] == pytest.approx(max(x["ends"] for x in p["now"].values() if x["ends"]) + 60) and r["ends"] == p["ends"]  # 2 x 100 x 3 rounds, 10 a second
+
+
+def test_how_busy_a_machine_is(tmp_path, monkeypatch):
+    f, now, T, G = tmp_path / "machine/use.json", [1000.0], [(100, 1000)], [50]
+    monkeypatch.setattr(there.time, "time", lambda: now[0])
+    monkeypatch.setattr(there, "ticks", lambda: T[0])
+    monkeypatch.setattr(there, "gpu", lambda: G[0])
+
+    def sleep(s):
+        now[0], T[0] = now[0] + s, (T[0][0] + 50, T[0][1] + 100)
+    monkeypatch.setattr(there.time, "sleep", sleep)
+    assert there.busy(f) == dict(cpu=50, gpu=50)  # the first look ever: over a second
+    now[0], T[0], G[0] = 1061, (1050, 2100), 80
+    assert there.busy(f) == dict(cpu=86, gpu=60)  # since the first look: 950 of 1100
+    now[0], T[0] = 1100, (5, 10)  # started anew
+    assert there.busy(f)["cpu"] == 50
+
+
+def test_the_real_numbers_of_this_machine():
+    a = there.ticks()
+    assert a and 0 < a[0] < a[1]
+    m = there.memory()
+    assert m is None if os.name == "nt" else 0 < m[0] < m[1] < 2000
 
 
 def test_report_says_when_a_runner_is_gone(machine):

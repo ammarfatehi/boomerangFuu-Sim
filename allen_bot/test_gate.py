@@ -61,7 +61,7 @@ def test_the_whole_gate(monkeypatch, capsys):
         def __init__(self, n): super().__init__(); here.append(self)
         def __enter__(self): return self
         def __exit__(self, *a): pass
-    monkeypatch.setattr(gate, "get_context", lambda _: type("C", (), {"Pool": Here}))
+    monkeypatch.setattr(gate, "crew", lambda *_: type("C", (), {"Pool": Here}))
     monkeypatch.setenv("ALLEN_ARENAS", ",".join(MAPS)); out = []
     for quick in (False, True):
         here = []; monkeypatch.setattr(gate, "_side_by_side", lambda npz, opp, n, seed, greedy, arenas, procs: [real((npz, opp, k, seed, greedy, arenas)) for k in range(n)] if quick else None)

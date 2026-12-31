@@ -1,0 +1,28 @@
+name  = "router3"
+title = "Router that stays on the enemy"
+about = "Does the main bot get better when the router always says: go to the enemy?"
+where = "pc"
+why   = "D278, IDEAS row 184: router2 (D267) again with a router that never chooses; the controls are NL and NT of router2 and L80_7 to _9, same recipe, seeds and steps"
+idea  = 184
+steps = 20_000_000
+stop_at = 6_000_000
+test  = ["--router-from"]
+
+[pool]
+practice = 1
+
+[all]
+NAV = 0                             # as router2: the navigator pays for the way to the chosen place
+OLD_INPUTS = "the controls NL, NT and L80_7 to _9 have none of them"
+LAMBDA = 0.80
+args = "--goals --own-router --seer /home/alljiang/nets/router/seer_a.pt"
+
+[arms.ES]
+title = "always the enemy"
+seeds = [7, 8, 9]
+args = "--router-from /home/alljiang/nets/router/enemy.pt"
+
+[arms.ED]
+title = "the enemy, or its own boomerang when it has none"
+seeds = [7, 8, 9]
+args = "--router-from /home/alljiang/nets/router/enemy_or_disc.pt"

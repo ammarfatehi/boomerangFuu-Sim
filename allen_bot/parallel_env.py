@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy as np
 
+from allen_bot.cores import crew
 from allen_bot.memory import split_memory
 from allen_bot.recall import REC_W, split_rec
 
@@ -35,6 +36,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
     from allen_bot.fastnet import attach
 
     first()  # Speed 10
+    np.random.seed()  # copies of one process (cores.crew) would all throw the same dice
     env = AllenVecEnv(seed=seed, **kw)
     deltas: dict[int, list[float]] = {}
     pool = None
@@ -234,7 +236,7 @@ class ParallelAllenEnv:
             self.sizes = [num_envs // workers + (1 if i < num_envs % workers else 0) for i in range(workers)]
         self.players = list(map(int, worker_players)) if worker_players else None
         self.offs = np.concatenate([[0], np.cumsum(self.sizes)]).astype(int)
-        ctx = mp.get_context("spawn")
+        ctx = crew("torch", "allen_bot.train_ppo", "allen_bot.env", "allen_bot.cardplay", "allen_bot.fastnet", "allen_bot.policy", "allen_bot.snapshot")
         self.conns, self.procs = [], []
         for i in range(workers):
             a, b = ctx.Pipe()
@@ -381,6 +383,8 @@ class ParallelAllenEnv:
         cut = [self.K * i // n for i in range(n + 1)]
         part = lambda a, b, k: slice(int(self.offs[a]) * k, int(self.offs[b]) * k)
         self.card = Cards(policy, nets, box, [(range(a, b), part(a, b, self.L), part(a, b, per)) for a, b in zip(cut, cut[1:])])
+        for r in self.rolls:
+            self.card.reads.add(r["obs"])
 
     def rollout(self, actor_sd: dict) -> tuple[dict, float]:
         """Every worker plays T decisions with these actor weights. Returns (buffers, mean inference s per worker);
@@ -440,6 +444,8 @@ class ParallelAllenEnv:
         return out
 
     def close(self) -> None:
+        if self.card:
+            self.card.let_go()
         for c in self.conns:
             try:
                 c.send(("close", None))

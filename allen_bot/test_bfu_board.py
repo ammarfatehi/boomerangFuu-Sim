@@ -11,6 +11,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bfu  # noqa: E402
 import bfu_board as B  # noqa: E402
+import bfu_jobs as A  # noqa: E402
+import bfu_there  # noqa: E402
+import trainq  # noqa: E402
 
 NOW = 1_800_000_000.0
 
@@ -18,77 +21,86 @@ NOW = 1_800_000_000.0
 @pytest.fixture(autouse=True)
 def own_home(tmp_path, monkeypatch):
     monkeypatch.setenv("BFU_RUNS", str(tmp_path))
+    monkeypatch.setattr(bfu_there, "RUNS", tmp_path)
+    monkeypatch.setattr(bfu_there, "SRC", tmp_path / "src")
+    monkeypatch.setattr(bfu_there, "SPEED", 5000)
 
 
 def live(name, plan, state="trains", step=0, total=6_000_000, sps=5000, **k):
-    return dict(name=name, folder=f"bfu-{plan}", state=state, step=step, total=total, sps=sps if state == "trains" else 0, why="", since=NOW - 60, **k)
+    return dict(name=name, folder=f"bfu-{plan}", state=state, step=step, total=total, sps=sps if state == "trains" and not k.get("halted") else 0, why="", since=NOW - 60, **k)
 
 
 def plan(name, runs, state="runs", alive=True, say="", at=NOW - 50, **k):
-    return dict(name=name, why="D1 notes", state=state, say=say, alive=alive, at=at, scores=None, steps=6_000_000, stop_at=None, arms=sorted({r[0] for r in runs}),
-                runs={n: dict(arm=n[0], state=s) for n, s in runs.items()}, now={}, **k)
+    return {**dict(name=name, why="D1 notes", state=state, say=say, alive=alive, at=at, scores=None, steps=6_000_000, stop_at=None, arms=sorted({r[0] for r in runs}), runs={n: dict(arm=n[0], state=s) for n, s in runs.items()}), **k}
 
 
-def rep(plans=(), runs=()):
-    return dict(plans=list(plans), runs=list(runs), ended=[], look=[])
+def rep(plans=(), runs=(), **k):
+    """a machine's report, with the real forecast"""
+    r = dict(plans=list(plans), runs=list(runs), ended=[], look=[], use={**dict(cpu=93, gpu=48, memory=[9.4, 11.7]), **k})
+    bfu_there.forecast(trainq, r, NOW)
+    return r
+
+
+def state(J, W=None, **machines):
+    return dict(at=NOW, machines={**dict(pc=rep(), laptop=rep()), **machines}, jobs=A.finished(J, W or {}))
 
 
 def test_where_a_job_stands():
     r = rep([plan("a", {"A_1": "done", "B_1": "in line"}), plan("w", {"A_1": "in line"}), plan("d", {"A_1": "done"}, "done", False), plan("t", {"A_1": "planned"}, "trial"), plan("x", {"A_1": "planned"}, "failed", False, "the trial failed"),
              plan("h", {"A_1": "planned"}, "failed", False, "stopped by hand"), plan("g", {"A_1": "in line"}, "runs", False), plan("n", {}, "checked", False)],
             [live("B_1", "a", step=3_000_000), live("A_1", "w", "waits", asked=NOW)])
-    J = B.jobs({"pc": r}, {}, {}, NOW)
+    J = A.jobs({"pc": r}, {}, {}, NOW)
     assert {k: j["state"] for k, j in J.items()} == dict(a="running", w="waiting", d="done", t="running", x="problem", h="hidden", g="problem", n="hidden")
-    assert "without a word" in J["g"]["ends"] and set(B.finished(J, {})) == {"a", "w", "d", "t", "x", "g"}
+    assert "without a word" in J["g"]["ends"] and set(A.finished(J, {})) == {"a", "w", "d", "t", "x", "g"}
 
 
-def test_the_line_is_played_forward():
-    """two at a time; a short trial goes first; the end of a job is the end of its last run, plus its exam; the two machines have nothing to do with each other"""
-    a = plan("a", {"A_1": "in line", "A_2": "in line"})
-    b = plan("b", {"A_1": "in line"})
-    r = rep([a, b], [live("A_1", "a", step=3_000_000), live("A_2", "a", "waits", asked=NOW - 9), live("A_1", "b", "waits", asked=NOW - 5), live("TRY_1", "c", step=0, total=3_000_000)])
-    J = B.jobs({"pc": r, "laptop": rep([plan("c", {"A_1": "in line"})], [live("A_1", "c", step=5_000_000)])}, dict(b=dict(exam=6000)), {}, NOW, dict(pc=5000))
-    end = {k: J[k]["eta"] - NOW for k in "abc"}
-    first = 600 + B.CHECKS
-    assert end["a"] == pytest.approx(first + 1200 + B.CHECKS) and end["b"] == pytest.approx(first + 1200 + B.CHECKS + 600) and end["c"] == pytest.approx(200 + B.CHECKS)
-    t = B.page(B.finished(J, {}), NOW)
-    assert t.count(f"data-eta={NOW + end['b']:.0f}") == 3  # its card, the desktop's end and the end of everything
-    assert t.count(f"data-eta={NOW + end['c']:.0f}") == 2
+def test_ends_and_speeds():
+    """the end of a job is the end of its last run, plus its exam; its speed is that of its runs together; the two machines have nothing to do with each other"""
+    r = rep([plan("a", {"A_1": "in line", "A_2": "in line"}), plan("b", {"A_1": "in line"}, score=dict(vs="x,y", rounds=3000))],
+            [live("A_1", "a", step=3_000_000), live("A_2", "a", step=0, sps=0), live("A_1", "b", "waits", asked=NOW - 5)])
+    lap = rep([plan("c", {"A_1": "in line", "A_2": "in line"})], [live("A_1", "c", step=5_000_000, sps=6000), live("A_2", "c", step=5_000_000, sps=5500)], cpu=100, trainings=60)
+    J = A.jobs({"pc": r, "laptop": lap}, {}, {}, NOW)
+    assert J["b"]["eta"] - NOW == pytest.approx(690 + 1200 + 90 + 600) and J["a"]["eta"] == max(x["ends"] for x in r["plans"][0]["now"].values()) and J["c"]["speed"] == lap["speed"] == 11_500
+    t = B.page(state(J, pc=r, laptop=lap))
+    assert t.count(f"data-eta={J['b']['eta']:.0f}") == 3  # its card, the desktop's end and the end of everything
+    assert t.count(f"data-eta={J['c']['eta']:.0f}") == 2 and t.count("11,500 steps/s") == 2 and "5,500/s" in t and "40% is not from training" in t and "9 of 12 GB" in t
 
 
 def test_an_empty_line_and_a_halted_training():
-    assert "Nothing to wait for" in B.page({}, NOW)
-    J = B.jobs({"pc": rep([plan("a", {"A_1": "in line"})], [live("A_1", "a", step=1, halted=True)])}, {}, {}, NOW)
-    assert J["a"]["note"] == "paused" and B.page(B.finished(J, {}), NOW)
+    assert "Nothing to wait for" in B.page(state({}))
+    r = rep([plan("a", {"A_1": "in line"})], [live("A_1", "a", step=1, halted=True)])
+    J = A.jobs({"pc": r}, {}, {}, NOW)
+    assert J["a"]["note"] == "paused" and J["a"]["eta"] is None and r["speed"] == 0 and "no time yet" in B.page(state(J, pc=r))
+    assert "CPU" not in B.page(state({}, pc=rep(cpu=None, gpu=None, memory=None), laptop="asleep"))
 
 
 def test_every_meta_bot_is_a_job_of_its_own():
     W = dict(g=dict(title="Grid", about="Fills a box?", metas=True, arms=dict(A=dict(title="Meta bot: slash"), B=dict(title="Meta bot: throw"))))
-    J = B.finished(B.jobs({"pc": rep([plan("g", {"A_1": "done", "B_1": "in line"})], [live("B_1", "g", step=10)])}, W, {}, NOW), W)
+    J = A.finished(A.jobs({"pc": rep([plan("g", {"A_1": "done", "B_1": "in line"})], [live("B_1", "g", step=10)])}, W, {}, NOW), W)
     assert {k: (j["title"], j["state"]) for k, j in J.items()} == {"g/A": ("Meta bot: slash", "done"), "g/B": ("Meta bot: throw", "running")} and J["g/A"]["about"] == "Fills a box?"
 
 
 def test_a_machine_that_sleeps_keeps_its_jobs_and_finished_ones_stay_for_good():
     r = {"laptop": rep([plan("a", {"A_1": "in line"}), plan("d", {"A_1": "done"}, "done", False, at=NOW - 7000)], [live("A_1", "a", step=9)]), "pc": rep()}
-    J = B.jobs(r, {}, {}, NOW)
-    K = B.jobs({"laptop": "asleep", "pc": rep()}, {}, J, NOW + 600)
+    J = A.jobs(r, {}, {}, NOW)
+    K = A.jobs({"laptop": "asleep", "pc": rep()}, {}, J, NOW + 600)
     assert K["a"]["state"] == "running" and K["a"]["unseen"] == NOW + 600 and K["d"]["state"] == "done"
-    t = B.page(B.finished(K, {}), NOW, ["laptop"])
+    t = B.page(state(K, laptop="asleep"))
     assert "No answer right now" in t and "last seen" in t
-    assert "unseen" not in B.jobs(r, {}, K, NOW + 900)["a"]
-    L = B.jobs({"laptop": rep(), "pc": rep()}, {}, K, NOW + 9e6)
+    assert "a Claude session has to fix that" in B.page(state(K, laptop="laptop: Traceback ... TypeError"))
+    assert "unseen" not in A.jobs(r, {}, K, NOW + 900)["a"]
+    L = A.jobs({"laptop": rep(), "pc": rep()}, {}, K, NOW + 9e6)
     assert set(L) == {"d"} and L["d"]["at"] == NOW - 7000
 
 
 def test_an_answer(capsys):
-    B.save(B.home() / "jobs.json", dict(jobs=B.jobs({"pc": rep([plan("x", {"A_1": "planned"}, "failed", False, "broke")])}, {}, {}, NOW)))
+    A.save(A.home() / "state.json", dict(raw=A.jobs({"pc": rep([plan("x", {"A_1": "planned"}, "failed", False, "broke")])}, {}, {}, NOW)))
     a = lambda *x: bfu.main(["result", *x])
     assert a("nope", "good", "it won a lot more") == 1 and "no job nope" in capsys.readouterr().err
     assert a("x", "good", "won") == 1 and a("x", "good", "it won a lot more", "--score", "out/e.json") == 1
     assert a("x", "bad", "The bot got <b>worse</b> & slower.") == 0 and a("old test", "unclear", "we could not see any difference", "--title", "An old test", "--about", "Was it better?") == 0
-    W = B.load(B.home() / "words.json")
-    J = B.finished(B.load(B.home() / "jobs.json")["jobs"], W)
-    t = B.page(J, NOW)
+    S = state(A.load(A.home() / "state.json")["raw"], A.load(A.home() / "words.json"))
+    J, t = S["jobs"], B.page(S)
     assert J["x"]["state"] == J["old test"]["state"] == "done" and "&lt;b&gt;worse&lt;/b&gt; &amp; slower" in t and "Didn&#x27;t work" in t.replace("Didn't", "Didn&#x27;t") and "An old test" in t
     assert "Nobody has written down" not in t
 
@@ -124,6 +136,8 @@ def test_a_look_writes_the_page_here_and_on_the_laptop():
     f = Fake({"pc": rep([p]), "laptop": rep()})
     t = Path(B.tick(f)).read_text(encoding="utf-8")
     assert f.sent[0][0] == "laptop" and f.sent[0][2].decode() == t and "70%" in t
+    S = A.load(A.home() / "state.json")
+    assert set(S) == {"at", "machines", "raw"} and S["machines"]["pc"]["speed"] == 0
     f = Fake({"pc": rep(), "laptop": "asleep"})
     assert "70%" in Path(B.tick(f)).read_text(encoding="utf-8") and not f.sent
 
@@ -142,7 +156,7 @@ def test_the_process_lives_through_a_broken_look_and_leaves_when_another_took_ov
 def test_it_is_started_once_and_only_when_silent(monkeypatch, tmp_path):
     n = []
     monkeypatch.delenv("BFU_RUNS")
-    monkeypatch.setattr(B, "home", lambda: tmp_path / "board")
+    monkeypatch.setattr(B, "home", lambda: tmp_path / "board"); monkeypatch.setattr(A, "home", lambda: tmp_path / "board")
     monkeypatch.setattr(B.os, "name", "nt")
     monkeypatch.setattr(B, "spawn", lambda: n.append(1))
     B.save(tmp_path / "board/beat.json", dict(pid=1, at=time.time() - 30))
@@ -161,6 +175,28 @@ def test_no_plan_without_a_description(change, say):
 
 
 def test_the_words_of_a_plan_reach_the_page():
-    B.planned(bfu.plan_of(json.loads(json.dumps({**P, "stop_at": 6_000_000}))))
+    A.planned(bfu.plan_of(json.loads(json.dumps({**P, "stop_at": 6_000_000}))))
     w = B.load(B.home() / "words.json")["lam"]
-    assert (w["title"], w["about"], w["size"], w["exam"]) == (P["title"], P["about"], 6_000_000, 3 * 480 * 4)
+    assert (w["title"], w["about"], w["size"]) == (P["title"], P["about"], 6_000_000)
+
+
+def test_the_finished_jobs_of_the_first_version_are_kept():
+    A.save(A.home() / "jobs.json", dict(jobs=A.jobs({"pc": rep([plan("d", {"A_1": "done"}, "done", False)])}, {}, {}, NOW)))
+    assert A.look(Fake({"pc": rep(), "laptop": rep()}))["jobs"]["d"]["state"] == "done"
+
+
+def test_one_lost_connection_is_no_sleeping_laptop(monkeypatch):
+    f, n = Fake({"pc": rep(), "laptop": "no answer"}), []
+    monkeypatch.setattr(A.time, "sleep", lambda s: n.append(s) or setattr(f, "r", {"pc": "no answer", "laptop": rep()}))
+    S = A.look(f)
+    assert f.asked == 2 and n[0] == 3 and all(isinstance(r, dict) for r in S["machines"].values())
+
+
+def test_status_and_page_say_the_same(monkeypatch, capsys):
+    r = rep([plan("a", {"A_1": "in line"})], [live("A_1", "a", step=3_000_000)])
+    r.update(mac=False, battery=None, free_gb=2.0, disk_gb=100, jobs=[])
+    monkeypatch.setattr(bfu, "ask_all", lambda *a: {"pc": r, "laptop": "asleep"})
+    monkeypatch.setattr(B, "ensure", lambda: False)
+    assert bfu.main(["status"]) == 0
+    s = capsys.readouterr().out
+    assert "Speed 5,000 steps/s" in s and "3.00 of 6M, 5,000/s, done " in s and "GPU 48%" in s and s.count(bfu.clock(r["ends"])) == 3  # the machine, the run, the plan
