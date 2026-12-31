@@ -5659,6 +5659,16 @@ button different in 6,011 ticks. Tests: `test_fastbot.py`, `test_fastedge.py`, `
 - **Runs** (`plans/way.toml`, PC): ALW_1 + the inputs that every bot gets from now on (map truth D243, hazards D262, edges D264), 5M more against the practice seven and six of our own (PC_s55 counts twice: `best.pt` in the plan is the same net, seen too late, the same for both arms); **W0** as it is, **W1** with `--disc-way`; seeds 1, 2, 3 each.
 - **Marks, set before the runs.** On the same 144 rounds against PC_s55 and WT_near, mean of three seeds: W1 is more than 5 s without its disc at most half as often as W0, and stands less. And it wins no less: the judge does not say worse (3 against 3 shows 3.6 points). Both: it goes into the standard inputs. Longer waits gone but fewer wins: look at what it does with the time before deciding. The three submitted bots do not count for the choice.
 
+- **Result (2026-12-31): the marks are not met, `--disc-way` does not go into the standard inputs.** Mean of the last three saves of each run, seeds 1, 2, 3; the 144 rounds of the marks and 144 more, against PC_s55 and WT_near (`way_exam.py`, laptop):
+| 288 rounds a bot | straight line (W0) | way to walk (W1) | difference, one standard error |
+|---|---|---|---|
+| more than 5 s without its disc | 67, 89, 43 | 53, 38, 41 | a third fewer (the mark: half); in % of the throws 4.1 -> 2.9, -1.2 +- .3 |
+| 3 s or more on one spot meanwhile | 18, 27, 7 | 8, 2, 5 | -12 +- 6 |
+| wins | 84, 83, 78% | 84, 73, 78% | -3.7 +- 3.6 points: can't tell |
+On the 144 rounds alone: 33 -> 23 waits, 6 -> 2 stands, wins -2.8 +- 6.1. So it does what it should, less strongly than hoped, and nobody can say that it wins. The plan's own exam was not in yet when this was written.
+- **Square against WT_near looked bad for W1** (50 against 81%), picked out of twelve pairs afterwards. 96 fresh rounds a bot: 55, 71, 35 against 67, 62, 78%: -15 +- 11, can't tell. The weakest (W1_3) dies with its disc in the hand, so not by this arrow.
+- **Discs beyond the outer wall of Square** (both arms): the disc lay outside the map 136 times in 576 rounds; in 62 of them he died before he had it again, in 20 the round ended. He pressed recall in 10. In 288 rounds of W0 with recall pressed by force there: inside again in 67 of 101 cases, median .6 s; but wins 64% against 69% without, can't tell. So recall works there, and pressing it always is no cure.
+
 ## D271 (2026-12-31): Obviously bad runs are cut by themselves
 Allen: "we should keep something ongoing where we cut runs that are obviously bad" (IDEAS row 178).
 **What.** The runner behind `bfu start` looks at every run of a plan once a minute (`curvewatch.py`); a run that is obviously bad ends, `STOPPED.txt` and `bfu status` say why, the plan goes on and scores the others. Its checkpoints and resume.pt stay. `cut = false` in a plan turns it off. `bfu judge` says how many runs an arm lost, because the rest alone flatter it, and calls an arm WORSE when all were cut.
@@ -5718,6 +5728,9 @@ With the switch the pay is now how much shorter all of the way that is left beca
 
 **Not shown yet:** that a bot wins more with it. Until then it is not among the standard inputs.
 
+**Test, plan `arrow`** (laptop, 5M, seeds 4, 5, 6; made, not started: the questions of D275 and D279 and the flagship go first). From ALW_1 with the standard inputs, as D270, practice bots that dash right. OLD: the arrow as it was. NEW: `--body-route`. The auto router is not part of it.
+**Marks, before any run.** Three against three on eight bots of our own that neither arm meets, 240 rounds each, margin 3.6. NEW better by the margin, or at most 2 behind: it goes into the standard inputs, as the truer arrow (then called "no gain"). More than 2 behind: it stays out. The tournament bots are not in the score.
+
 ## D273 (2026-12-31): Six open questions, five tests
 **Allen**, shown the list of what this line of work left open: "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered". Everything below was written before a run started. Arms of three seeds: two groups of three differ by 3.6 points or more, or the judge says nothing.
 | # | question | test | mark |
@@ -5731,6 +5744,32 @@ With the switch the pay is now how much shorter all of the way that is left beca
 Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the distance to an exam bot, because that is the question; nothing is tuned on it.
 **Size of the code (question 5), chosen before the runs** (`style_code.py`; five times a fifth of the 46 bots left out): 2, 3, 4 numbers keep 58, 69, 77% of what sets unseen bots apart (PCA 48, 55, 68), and one draw of 5 minutes names its own bot in 55, 69, 76%. **3:** the 16 counts did it in 85%, and learning bots by heart was the trouble in D255.
 
+**Question 6, result (2026-12-31): the shield input is not used, even after half of all rounds with shields.** Averages of 4M, 5M and 6M, seeds 1 to 3, exam three, 240 rounds a pair, seed 9900000. Deaf = the same net with the weights of the input at zero.
+| | hears it | deaf | |
+|---|---|---|---|
+| the enemy has a shield | 44.3, 49.2, 48.9 = 47.5 | 49.3, 51.3, 51.4 = 50.7 | deaf is 3.2 better, in 3 of 3 |
+| we have one | 86.1, 87.2, 86.7 = 86.7 | 85.1, 88.5, 87.9 = 87.2 | level |
+| nobody | 65.6, 70.4, 69.9 = 68.6 | | |
+The mark was that the deaf copies lose 3 or more against a shielded enemy: missed, they do a little better. `--shield-input` stays out of the standard inputs. Whether the PRACTICE with shields helps (5 or more above BASE) waits for BASE of q_mix.
+
+**Question 5, result (2026-12-31): told the enemy's style as an autoencoder's 3 numbers, it plays no better.** 10M, average of 8M, 9M and 10M, whole rounds won, a pair 240 (strangers), 480 (exam), 96 (known), seed 9900000. SC10 = the controls of D255 at the same age.
+| | ten strangers | exam three | the known ones |
+|---|---|---|---|
+| never told (SC10_1, _2) | 58.9, 56.3 = 57.6 | 53.4, 56.7 = 55.1 | 63.7, 59.7 = 61.7 |
+| **told right (CODE_471, _472)** | 60.1, 52.9 = **56.5** | 55.8, 48.5 = 52.2 | 61.7, 58.2 = 60.0 |
+| the same nets, told nothing | 58.2, 57.3 = 57.8 | 54.7, 45.1 = 49.9 | |
+| the same nets, told another bot's | 56.4, 55.3 = 55.9 | | |
+Both marks missed (4 above SC10 against strangers: it is 1.1 below; 3 above the same net told nothing: 1.3 below). With D255 (16 counts) that is the second form of it that fails. Two seeds, first look at 10M of 20M; the runs are not carried on.
+
+**Question 2, result (2026-12-31): yes, all three keep their style and win more: Gen 1 can start this way.** 5M each on the whole league with the pay for a kill of their own box; `bfu style gen1_trial`, wins against its four foes, 540 to 920 rounds a net:
+| bot | from | its parent | the save that is kept | the average of the last three |
+|---|---|---|---|---|
+| G1_SLASH | SA_118, slash few close open | 38% | **57%** (that average) | 57% |
+| G1_THROW | GP_far, direct few far open | 64% | **73%** (3M) | 64% |
+| G1_RECALL | RQ_few, recall few close open | 60% | **65%** (5M) | 63%, but kills mostly by direct |
+- By the mark (a save that keeps its style and wins 3 or more above its parent; two of three) passed, 3 of 3.
+- **Limits:** the kept save is the best of eight, so its number is a little too kind. Only G1_SLASH is ahead with its average as well; G1_THROW and G1_RECALL are "not worse, probably a little better". More steps did not help G1_THROW: 73% at 3M, 50% at 5M.
+- **G1_RECALL sits on the line:** 4 of its 7 saves killed more by a straight throw than by recall. Bots of recall boxes need `bfu style` before they enter the league, which the plan of Gen 1 does for every bot anyway.
 
 ## Speed 11 (2026-12-31): checks beside the training, tests on the laptop (Allen: "we are gonna run sooooo many tests in other sessions that this matters a ton")
 1. **A check that can only warn no longer stands in front of the training** (`xs.sh`). Plans run with `PREFLIGHT=warn`, so its answer never stopped a run, yet every run waited for it, one check at a time for the whole machine: from the launch to
@@ -5921,7 +5960,8 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 | | before | now |
 |---|---|---|
 | play of an update, ES_8's recipe, 4 workers, PC with two other trainings, two runs each in turns (`cardplay.py`) | 3.1, 3.7 s | 2.0, 2.0 s |
-| learning of an update, the same recipe on the PC, one run each (`graphed.py`; from the 17th update on, when the replay is full) | 1.4 s | 0.3 s |
+| learning of an update, the same recipe on the PC, two runs each in turns (`graphed.py`; from the 17th update on, when the replay is full) | 0.7, 0.55 s | 0.17, 0.18 s |
+| a real run of plan router3, PC, both while it was fairly quiet: end of ES_7, start of ED_7 | 3,300 steps/s | 8,700 steps/s |
 | an update of NT_7's recipe, laptop with two other trainings, two runs each in turns | 1.6, 1.6 s | 1.4, 1.4 s |
 | one decision of a router net, laptop, 1 / 8 / 64 rows (`fastnet.py`) | 2.8 / 6.8 / 18.8 ms | 0.7 / 3.7 / 16.0 ms |
 | a step of 64 matches in a measuring script, laptop: a plain net / a router net | 17.6 / 35.5 ms | 11.1 / 26.0 ms |
@@ -5934,5 +5974,5 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 5. **Test places on the laptop are shared fairly** (`bfu_test.py`, `test_seats.py`): a run may hold its share of the 8 places while others wait. A full run held 7 of 8, and two short ones of mine ended without one result. Works once all sessions have this code: an old copy takes what it gets.
 
 **The same bot?** Rollouts of a router net (with and without a memory) are the same on the card as in torch, 28 of 28 (`test_the_same_rollouts`). In the four timed runs the first rollout is the same too; the learning differs from its first update in the 7th digit, two old runs from each other as much as old from new. Real matches in torch and in Rust: the same buttons for 200 steps in all 64 matches, for a plain net and for NT_7.
-The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
+The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. One timing was spoiled first: a folder filled by hand had the branch's own `mickbot.py`, so Mick and Juker ran in Python and play took twice as long ("Using the Python Mick and Juker" in the log). A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
 **Not done:** the prediction net (`--seer`) is still asked in torch: NT_7's decision for 64 matches takes 10.1 ms on the laptop (torch: 16.0), a plain bot's 3.3 (torch: 6.6).
