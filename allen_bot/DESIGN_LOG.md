@@ -6261,7 +6261,58 @@ If 1 or 3 fails, no training is spent on it.
 - **The recordings are sound:** the same inputs do foretell how well a moment goes as a whole (r .42 on held-out enemies, .36 on the test, -.01 with the moments shuffled).
 - **And yet the place matters in a copy:** in the 1,054 moments with four sets of dice (above) 27% of a rating is real, the place picked by one set of dice wins +.073 +- .011 over the average place.
 - **Why both can be true (to be checked now):** the league's nets always play their likeliest move, so in every copy the enemy answers the same way. "This place is better" may then mostly mean "it happens to fit his exact next move", which nobody outside can know.
-**The check, written before its numbers:** the same moments, every place under four sets of dice, once with enemies as they are and once with enemies that draw from their odds inside the copies (`vary.py`). If what holds against both is less than a third of the 27%, that is the reason, and more recordings of this kind will not teach a router: mark 1 counts as failed with the 34,000 moments, no real rounds, no training. If half or more is left, it can be known and the fault is in the learning: then more moments and another way to learn.
+**The check, written before its numbers:** the same moments, every place under four sets of dice, once with enemies as they are and once with enemies that draw from their odds inside the copies (`probes/placevary.py`). If what holds against both is less than a third of the 27%, that is the reason, and more recordings of this kind will not teach a router: mark 1 counts as failed with the 34,000 moments, no real rounds, no training. If half or more is left, it can be known and the fault is in the learning: then more moments and another way to learn.
+
+### D285, why it learned nothing: not the enemy's fixed moves (2026-12-31, 14:10)
+**The guess above was wrong.** 1,149 other moments, all places, four sets of dice each way:
+| enemies in the copies | real share of one rating | the best place by three dice, scored by the fourth |
+|---|---|---|
+| always their likeliest move | 29.5% (27.0 to 32.2) | +.107 +- .012 over the average place |
+| draw from their odds | 21.2% (18.6 to 23.6) | +.082 +- .012 |
+| what holds against both | 22.2% (19.7 to 24.5) | +.078 +- .011 |
+Three quarters are left: by the rule above it can be known in principle, and the learning is looked at.
+**It also lasts** (1,111 moments in which he lives on, the same match 3, 6 and 15 decisions later, `probes/placelater.py`): after .1 s 76% (68 to 86) of what makes a place good is still true, after .2 s 63%, after .5 s 38%. The place picked at first is still worth +.080, +.064, +.041 then.
+**What it is like** (eight dice a place):
+- 10% of the moments hold 67% of it, 25% hold 93%: mostly whether he kills within the 2 s (true spread .105) or dies (.056).
+- Not a matter of direction: two places 18 to 45 degrees apart are worth quite different things (+.01, where 1 would be the same place; under 18 degrees +.37).
+- On average a place is worth nearly nothing by itself: his disc +.045 (there in 20% of the moments), a lever -.030, spot 2 -.016, the others within .012.
+**Against these clean ratings** (true spread .131; the best place by four dice is worth +.090 to the other four): `own_1` +.006 +- .010, the first fits +.005 to +.015, a small net for all places (one row a place, mean of three) +.002 with 6,000 moments, +.012 with 12,000, +.016 with 25,000, +.017 +- .010 with 43,000. So the big net was the wrong learner for so few lessons, and more lessons help slowly.
+**A handicap found:** the places come in directions seen from the line to the enemy, discs, speeds and walls in directions of the map. On enemies left out (4 parts, 36,778 moments, `probes/placelearn.py cv`), r of a single rating +- .005 (all that is real would be .47 to .54):
+| small net for all places | r | best place over the average of those tried |
+|---|---|---|
+| inputs as they are | .040 | +.0150 +- .0027 |
+| all seen from the line to the enemy | .041 | +.0164 |
+| ... and mirrored moments too | .040 | +.0160 |
+| ... and once more as seen along the way to the place | .045 | +.0160 |
+| ... mirrored too | .046 | +.0170 |
+| ... mean of three | .046 | +.0164 |
+The gain from another learner is small; what is missing may be information. Next: the same matches played again without the copies (they come out the same to the bit, `probes/placeextra.py`), to add his own memory, the enemy's true state and the enemy's memory, one after the other.
+**The recording goes on** with two sets in front: P13_7, 8, 9 (3 and 6M) against the 64, and P13_10, 11 against the eight others, to test on.
+
+### D285, result: mark 1 failed, no training; `own_1` stays (2026-12-31, 14:50)
+**It is not information either** (`placelearn.py know`, 36,778 moments, enemies left out, mean of two nets, r of a single rating +- .005):
+| it sees | r |
+|---|---|
+| what a router sees | .045 |
+| + which bot walks | .044 |
+| + his own memory | .045 |
+| + his memory and the odds of his next moves | .047 |
+| + the enemy's true state | .051 |
+| + the enemy's memory | .047 |
+| + all of it | .057 |
+All that is real would be about .50. Even with everything a net guesses next to nothing of it: how good a place is hangs on how the next two seconds play out, exactly.
+**Mark 1** (`placelearn.py final`): the way of learning that was best above (mean of five), taught on 47,496 moments of eight nets (six bots, two of them at two ages) against 64 enemies. On 12,272 moments of nets it never met (NT_9, NL_9, P13_10, P13_11 at 3 and 6M) against the eight enemies it never met; error bars over the 64 pairs:
+| router | over the bot's own choice | the new one against it |
+|---|---|---|
+| **the new one** | **+.007 +- .008** (asked for: +.030, clear of 0) | |
+| the new one with a quarter of the moments | +.007 +- .008 | +.000 +- .002 |
+| `own_1` | +.001 +- .004 | +.006 +- .009 |
+| the enemy, or his own disc | -.001 +- .009 | +.008 +- .007 |
+| always his own disc if it lies there, never a lever | -.001 +- .009 | +.008 +- .007 |
+- **Failed, and not for want of lessons:** +.030 is far outside the interval, and four times the moments add nothing on bots it has not met. What it learned holds for the enemies it knew (+.017) and goes no further. It walks to the enemy (44%), to a clear shot (41%) or to its disc (11%).
+- **By the marks:** no real rounds, no training from scratch. Mark 2 (8 against 64 enemies) is not needed any more. The recording is stopped (78 of 596 jobs).
+- **`own_1` stays the router.** Its choices are rated no better than the bots' own or than the average place with these healthy bots; the +.045 of D187 was measured on one weak bot that was locked most of the time, with the dead rated wrongly (D195, D275). Whether a router helps in real rounds is another question, answered by D267 and `router4`, not here.
+- **Limits:** rated 2 s ahead with the judge of the training, a place held for 1 s. Bots raised on `own_1` or on their own router: a bot raised on a better router might do more with a place. The 6,139 moments of NT_9 and NL_9 were looked at with several fits before the last one, P13's were not (there +.011 +- .011).
 
 ## Speed 21 (2026-12-31): "training = real match" before a run is played once for a kind of net, not for every net (Allen: "sure drop")
 **What took the time:** before every run its start net plays 400 rounds in the training env and 400 as in the real match, and the finished net plays the same check again after the run. In `G1_MFCO_1` the one before the run held a check's place for 7 minutes (before Speed 20). On the PC it has not stopped a run in 96 tries. This drops a check, so it was Allen's to decide.
