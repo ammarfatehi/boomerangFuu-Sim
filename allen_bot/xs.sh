@@ -65,9 +65,11 @@ if [ "$PREFLIGHT" != off ]; then
   p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check
   if [ $rc -ne 0 ] && [ "$PREFLIGHT" = stop ]; then echo "preflight before the run: exit $rc" > "$D/STOPPED.txt"; exit 4; fi
 fi
+[ "$(uname)" = Darwin ] && bash allen_bot/battery.sh wait  # the laptop: on the charger or above 50% (Allen, 2026-12-30)
 turn train -- "${ARGS[@]}" > /dev/null
 python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1 &
 pid=$!
+[ "$(uname)" = Darwin ] && { bash allen_bot/battery.sh watch $pid > "$D/battery.log" 2>&1 & }  # pauses at 50% without the charger, goes on with it
 [ "$PREFLIGHT" != off ] && { OMP_NUM_THREADS=1 python -m allen_bot.preflight watch "$D" --pid $pid --mode "$PREFLIGHT" > "$D/watch.log" 2>&1 & }
 wait $pid; rc=$?; done_with train; echo "train rc=$rc"
 [ -f "$D/STOPPED.txt" ] && { echo "stopped by the preflight: $(cat "$D/STOPPED.txt")"; exit 3; }
