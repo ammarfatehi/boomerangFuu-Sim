@@ -5701,3 +5701,12 @@ Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the dis
    `test_winchance.py` (1, not every time) fail on the laptop.
 
 **Lesson:** a remote test goes on when the caller is cut off. The first version left two whole runs behind and slowed the laptop to a crawl; now what runs there ends with the program that asked for it.
+
+## D276 (2026-12-31): A page with all jobs for Allen: bfu board
+Allen: "a dashboard or just something extremely simple i can view to just track what are all the jobs in queue, ongoing, and done [...] when it's done, i should be able to see the results in this dashboard as a dropdown [...] super simple and reliable", "add like an eta for each job too with like basic info like num steps and what it's training. like every time claude queues this, it should add a very short description of what we're testing", "a final eta for all jobs to finish. also note we have both laptop and desktop to track as separate" (IDEAS row 179).
+- **What he sees:** one file, `~/bfu-jobs.html` on the laptop. The end of everything, then laptop and desktop side by side, each with its own end, what runs and what waits; below, what is done, a click shows the result. An experiment is one job; in a plan with `metas = true` every arm (a meta bot) is one.
+- **How** (`bfu_board.py`): no server. A small process on the PC asks both machines once a minute (2 to 3 s) and writes the file anew. Every `bfu` command starts it again if it was silent for 5 min; killed for a test, it came back with the next command. Standing still is said in red by the page itself; a machine that sleeps keeps its jobs as last seen; finished jobs stay.
+- **End of a job:** the line of `trainq.py` played forward with the speed measured now, 90 s of checks a run, 10 exam rounds a second. Both of these are rough. First comparison: 2.0 h for the laptop where trainq.py said 1.7.
+- **Every plan now needs `title` and `about`** in plain words (60 and 160 characters, no log numbers or flags), or `bfu start` refuses it. **Every finished job needs `bfu result JOB good|bad|unclear "..."`**; without it the page says that nobody has written the result.
+- **Not in it:** trainings started without a plan show their name only, and leave the page when they end. After a restart of the PC it stands still until the next `bfu` command of any session.
+- **Tests:** `test_bfu_board.py`, 19.

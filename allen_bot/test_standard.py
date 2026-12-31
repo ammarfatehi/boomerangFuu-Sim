@@ -70,7 +70,7 @@ def test_a_plan_without_them_has_to_say_why():
     import sys
     sys.path.insert(0, str(HERE))
     import bfu
-    p = lambda **e: bfu.plan_of(dict(name="xx", where="pc", why="w", steps=1000, pool={"mickbot": 1}, all=e, arms=dict(A=dict(seeds=[1])), score=False))
+    p = lambda **e: bfu.plan_of(dict(name="xx", where="pc", why="w", title="Some test", about="What it tests", steps=1000, pool={"mickbot": 1}, all=e, arms=dict(A=dict(seeds=[1])), score=False))
     p()
     for bad in (dict(PUSH=0), dict(OLD_INPUTS="1"), dict(OLD_INPUTS="")):
         with pytest.raises(bfu.Bad):
