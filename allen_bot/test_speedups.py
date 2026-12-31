@@ -146,6 +146,27 @@ def test_a_waiting_folder_gets_the_speedup_and_nothing_else(tmp_path, monkeypatc
         U.with_speedups(tmp_path, base, [clash])
 
 
+@pytest.mark.skipif(not shutil.which("git"), reason="no git")
+def test_every_waiting_folder_gets_the_newest_line(tmp_path):
+    """trainq.py whole, whatever else fits; never an older one over a newer one"""
+    import hashlib
+    from allen_bot import bfu_speedup as U
+    def commit(text):
+        (tmp_path / U.QUEUE).write_text(text, newline="\n")
+        for a in (["add", "-A"], ["commit", "-q", "-m", text]):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null", *a], cwd=tmp_path, check=True, capture_output=True)
+        return U.git(tmp_path, "rev-parse", "HEAD").decode().strip()
+    (tmp_path / "allen_bot").mkdir(); U.git(tmp_path, "init", "-q"); old, new = commit("old = 1\n"), commit("new = 1\n")
+    has = lambda x: {U.QUEUE: hashlib.sha1(x).hexdigest()}
+    assert U.newer_queue(tmp_path, old, has(b"old = 1\n"), []) == b"new = 1\n"
+    assert U.newer_queue(tmp_path, old, has(b"new = 1\n"), []) is None and U.newer_queue(tmp_path, old, {}, []) is None
+    with pytest.raises(ValueError, match="by hand"):
+        U.newer_queue(tmp_path, old, has(b"mine = 1\n"), [])
+    last = commit("last = 1\n"); assert U.newer_queue(tmp_path, old, has(b"new = 1\n"), []) == b"last = 1\n" == U.newer_queue(tmp_path, old, has(b"new = 1\n"), [new])  # brought by a patch
+    U.git(tmp_path, "checkout", "-q", old); assert U.newer_queue(tmp_path, last, has(b"last = 1\n"), []) is None  # this code is the older one
+    assert any("trainq.py" in x for x in U.PART)
+
+
 def test_only_folders_with_trainings_to_come():
     from allen_bot import bfu_speedup as U
     r = dict(runs=[dict(folder="bfu-a", state="trains"), dict(folder="bfu-b", state="waits"), dict(folder="bfu-c", state="is checked")], plans=[dict(name="d", alive=True), dict(name="e", alive=False)])

@@ -17,8 +17,12 @@ from pathlib import Path
 
 STAGE = "bfu-speedup"
 OWN = {"allen_bot/mickbot.py", "sim_core/src/allen_mick.rs", "allen_bot/COMMIT"}  # the sync scripts put these there in their own way
+# the line of the machine: it stands alone and has no part in what a bot learns, so every waiting folder gets the newest one whole, also one that a speedup does not fit on (2026-12-31: Speed 14 let short
+# checks pass long ones, and fitted on none of the three folders that waited)
+QUEUE = "allen_bot/trainq.py"
+QUEUE_WHOLE = 14  # speedups before this one brought their change to it as a patch
 # what a training folder uses: not the notes, the tests and the half of bfu that runs on this PC, where two sessions' edits meet most often
-PART = ("allen_bot", "sim_core", *(f":(exclude,glob)allen_bot/{x}" for x in ("*.md", "plans/**", "test_*.py", "bfu.py", "bfu_play.py", "bfu_speedup.py", "bfu_test.py")))
+PART = ("allen_bot", "sim_core", *(f":(exclude,glob)allen_bot/{x}" for x in ("*.md", "plans/**", "test_*.py", "trainq.py", "bfu.py", "bfu_play.py", "bfu_speedup.py", "bfu_test.py")))
 LOOK = r"""
 cd ~/src/FOLDER 2>/dev/null || exit 0
 echo "COMMIT $(cat allen_bot/COMMIT 2>/dev/null)"
@@ -38,7 +42,10 @@ source VENV/bin/activate; PYTHONPATH=. python -W ignore -m allen_bot.speedups ch
 def git(root: Path, *a: str, data: bytes | None = None, index: str = "") -> bytes:
     r = subprocess.run(["git", "-c", "core.autocrlf=false", *a], cwd=root, input=data, capture_output=True, env={**os.environ, **({"GIT_INDEX_FILE": index} if index else {})})
     if r.returncode:
-        raise ValueError(r.stderr.decode(errors="replace").strip()[-400:] or f"git {a[0]}: exit {r.returncode}")
+        e = r.stderr.decode(errors="replace").strip()
+        if clash := sorted(set(re.findall(r"^U (\S+)$", e, re.M))):
+            raise ValueError(f"its code is too old for it: {', '.join(clash)}")
+        raise ValueError(e[-400:] or f"git {a[0]}: exit {r.returncode}")
     return r.stdout
 
 
@@ -59,7 +66,7 @@ def level(root: Path, commit: str) -> int:
         return 0
 
 
-def with_speedups(root: Path, base: str, commits: list[str]) -> str:
+def with_speedups(root: Path, base: str, commits: list[str], part: tuple[str, ...] = PART) -> str:
     """-> a commit: `base` and only what these commits changed. ValueError: they do not fit on it."""
     if not commits:
         return git(root, "rev-parse", f"{base}^{{commit}}").decode().strip()
@@ -67,8 +74,9 @@ def with_speedups(root: Path, base: str, commits: list[str]) -> str:
         index = str(Path(d) / "index")
         git(root, "read-tree", base, index=index)
         for c in commits:
-            patch = git(root, "diff", "--binary", "--full-index", f"{c}^", c, "--", *PART)
-            git(root, "apply", "--cached", "--3way", "--whitespace=nowarn", data=patch, index=index)
+            patch = git(root, "diff", "--binary", "--full-index", f"{c}^", c, "--", *part)
+            if patch.strip():
+                git(root, "apply", "--cached", "--3way", "--whitespace=nowarn", data=patch, index=index)
         tree = git(root, "write-tree", index=index).decode().strip()
     return git(root, "commit-tree", tree, "-p", base, "-m", f"{base} with only the speedups {' '.join(c[:7] for c in commits)}").decode().strip()
 
@@ -79,6 +87,20 @@ def sums(root: Path, commit: str) -> dict[str, str]:
     import tarfile
     with tarfile.open(fileobj=io.BytesIO(git(root, "archive", commit, "allen_bot", "sim_core"))) as t:
         return {m.name: hashlib.sha1(t.extractfile(m).read().replace(b"\r", b"")).hexdigest() for m in t if m.isfile() and m.name.endswith((".py", ".sh", ".rs", ".toml"))}
+
+
+def newer_queue(root: Path, base: str, there: dict[str, str], commits: list[str]) -> bytes | None:
+    """This code's trainq.py for a folder made at `base` with the speedups `commits`, whose files are `there`. None: it has it, never had one, or is made of code that this one does not know, which may
+    be newer. ValueError: somebody changed it by hand."""
+    text = lambda c: git(root, "show", f"{c}:{QUEUE}").replace(b"\r", b"")
+    total = lambda x: hashlib.sha1(x).hexdigest()
+    x, has = text("HEAD"), there.get(QUEUE)
+    if has in (None, total(x)) or subprocess.run(["git", "merge-base", "--is-ancestor", base, "HEAD"], cwd=root, capture_output=True).returncode:
+        return None
+    ours = lambda: (total(text(c)) for c in git(root, "log", "--format=%H", "--diff-filter=d", "HEAD", "--", QUEUE).decode().split())
+    if has != total(text(with_speedups(root, base, commits, (QUEUE,)))) and has not in ours():
+        raise ValueError(f"changed by hand, so it is left alone: {QUEUE}")
+    return x
 
 
 def waiting(r: dict) -> list[str]:
@@ -102,14 +124,19 @@ def bring(m: str, r: dict, B, say, only: str = "", check: bool = False) -> list[
             has = [int(x) for x in has]
             if not re.fullmatch(r"[0-9a-f]{7,40}", base):
                 raise ValueError("it does not say which commit it is")
+            there = {f: s for s, _, f in (x.partition(" ") for x in got[1:])}
+            if (x := newer_queue(root, base, there, [known[n] for n in has if n < QUEUE_WHOLE])) and not check:
+                B.put(m, f"~/src/{folder}/{QUEUE}.next", x)
+                B.on(m, f"cd ~/src/{folder} && mv -f {QUEUE}.next {QUEUE}", t=30)
+            if x:
+                say(f"{folder} on the {m}: " + ("would get" if check else "has") + " the newest rules of the line (trainq.py)")
             at = max([level(root, base), *has])
             need = [n for n in sorted(known) if n > at]
             if not need:
                 continue
             old = with_speedups(root, base, [known[n] for n in has])
-            there = {f: s for s, _, f in (x.partition(" ") for x in got[1:])}
             want = sums(root, old)
-            if odd := sorted(f for f in want.keys() - OWN if there.get(f) != want[f]):
+            if odd := sorted(f for f in want.keys() - OWN - {QUEUE} if there.get(f) != want[f]):
                 raise ValueError(f"changed by hand, so it is left alone: {', '.join(odd[:4])}" + (f" and {len(odd) - 4} more" if len(odd) > 4 else ""))
             new = with_speedups(root, old, [known[n] for n in need])
             files = [f for f in git(root, "diff", "--name-only", "--no-renames", "--diff-filter=d", old, new).decode().split() if f not in OWN]
