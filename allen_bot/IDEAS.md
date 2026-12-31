@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T18:07
+Read up to: 2026-12-31T18:47
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -203,3 +203,4 @@ Read up to: 2026-12-31T18:07
 | 190 | "Did we end up trying the thing where we try to teach our bot different play styles so it can generalize to multiple different play styles and get rewards from them but still like keep a good win rate? Like maybe if the bot learns to kill people in other ways, it would increase the win rate. I have that theory. Can we test that out? If it doesn't work out, let's root cause why." (about 17:58) | running | D284 | plan `ways`. Before: tried only small, in the AURORA talk: pay for two tricks, 4M, exam 37 against 41 without (row 129). Now: a pay that is larger the rarer a way to kill is, on the real recipe, 5 seeds each |
 | 191 | "Why are we using the simpler router? [...] we should make sure that this is centralized somewhere, so I don't have multiple fucking copies of this everywhere. [...] Just use the good one" / "the bot should just get like the output of the navigator. [...] that should be very standard in our unified info layer" (18:05, 18:06, AURORA talk) | open | | the AURORA session builds it: one router file outside the bots, the navigator fed by it, its answer a standard input. Already so: every new run of this session uses the 13 places |
 | 192 | "Is there any other locations we should be adding?" (to the auto router; Quality session, Dec 31) | out | D285 | three tested (where a recall goes through the enemy, between the enemy and its disc, just outside slash range): none adds anything to the places that are there; the 13 stay |
+| 193 | "If the bot devolves into a different form of playstyle, but it ends up performing better than the bot that was tuned for that specific playstyle, we could just replace it, because it would seem we've developed a better training recipe than the existing recipe" (18:46, Dec 31) | running | D287 | `bfu league add ... --replaces` does it; six bots that drifted play the holders of their boxes on the same rounds |

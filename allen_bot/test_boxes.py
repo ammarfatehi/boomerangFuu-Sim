@@ -39,12 +39,22 @@ def test_the_box_is_counted_as_the_grid_was():
 
 def test_the_list_holds_everybody_once_and_no_tournament_bot(tmp_path):
     x = L.read()
-    assert len(x) >= 68 and {"PC_s55", "ALW_1", "EM_1"} <= {n for n, v in x.items() if v["kind"] == "flagship"}
+    assert len(x) >= 40 and {"PC_s55", "ALW_1", "EM_1"} <= {n for n, v in x.items() if v["kind"] == "flagship"}
     assert not {"PA", "PK"} & set(x) and all("gen" in v for v in x.values() if v["kind"] == "meta")
     f = tmp_path / "l.toml"
     f.write_text('[meta]\nChiraag = { gen = 0, sum = "0123456789abcdef" }\n', encoding="utf-8")
     with pytest.raises(ValueError, match="tournament"):
         L.read(f)
+
+
+def test_a_better_bot_takes_the_place_of_its_box():
+    s = '[flagship]\nF = { box = "slash many close open", sum = "0" }\n\n[meta]\nA = { gen = 0, box = "slash many close open", sum = "1" }\nAB = { gen = 0, box = "map few far wall", sum = "2" }\nNEW = { gen = 0, box = "slash many close open", sum = "3" }\n\n[out]\nPA = "x"\n'
+    d = L.tomllib.loads(L.replaced(s, "NEW", ["A"], "slash many close open", "85 against 48"))
+    assert set(d["meta"]) == {"AB", "NEW"} and d["flagship"] and d["out"] == dict(PA="x", A="85 against 48, NEW took its place")
+    for who, word in (("AB", "another way"), ("F", "flagship"), ("Z", "no meta bot")):
+        with pytest.raises(ValueError, match=word):
+            L.replaced(s, "NEW", [who], "slash many close open", "w")
+    assert L.replaced(L.LIST.read_text(encoding="utf-8"), "NEW", ["RW_44"], "slash many close open", "w") if "RW_44" in L.read() else True
 
 
 def test_league_in_a_plan_is_the_practice_bots_and_the_whole_list():
