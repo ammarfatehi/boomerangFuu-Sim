@@ -6287,7 +6287,7 @@ Allen: "Why are we using the simpler router? [...] we should make sure that this
 
 **Not done yet:** runs with `--goals --own-router` (router4, ways, D285) keep the router inside the net and get no `--nav-input`; that form and its code go once those comparisons are over. D283 (a router put into a net by `widen.py`) is out.
 
-**Trial, plan `nav_in`** (PC, 4M from PC_s55, 3 seeds an arm, judged by the eight unseen bots of q_mix): NAVI against OFF, which has all standard inputs but this one. Marks, before any run: NAVI more than 3.6 below OFF: it does not go into flagship 2 and Allen is told. Anything else: it goes in. More than 3.6 above: it helps a finished net.
+**Trial, plan `nav_in`** (PC, 4M from PC_s55, 3 seeds an arm, judged by the eight unseen bots of q_mix): NAVI against BASE of q_mix, 40.7: the same start net, steps, seeds, practice bots and rounds, without this input and with the old arrow, which was level in D272. (A new arm without the router was planned and taken out before it trained: Allen, 09:49, "No, I want to keep the router.") Marks, before any run: more than 3.6 below 40.7: it does not go into flagship 2 and Allen is told. Anything else: it goes in. More than 3.6 above: it helps a finished net.
 **What it cannot say:** what it does from scratch or in 40M steps.
 
 ### Flagship 1, result (2026-12-31, 10:35; plan `flag1`)

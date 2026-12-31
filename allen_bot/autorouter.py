@@ -55,9 +55,10 @@ def put(fit: str, out: str | Path = FILE) -> None:
     from allen_bot.pushes import PUSH_AT
     from allen_bot.recall import GOAL_W
     from allen_bot.router import taught
-    r = torch.load(fit, map_location="cpu", weights_only=True)["router"]; w = r["head.weight"].shape[1]; seer = len(r["enc.seer.b0"]) if "enc.seer.b0" in r else 0
-    p = AllenPolicy(obs_dim=READS + GOAL_W, menu=True, true=True, lock=True, rel="enc.rel" in r, goals=True, router=True, lstm=16, hidden=w, seer=seer).actor_enc.router
-    taught(p, fit, sharp=1.0, unheard=(SEAT_AT, *PUSH_AT))  # inputs that are newer than its lessons: it does not listen there
+    r = torch.load(fit, map_location="cpu", weights_only=True)["router"]; new = "enc.edge_input" in r  # taught with the standard inputs (D285)
+    w = r["head.weight"].shape[1]; seer = len(r["enc.seer.b0"]) if "enc.seer.b0" in r else 0
+    p = AllenPolicy(obs_dim=READS + GOAL_W, menu=True, true=True, lock=True, rel="enc.rel" in r, goals=True, router=True, lstm=16, hidden=w, seer=seer, edge=new).actor_enc.router
+    taught(p, fit, sharp=1.0, unheard=() if new else (SEAT_AT, *PUSH_AT))  # inputs that are newer than its lessons: it does not listen there
     n = {"actor_enc." + k: v.detach().numpy().astype(np.float32) for k, v in p.enc.state_dict().items()} | {"actor_heads.0.weight": p.head.weight.detach().numpy(), "actor_heads.0.bias": p.head.bias.detach().numpy()}
     for k in (1, 2, 3): n |= {f"actor_heads.{k}.weight": np.zeros((1, w), np.float32), f"actor_heads.{k}.bias": np.zeros(1, np.float32)}
     np.savez_compressed(out, **n)
