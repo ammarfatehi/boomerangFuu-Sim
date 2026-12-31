@@ -127,6 +127,22 @@ def test_the_runner_cuts_the_bad_run_and_the_plan_goes_on(tmp_path, monkeypatch,
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a runner of the training machines")
+def test_the_runner_starts_as_bfu_starts_it(tmp_path):
+    """The line of bfu.py, in a process of its own: with -I it does not see its own folder. The tests above did, and the first real plan broke (2026-12-31)"""
+    line = next(x for x in (Path(bfu.__file__)).read_text().splitlines() if "bfu_there.py run plan.json" in x)
+    assert "python -I allen_bot/bfu_there.py run plan.json" in line
+    (tmp_path / "allen_bot").mkdir()
+    for f in ("bfu_there.py", "trainq.py", "curvewatch.py"):
+        (tmp_path / "allen_bot" / f).write_bytes(Path(there.__file__).with_name(f).read_bytes())
+    (tmp_path / "plan.json").write_text(json.dumps(dict(name="p", why="w", steps=1, arms=[], runs={}, trial=0, score=None)))
+    r = subprocess.run([sys.executable, "-I", "allen_bot/bfu_there.py", "run", "plan.json"], cwd=tmp_path, env={**os.environ, "HOME": str(tmp_path)}, capture_output=True, text=True)
+    assert r.returncode == 0 and "broke" not in r.stdout, r.stdout + r.stderr
+    (tmp_path / "allen_bot/curvewatch.py").unlink()
+    r = subprocess.run([sys.executable, "-I", "allen_bot/bfu_there.py", "run", "plan.json"], cwd=tmp_path, env={**os.environ, "HOME": str(tmp_path)}, capture_output=True, text=True)
+    assert r.returncode and "the runner itself broke" in r.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a runner of the training machines")
 def test_a_look_that_breaks_never_ends_a_plan(tmp_path, monkeypatch):
     monkeypatch.setattr(there, "RUNS", tmp_path)
     r = there.Runner(dict(name="q", why="w", steps=1, arms=["A"], runs={"A_1": dict(arm="A", seed=1)}))
