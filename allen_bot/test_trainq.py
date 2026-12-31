@@ -112,8 +112,9 @@ def test_two_big_leagues_never_together(monkeypatch):
     held[9] = 1.5; old = {k: v for k, v in run(0).items() if k != "need"}  # a ticket of the first version, and a training without one: their command says it
     assert nexts([old, me(small)], {9: (1, 0.0, "bash xs.sh"), 10: (9, 0.0, pool(46))}, gb=7.7) == [] and nexts([old, me(small)], {9: (1, 0.0, "bash xs.sh"), 10: (9, 0.0, pool(7))}, gb=7.7) == [1]
     held[10] = 1.5; assert nexts([me(small)], {10: (1, 800.0, pool(46))}, gb=7.7) == [] and nexts([me(small)], {10: (1, 800.0, pool(7))}, gb=7.7) == [1]
-    held[9] = 0.5; assert nexts([{**ticket(9, "run", kind="check"), "procs": 4}, me(small)], gb=5.5) == [] and nexts([{**ticket(9, "run", kind="check"), "procs": 2}, me(small)], gb=5.5) == [1]
-    held[9] = 1.5; c = ticket(2, kind="check"); assert q.turn(c, [run(big), c], {}, 1000.0, (7.7, 3.0))[0] == 2  # 2.5 GB is what the league leaves
+    c = {**ticket(9, "run", kind="check"), "procs": 4}; held[9] = 0.5; assert nexts([{**c, "need": q.BEFORE_TAKES[4]}, me(small)], gb=6.0) == [] and nexts([c, me(small)], gb=6.0) == [1]  # it measures the opponents, or it is the gate
+    held[9] = 1.5; c = {**ticket(2, kind="check"), "before": True}; assert q.turn(c, [run(big), c], {}, 1000.0, (7.8, 3.0))[0] == 2  # 2.5 GB is what the league leaves
+    assert abs(q.need(pool(7).replace("--envs 384", "--envs 1536").split()) - small - .58) < .01 and q.need(pool(7).replace("--envs 384", "--envs 256").split()) == small  # TRY_BIG_1
     monkeypatch.setenv("ALLEN_QUEUE_GB", "8"); assert nexts([me(small)], gb=7.9) == [] and nexts([me(small)], gb=8.1, swap=0.0) == [1]
 
 
@@ -121,7 +122,8 @@ def test_checks_one_at_a_time_beside_the_trainings():
     a, b = ticket(1, kind="check", t=1), ticket(2, kind="check", t=2)
     full = [ticket(8, "run"), ticket(9, "run")]
     assert nexts([*full, a, b]) == [1] and nexts([*full, ticket(3, "run", kind="check", since=900.0), a, b]) == []
-    assert [q.turn(a, [a], {}, 0.0, (gb, 3.0))[0] for gb in (5.0, 2.0, 1.0)] == [4, 2, 0]  # fewer processes when memory is short
+    assert [q.turn(a, [a], {}, 0.0, (gb, 3.0))[0] for gb in (5.0, 1.7, 1.0)] == [4, 2, 0]  # fewer processes when memory is short
+    a = {**a, "before": True}; assert [q.turn(a, [a], {}, 0.0, x)[0] for x in ((5.0, 3.0), (3.0, 3.0), (2.0, 3.0), (3.0, 0.0), (2.6, 0.0), (999.0, 999.0))] == [4, 2, 0, 2, 0, 4]  # a full swap counts
     assert nexts([ticket(7, "run", kind="check"), ticket(1)]) == [1]  # a check takes no place of a training
 
 
@@ -133,8 +135,9 @@ def test_a_check_of_a_minute_does_not_wait_for_a_scoring_job():
     assert nexts([score, other, a, b], now=9999.0) == [1]  # a second scoring job neither goes beside it nor stands in the way
     assert nexts([score, other], now=9999.0) == [] and "R9" in q.turn(other, [score, other], {}, 9999.0, (9.0, 3.0))[1]
     assert nexts([score, c(8, "run", since=9990.0), a], now=9999.0) == [] and nexts([score, c(8, "run", since=0.0), a], now=9999.0) == []  # two, never three
-    assert nexts([c(8, "run", since=0.0), a], now=9999.0) == [1]  # a long one of a training is the same
-    assert nexts([score, a], now=9999.0, gb=1.5) == [] and nexts([{**a, "need": 2.5}], gb=2.4) == [] and nexts([{**a, "need": 2.5}], gb=2.6) == [1]  # the memory still decides
+    assert nexts([c(8, "run", since=0.0), a], now=9999.0) == []  # Speed 24: two of trainings filled the memory, and everything took longer
+    assert nexts([c(8, "run", since=0.0, total=1), a], now=9999.0) == [1]  # `bfu test` is like a scoring job
+    assert nexts([score, a], now=9999.0, gb=1.4) == [] and nexts([{**a, "need": 2.5}], gb=2.4) == [] and nexts([{**a, "need": 2.5}], gb=2.6) == [1]  # the memory still decides
 
 
 @unix
@@ -145,6 +148,8 @@ def test_the_checks_line_up_by_what_waits_for_them(tmp_path, monkeypatch):
         monkeypatch.setattr(q, "turn", lambda *k: (4, "")); monkeypatch.delenv("QUEUE_FIRST", raising=False)
         q.take("check", "score", ps_[0].pid); q.take("check", "before", ps_[1].pid, total=6_000_000); monkeypatch.setenv("QUEUE_FIRST", "1"); q.take("check", "last", ps_[2].pid, total=6_000_000, gb=2.5)
         assert [t["name"] for t in q.tickets(q.processes())] == ["last", "before", "score"] and q.tickets(q.processes())[0]["need"] == 2.5
+        monkeypatch.setenv("QUEUE_BEFORE", "1"); q.take("check", "opponents", ps_[1].pid, total=6_000_000); t = next(t for t in q.tickets(q.processes()) if t["name"] == "opponents"); assert t["before"] and t["need"] == q.BEFORE_TAKES[4] and t["procs"] == 4
+        assert "QUEUE_BEFORE=1 turn check" in (HERE.parent / "xs.sh").read_text(encoding="utf-8")
     finally:
         for p in ps_:
             p.kill()

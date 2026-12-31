@@ -6204,7 +6204,7 @@ Allen: "teach our bot different play styles so it can generalize to multiple dif
 **Change of mark 2, 14:15 on Dec 31, before any score of MIX or FADE was seen (Allen asked how much luck there is).** The five P13 nets, same settings, score 55.5, 36.0, 53.6, 53.8, 37.7 against the 8 unseen league bots: a scatter of 9.6 points, not the 2.3 the mark of 2.9 came from (D265's margin: exam bots). It is two groups: P13_8 and P13_11 win 20 to 23% against GA_walk and SA_119 where the others win 55 to 66%; against RR_1, RW_49 and CR_many they are as good. In training all five look alike (87 to 91% wins).
 - So 5 against 5 shows only a gap of about 14 points here. Mark 2 is now the margin `bfu judge` works out from these runs, and below it the answer is "cannot tell", not "no gain".
 - Also counted: how many of five nets fall into the weak group (under 40% against GA_walk and SA_119).
-- Scatter of repeats in other tests (standard deviation): started from a trained bot 2.1 points (arrow, way, map, pull, q_mix; 21 degrees of freedom), 3.4 with pull3 (8.9 and 4.2); from scratch 5.5 (17 degrees of freedom), from .4 (L85) to 9.6 (P13).
+- Scatter of repeats in other tests (standard deviation): started from a trained bot 2.1 points (arrow, way, map, pull, q_mix; 21 degrees of freedom), 3.4 with pull3 (8.9 and 4.2); from scratch 5.5 (17 degrees of freedom), from .4 (L85) to 9.6 (P13). **Corrected 14:50:** bigbatch came in, also from a trained bot: SMALL 50.8 63.0 49.9, BIG 38.6 51.7 47.7, scatter 7. All seven tests from a trained bot together: 4.1 points (29 degrees of freedom), so 2 against 2 shows about 8, 5 against 5 about 5.
 
 ## D283 (2026-12-31): A router put into a finished net (widen.py router), for flagship 2
 Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give flagship 2 the router".
@@ -6483,3 +6483,11 @@ Checked on the way: `+right` in a name changes nothing for our own nets (SMALL_1
 | laptop, all 79 maps (what a test without ALLEN_ARENAS makes) | 222 to 224 s | 35 s |
 The first process after a change of that code still works them out (PC 22 s). Memory: 40 MB a worker before, 51 MB for all together now, so by calculation some 0.2 GB less for a router training with 6 workers; measured with two workers 460 -> 441 MB each.
 **Also:** `bfu speedup` took the folders of `bfu test` for trainings, because a test waits in the same line, and swapped Speed 22 into one while its test ran. They are left out now, and a test folder with a speedup on top is copied whole the next time.
+
+## Speed 24 (2026-12-31): the check before a run no longer fills the PC's memory
+**What happened:** at 11:48 the kernel killed a trial (TRY_BIG_1), and at 13:05 and 14:12 the memory was down to about 1 GB with a full swap. At 14:12 the two trainings made 3,150 to 3,450 steps/s.
+**Why:** the check that measures the opponents (`preflight before`) held 2.66 GB, and the line counted 1.2. Since Speed 14 a second check may start beside one that has run for 4 minutes; meant for scoring jobs, but this check takes about 5, so there were two of them, 5.3 GB beside two trainings.
+A run with 1,536 games was counted like one with 384.
+1. `preflight.measure_opponents` cleans up before a process takes its next 20 opponents (the env hung in a circle and stayed), and opponents that play through their twin in Rust give up their torch weights (`cardplay.light`). 40 opponents, old and new in turns, the same results to the last digit and the same time: laptop 2.2 -> 1.5 GB, PC 2.29 -> 1.74 GB (groups of 10; the groups of 20 of a real check: 1.9 GB by calculation).
+2. The line (`trainq.py`) knows both kinds of check by their real size (`BEFORE_TAKES`, `CHECK_TAKES`; xs.sh says which with QUEUE_BEFORE=1), counts a full swap for checks as it did for trainings, counts the games of a run, and lets a second check go only beside a scoring job or `bfu test`.
+**After it was one check at a time again** (14:31 to 14:36, by itself, before this was delivered): trainings at 5,200 to 7,700 steps/s. Other runs and a changing load from other work, so this is no clean measurement.

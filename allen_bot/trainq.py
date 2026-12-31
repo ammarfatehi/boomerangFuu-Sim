@@ -34,9 +34,11 @@ CHECKS = 90  # s a training needs beside its steps, about: loading, its last che
 WARM = 200_000  # decisions until the speed of a training says anything: it begins at a tenth
 SETTLE = 90  # s until a training has the memory it needs
 LONG = 240  # s: a check that has held the place for longer (a scoring job takes an hour or two) keeps the checks of trainings waiting no more (Speed 14)
-CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
-CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
+CHECK_TAKES = {4: 1.3, 2: 1.0}  # GB a check takes, by its processes (measured on 2026-12-31: the gate)
+BEFORE_TAKES = {4: 3.2, 2: 1.9}  # the check before a run, which measures the opponents, 20 at a time in each process
+SPARE = 0.5  # GB of memory that a check leaves
 OVER = 1.0  # GB of memory and swap that have to stay free
+GAMES, GAME = 384, 0.0005  # GB a game beyond these: 1,536 of them took .5 GB more in the trainer (TRY_BIG_1, which the kernel killed on 2026-12-31)
 SHARES = 0.19  # GB a worker holds by itself where all are copies of one process (cores.crew): 6 workers and 14 bots 3.2 GB in all instead of 4.4 (Speed 12)
 TRAINER, WORKER, NET, GONE = 1.85, 0.38, 0.0103, 0.0007  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers); a net whose weights were let go
 
@@ -78,8 +80,8 @@ def need(args: list[str], net: float = NET, worker: float = WORKER) -> float:
         at = args.index(flag) + 1 if flag in args else len(args)
         return args[at:next((i for i in range(at, len(args)) if args[i].startswith("--")), len(args))]
     scripted = lambda x: x in ("mickbot", "juker", "jukers") or x.startswith(("aimbot:", "fighter:", "commit:"))
-    w = after("--workers")
-    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (worker + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
+    w, g = after("--workers"), after("--envs")
+    return TRAINER + max(0, (int(g[0]) if g and g[0].isdigit() else GAMES) - GAMES) * GAME + (int(w[0]) if w and w[0].isdigit() else 6) * (worker + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
 
 
 def own_args() -> list[str]:
@@ -185,15 +187,17 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     same = [t for t in all_ if t["kind"] == me["kind"]]
     run, wait = [t for t in same if t["state"] == "run"], [t for t in same if t["state"] == "wait"]
     if me["kind"] == "check":
-        beside = 0 < len(run) == slots("check") and any(now - t["since"] >= LONG for t in run)  # one more, and only of a training
+        # one more, and only of a training. Not beside another training's check: since those take 5 minutes there were two of them most of the time, 5.3 GB, and with the swap full both trainings lost a third of their speed (Speed 24)
+        beside = 0 < len(run) == slots("check") and any(now - t["since"] >= LONG and t["total"] < 1000 for t in run)
         if len(run) >= slots("check") and not (beside and me["total"] > 0):
             return 0, "running: " + ", ".join(t["name"] for t in run)
         wait = [t for t in wait if t["total"] > 0 or not beside]
         if wait and wait[0]["pid"] != me["pid"]:
             return 0, f"{wait[0]['name']} comes first"
-        gb, least = free[0] - to_come(all_, ps), max(CHECK_GB[-1][0], me.get("need") or 0)
-        n = next((n for g, n in CHECK_GB if gb >= max(g, least)), 0)
-        return n, "" if n else f"{gb:.1f} GB free, {least} needed"
+        gb, takes = free[0] - to_come(all_, ps), lambda n: me.get("need") or (BEFORE_TAKES if me.get("before") else CHECK_TAKES)[n]
+        spare = 0.0 if me.get("need") else SPARE  # who named a number has thought of it
+        n = next((n for n in CHECK_TAKES if gb >= takes(n) + spare and gb + free[1] >= takes(n) + OVER), 0)
+        return n, "" if n else f"{gb:.1f} GB and {free[1]:.1f} of swap free, {takes(2) + spare:.1f} and in all {takes(2) + OVER:.1f} needed"
     other = strangers(ps, all_)
     # One trial goes beside the full trainings: it is over in half a minute, and a whole plan waits for it (Speed 12)
     short = sum(0 < t["total"] <= TRIAL for t in run)
@@ -215,7 +219,7 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
 
 
 def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None = None, every: float = 5.0, gb: float = 0.0) -> int:
-    """Waits until it is this one's turn -> processes it may use. 0: its owner is gone. gb: a check that needs more memory than others"""
+    """Waits until it is this one's turn -> processes it may use. 0: its owner is gone. gb: a check that needs more memory than others. QUEUE_BEFORE=1: the check that measures the opponents (an older copy of this file does not know it and takes no harm)"""
     say = lambda s: print(f"queue {time.strftime('%H:%M')}: {name} {s}", file=sys.stderr, flush=True)
     ps = processes()
     if pid not in ps:
@@ -224,9 +228,10 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     if args and "--stop-at" in args[:-1]:  # it ends there, whatever its schedule says
         total = min(total or 10**12, int(args[args.index("--stop-at") + 1]))
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
+    before = kind == "check" and os.environ.get("QUEUE_BEFORE") == "1"
     if kind == "check":
         me["t"] += -86400 if me["first"] else 0 if total > 0 else 86400  # checks go by age alone, also in the older copies of this file that wait there
-        me |= {"need": gb} if gb else {}
+        me |= ({"need": gb} if gb else {}) | ({"before": True} if before else {})
     if kind == "train":
         args = args or own_args()
         me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
@@ -241,7 +246,7 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
                 return 0
             n, why = turn(me, all_, ps, time.time(), free_gb())
             if n:
-                save({**me, "state": "run", "since": time.time(), "procs": n})
+                save({**me, "state": "run", "since": time.time(), "procs": n} | ({"need": BEFORE_TAKES[n]} if before and not gb else {}))
         if n:
             if time.time() - t0 > 60:
                 say(f"has its turn after {(time.time() - t0) / 60:.0f} min")
