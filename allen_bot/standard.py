@@ -3,7 +3,7 @@ This list is the only place that says which. xs.sh, the one door to a training, 
    python -m allen_bot.standard FOLDER ARGS...   -> the arguments, one a line; what was done goes to stderr. Exit 1: this training cannot have them, and it does not start.
 A new input that proved true and harmless: one line in INPUTS, and the test of it in test_standard.py runs by itself. Until this file, D239 and D243 had decided "goes into the next net", and no recipe ever said so.
 Going around it: OLD_INPUTS="why" in the plan (a control against a net without them). Without a reason it is refused.
-Not in the list: --shield-input (needs training rounds with shields, D240), the router's places (D267 decides), --disc-way (D270 decides), --ready-inputs, --kill-input, --fight-inputs (no gain, and they sit in the same places), --dash-ahead (--edge-input says it better)."""
+Not in the list: --shield-input (needs training rounds with shields, D240), the router's places (D267 decides), --disc-way (D270 decides), --ready-inputs, --kill-input (no gain, and they sit in the same places), --fight-inputs (D275 decides), --dash-ahead (--edge-input says it better)."""
 import sys
 from pathlib import Path
 
@@ -25,7 +25,7 @@ def _w(name):
 INPUTS = {
     "--map-truth": ("map_truth", _mark("map_truth"), (), "where the map, the water and the zone really end (D243)"),
     "--dash-clock": ("dash_clock", _mark("dash_clock"), (), "the dash clocks as the game runs them (D239)"),
-    "--seat-input": ("seat_input", _w("add_seat"), ("--fight-inputs", "--no-history"), "who moves first (D237)"),
+    "--seat-input": ("seat_input", _w("add_seat"), ("--no-history",), "who moves first (D237)"),
     "--push-input": ("push_input", _w("add_push"), ("--ready-inputs", "--no-history"), "who is thrown into a drop if we clash (D262)"),
     "--edge-input": ("edge_input", _w("add_edge"), ("--no-history", "--input-scales"), "where each dash would land, and what it flies over (D264)"),
 }

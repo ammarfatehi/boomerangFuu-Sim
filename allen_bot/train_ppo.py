@@ -638,6 +638,7 @@ def main() -> None:
     ap.add_argument("--goal-pay-fade", action="store_true", help="D195: that pay fades like the recipe's own walking pay (--shaping-anneal, --shaping-floor); without it, it stays in full to the end")
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
+    ap.add_argument("--dash-right", action="store_true", help="D275: scripted bots and old button nets in the pool turn first and dash one tick later, so the dash goes where they mean it (dashright.py)")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--edge-input", action="store_true", help="D264, with --true-inputs --menu: where each of the 8 dashes lands and how near a drop it comes (--init: widen.py edge)")
     ap.add_argument("--push-input", action="store_true", help="D262, with --true-inputs --menu: who is thrown into water or over the border if we clash (--init: widen.py push)")
@@ -824,6 +825,7 @@ def main() -> None:
         ready_inputs=args.ready_inputs,
         kill_input=args.kill_input,
         fight_inputs=args.fight_inputs,
+        dash_right=args.dash_right,
         seat_input=args.seat_input,
         dash_clock=args.dash_clock,
         map_truth=args.map_truth,

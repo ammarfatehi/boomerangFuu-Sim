@@ -1,9 +1,12 @@
 name  = "gen1_trial"
 where = "laptop"
+title = "Gen 1 trial: three bots"
+about = "Do meta bots get stronger against the whole league and still fight in their own style?"
 why   = "Allen, 2026-12-31: Gen 1 = every meta bot trained on against the whole league and the flagships, not the tournament bots. First three unlike ones (Edge bot has had its 10M): stronger, and still themselves?"
 idea  = 145
-steps = 10_000_000
+steps = 5_000_000
 test  = ["--bias", "--init"]
+cut   = false
 score = false                       # bfu style gen1_trial; the tournament bots are the exam afterwards
 
 [pool]
@@ -13,7 +16,7 @@ league = 1                          # everybody in league.toml and the practice 
 NAV = 0
 LAMBDA = 0.95
 PREFLIGHT = "warn"
-args = "--pool-live --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+args = "--pool-live --dash-right --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
 drop = ["--foresee"]                # a kill has to pay .5 or more for it
 
 [arms.G1_SLASH]                     # slash, few, close, open

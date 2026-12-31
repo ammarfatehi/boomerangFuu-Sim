@@ -28,6 +28,8 @@ from pathlib import Path
 
 import numpy as np
 
+from allen_bot.dashright import ENDING, DashRight
+
 MAPS = ["rooms", "maze", "enclosed", "square", "temple", "pinball"]
 SLOTS = 64  # matches side by side in one process
 LONE = 16  # of them with a bot that plays alone: each needs an object of its own (17 MB for some), and gains nothing from company
@@ -109,7 +111,7 @@ class Net:
         parts = b.rec is None and b.fe.fix is None and not b.core and b.toggle is None and not b.rel and "actor_enc.aim_lock" not in b.w if self.old else b.rec is not None and b.fe.fix is not None
         if odd or not (parts and b.grid and b.oob and b.path_w == 5) or not fastfeat.available():
             raise NotImplementedError(f"{path}: {', '.join(odd) or 'older inputs'}")
-        self.flags = dict(ready=b.fe.ready, kill=b.fe.want_kill, fight=b.fe.fight)
+        self.flags = dict(ready=b.fe.ready, kill=b.fe.want_kill, fight=b.fe.fight_in)
         self.net, b.fast = None if exact else fastbot.allen_net(b), None
         self.memory = b.w["actor_enc.core.out.weight"].shape[0] if b.core else 0
 
@@ -279,6 +281,7 @@ class Table:
         self.styles = None  # D255: (stylein.Bank, tell the counts of another bot instead)
         self.who, self.n, self.exact, self.shield = who, slots, exact, shield  # shield: "me" or "him" starts every round with one (D240)
         self.world = World()
+        self.right = DashRight(slots, 2) if any(k.endswith(ENDING) for k in who) else None  # D275: bots that dash where they mean to
         self.nets: dict[str, Net | None] = {}
         self.all: Seats | None = None  # the seats our nets play from
         self.old: Seats | None = None  # and those from before the menu, which see less
@@ -310,7 +313,7 @@ class Table:
         if self.styles is None:
             return None
         bank, other = self.styles
-        foe = foe.split("@")[0].lower()
+        foe = foe.removesuffix(ENDING).split("@")[0].lower()
         if foe not in bank.at:
             raise ValueError(f"--style has nothing on {foe}")
         return bank.draw((bank.at[foe] + (len(bank.v) // 2 if other else 0)) % len(bank.v), np.random.default_rng([seed, 255]))
@@ -349,6 +352,8 @@ class Table:
         s = Slot()
         s.job, s.map, s.ticks, s.last_death, s.cause, s.winner = job, (k // 2) % len(MAPS), 0, 0, [None, None], None
         s.seats, s.alive = ((a, b) if k % 2 == 0 else (b, a)), [True, True]
+        if self.right is not None:
+            self.right.reset(i)
         s.env, s.obs = self.world.start(s.map, seed, [] if self.shield is None else [k % 2 if self.shield == "me" else 1 - k % 2])
         s.bots, s.rows, s.halls = [None, None], [None, None], [None, None]
         rng = np.random.default_rng(seed + 17)
@@ -426,6 +431,11 @@ class Table:
                         x = np.asarray(bot.act(obs[i, seat]), F32).reshape(-1)
                         if x.shape[0] == 5:
                             act[i, seat] = x
+            if self.right is not None:
+                turn = np.array([[s is not None and s.alive[k] and s.seats[k].endswith(ENDING) for k in (0, 1)] for s in slots])
+                two = act[:, :2].copy()
+                self.right.apply(two, turn)
+                act[:, :2] = two
             obs, alive, cut, deaths = exam_step(sims, busy, act)  # a new array every tick: a bot may keep what it was shown
             for i, who, why in deaths:
                 if slots[i].cause[who] is None:
@@ -510,9 +520,16 @@ def players(nets: list[str], vs: list[str], field: str, folder: str) -> tuple[di
     """-> (who, names under test, names of opponents)"""
     from tournament.submissions import find_submissions
     who: dict[str, tuple] = {}
-    subs = [e for e in find_submissions(Path(field))[0] if e["owner"] != "allen"] if any(not v.split("@")[0].endswith((".pt", ".npz")) for v in vs) else []
+    subs = [e for e in find_submissions(Path(field))[0] if e["owner"] != "allen"] if any(not v.removesuffix(ENDING).split("@")[0].endswith((".pt", ".npz")) for v in vs) else []
 
     def add(x: str) -> str:
+        if x.endswith(ENDING):  # the same bot, but it turns before it dashes
+            before = set(who)
+            name = add(x.removesuffix(ENDING))
+            who[name + ENDING] = who[name]
+            if name not in before:
+                del who[name]
+            return name + ENDING
         path, _, how = x.partition("@")
         if path.endswith((".pt", ".npz")):
             if not os.path.isfile(path):

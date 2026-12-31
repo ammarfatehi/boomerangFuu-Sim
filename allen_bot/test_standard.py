@@ -50,7 +50,7 @@ def test_the_match_bot_plays_a_net_with_all_of_them(tmp_path):
     assert {key for key, *_ in S.INPUTS.values()} <= M.KNOWN
 
 
-@pytest.mark.parametrize("bad", [["--menu"], ["--true-inputs"], OK + ["--ready-inputs"], OK + ["--no-history"], OK + ["--fight-inputs"]])
+@pytest.mark.parametrize("bad", [["--menu"], ["--true-inputs"], OK + ["--ready-inputs"], OK + ["--no-history"]])
 def test_what_cannot_have_them_does_not_start(bad, tmp_path):
     with pytest.raises(ValueError):
         S.standard(bad, str(tmp_path))

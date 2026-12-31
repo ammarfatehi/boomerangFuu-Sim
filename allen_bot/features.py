@@ -178,7 +178,8 @@ class FeatureExtractor:
         if kill and not ready:
             raise ValueError("the kill input needs ready=True")
         self.want_kill, self.kill_now, self.kill_x = bool(kill), None, None  # want_kill: work it out even if it is not an input (sense.py)
-        self.fight = bool(fight)  # D153: write MY_STUN_AT and FIGHT_AT into the inputs
+        self.fight_in = int(fight)  # as asked
+        self.fight, self.fight_late = fight == 1, fight == 2  # D153: write MY_STUN_AT and FIGHT_AT into the inputs. 2 (D275): with the seat input, which has MY_STUN_AT: my stun goes to KILL_AT, and all of it is worked out last, from the clocks as they were put right
         if fight and not fix:
             raise ValueError("fight inputs need the stun clocks: fix=True")
         self.raw = None  # the raw obs the inputs were made from (with fix: the corrected one); the recall inputs read it too
@@ -306,6 +307,22 @@ class FeatureExtractor:
             left[m, k] = killsense.ticks_left(killsense.chance(killsense.inputs(dist[m, k], -dirn[m, k], him, track[m, k, 0], track[m, k, 3], i, self.self_dash_cd[m], self.self_slash_cd[m])))
         return np.stack([stun, can, clear, left / killsense.NEVER], -1).astype(np.float32)
 
+    def _put_fight(self, out, obs, wh, alive_mask, walls, centers) -> None:
+        """D275: `_fight` and my own stun clock into the finished inputs `out`, for the rows that live"""
+        rows = np.arange(self.M)
+        opp = out[:, OPP_SLICE_START:OPP_SLICE_END].reshape(self.M, N_ENEMY, OPP_FEAT_DIM)  # a view
+        alive = np.ones(self.M, bool) if alive_mask is None else np.asarray(alive_mask, bool)
+        there = (opp[:, :, 4] > 0.5) & alive[:, None]
+        pid = np.clip(np.rint(obs[:, V2_ENEMY_OFF + 14:V2_ENEMY_OFF + N_ENEMY * V2_ENEMY_W:V2_ENEMY_W]).astype(np.int64), 0, 5)
+        way = opp[:, :, 0:2] * wh[:, None]
+        dist = np.linalg.norm(way, axis=-1)
+        t = OPP_BASE_W + OPP_ENG_W
+        f = self._fight(out[:, :SELF_RAW_W], opp[:, :, :OPP_BASE_W], dist, way / np.maximum(dist, 1e-5)[:, :, None], opp[:, :, t:t + OPP_TRACK_W], pid, there, walls,
+                        None if centers is None else np.asarray(centers, np.float32) + out[:, 0:2] * wh * 0.5)
+        opp[:, :, FIGHT_AT:FIGHT_AT + 4] = np.where(there[:, :, None], f, np.where(alive[:, None, None], 0.0, opp[:, :, FIGHT_AT:FIGHT_AT + 4]))
+        me = np.clip(np.rint(obs[:, 13]).astype(np.int64), 0, 5)
+        out[:, KILL_AT] = np.where(alive, self.fix.stun_left[rows, me] / STUN_MAX, out[:, KILL_AT])
+
     def _oob_tail(self, side: np.ndarray, opp_pid: np.ndarray, opp_alive: np.ndarray) -> np.ndarray:
         """side (M, 11) from `oob_side_277` -> tail (M, OOB_TAIL_DIM); advances the per-player OOB timers."""
         M = side.shape[0]
@@ -392,6 +409,14 @@ class FeatureExtractor:
         true_clocks: np.ndarray | None = None,  # D243: rows whose dash and slash clocks are put right (clocks.py), which covers dash_clock
     ) -> np.ndarray:
         """`_transform`, and for the rows of `dash_clock` and `true_clocks` the clocks as the game runs them."""
+        if self.fight_late:
+            self.fight_late = False
+            try:
+                out = self.transform(obs, arena_wh, alive_mask, reset_mask, arena_walls, arena_indices, arena_centers, oob_side, recall, held, dash_clock, true_clocks)
+            finally:
+                self.fight_late = True
+            self._put_fight(out, np.asarray(obs, np.float32), np.asarray(arena_wh, np.float32).reshape(self.M, 2), alive_mask, arena_walls, arena_centers)
+            return out
         true_clocks = None if true_clocks is None or not true_clocks.any() else np.asarray(true_clocks, bool)
         if true_clocks is not None:
             if self.fix is None or self.ready or self.want_kill or self.fight:
