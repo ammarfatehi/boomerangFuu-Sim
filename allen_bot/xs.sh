@@ -70,7 +70,7 @@ if [ "${LOOK:-0}" != 0 ]; then ALLEN_LOOK=$LOOK CUDA_VISIBLE_DEVICES="" python -
 : "${PREFLIGHT:=stop}"
 before() { local p rc; p=$(QUEUE_BEFORE=1 turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check; return $rc; }
 looking=""  # Speed 11: a check that only warns goes on beside the training. It stood in front of it: 4 minutes at the median, with a place for a training free on the PC
-checked() { [ -z "$looking" ] || { wait "$looking"; looking=""; }; }  # the check after the run waits for it: both write preflight.txt and take the same place
+checked() { [ -z "$looking" ] || { $QUEUE first check --pid $$ > /dev/null 2>&1 || true; wait "$looking"; looking=""; }; }  # the check after the run waits for it: both write preflight.txt and take the same place
 trap '[ -z "$looking" ] || { pkill -P "$looking"; kill "$looking"; } 2> /dev/null' EXIT
 if [ "$PREFLIGHT" = stop ]; then
   before || { echo "preflight before the run: exit $?" > "$D/STOPPED.txt"; exit 4; }

@@ -148,6 +148,9 @@ def test_the_checks_line_up_by_what_waits_for_them(tmp_path, monkeypatch):
         monkeypatch.setattr(q, "turn", lambda *k: (4, "")); monkeypatch.delenv("QUEUE_FIRST", raising=False)
         q.take("check", "score", ps_[0].pid); q.take("check", "before", ps_[1].pid, total=6_000_000); monkeypatch.setenv("QUEUE_FIRST", "1"); q.take("check", "last", ps_[2].pid, total=6_000_000, gb=2.5)
         assert [t["name"] for t in q.tickets(q.processes())] == ["last", "before", "score"] and q.tickets(q.processes())[0]["need"] == 2.5
+        old = {t["pid"]: t for t in q.tickets(q.processes())}; q.save({**old[ps_[0].pid], "state": "wait"}); q.first("check", ps_[0].pid); q.first("check", ps_[1].pid); q.first("check", 1)
+        now = {t["pid"]: t for t in q.tickets(q.processes())}; assert now[ps_[0].pid]["t"] == old[ps_[0].pid]["t"] - 86400 and now[ps_[1].pid] == old[ps_[1].pid]  # Speed 25: the training is over and its check still waits; one that runs stays as it is
+        assert '$QUEUE first check --pid $$' in (HERE.parent / "xs.sh").read_text(encoding="utf-8")
         monkeypatch.setenv("QUEUE_BEFORE", "1"); q.take("check", "opponents", ps_[1].pid, total=6_000_000); t = next(t for t in q.tickets(q.processes()) if t["name"] == "opponents"); assert t["before"] and t["need"] == q.BEFORE_TAKES[4] and t["procs"] == 4
         assert "QUEUE_BEFORE=1 turn check" in (HERE.parent / "xs.sh").read_text(encoding="utf-8")
     finally:

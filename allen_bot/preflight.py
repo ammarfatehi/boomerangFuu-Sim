@@ -85,9 +85,10 @@ CLEAR = 20  # a net this many times over its bar as an opponent of one run, and 
 
 
 def times_over(spec: str, m: dict) -> float:
-    """How many times over its bar; with several bars the lowest counts. Under 1 = it fails."""
+    """How many times over its bar; with several bars the lowest counts. Under 1 = it fails. A net measured for a quarter of the time: less the luck that is in so few (one sigma), so that CLEAR is not reached by luck."""
     val = {**m, "throws+slashes": m["throws"] + m["slashes"]}
-    return min(val[k] / lo for k, lo in ROLES[role_of(spec)])
+    luck = lambda k: (val[k] / m["minutes"]) ** .5 if "minutes" in m and k != "recalling" else 0.0
+    return min((val[k] - luck(k)) / lo for k, lo in ROLES[role_of(spec)])
 
 
 MEASURE = 450, 32  # decisions, matches of each opponent
@@ -112,7 +113,8 @@ def measure_opponents(a) -> list[dict]:
 def _measured(a) -> list[dict]:
     """Opponents against `net` in the training env, N matches each, all side by side: throws, slashes and dashes per minute alive, share of time its button pulls a disc.
     One after the other, 81 of them took two processes 7 to 12 minutes before every run of gen 1 (Speed 19)."""
-    specs, net, steps, N = a
+    specs, net, steps, N, *part = a
+    part = part[0] if part else steps  # so many of the decisions are played
     import torch
     torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.recall import RecallTracker
@@ -146,14 +148,32 @@ def _measured(a) -> list[dict]:
         return out
 
     env._late, env._slow_opponents, env._tick = True, look, ticked
-    won = np.array(_play(env, p, steps, against=(foe := [])), np.float64)
+    won = np.array(_play(env, p, part, against=(foe := [])), np.float64)
     of, out = np.array(foe, np.int64), []
     for i, spec in enumerate(specs):
         n = {k: int(v[who == i].sum()) for k, v in c.items()}
         per_min, w = 3600 / max(n["alive"], 1), won[of == i]
         out.append(dict(spec=spec, throws=n["throws"] * per_min, slashes=n["slashes"] * per_min, dashes=n["dashes"] * per_min,
                         recalling=n["recalling"] / max(n["alive"], 1), rounds=len(w), win=float(w.mean()) if len(w) else float("nan")))
+        if part < steps:
+            out[-1] |= {"sure": sure(spec, n, (steps - part) * env.frame_skip * N), "minutes": n["alive"] / 3600}
     return out
+
+
+def sure(spec: str, n: dict, rest: int) -> bool:
+    """Has it done enough for its bars already, even if it did nothing at all in the `rest` ticks that it could still live? Then the whole measuring can only end the same way."""
+    val, most = {**n, "throws+slashes": n["throws"] + n["slashes"]}, n["alive"] + rest
+    return all(val[k] * (1 if k == "recalling" else 3600) >= lo * most for k, lo in ROLES[role_of(spec)]) and n["alive"] > 0
+
+
+def measure_all(P, todo: list, net: str, procs: int) -> list[dict]:
+    """All of them for a quarter of the time. Who is sure to pass by then is done; the others are measured in full, from the start.
+    Before, all played to the end, and on the PC a dozen runs waited 7 minutes each for it (Speed 25)."""
+    steps, N = MEASURE
+    run = lambda specs, part: [m for ms in P.imap(measure_opponents, [(x, net, steps, N, part) for x in shares(specs, procs)], chunksize=1) for m in ms]
+    first = run(todo, max(1, round(steps / 4)))
+    left = [m["spec"] for m in first if not m["sure"]]
+    return [m for m in first if m["sure"]] + (run(left, steps) if left else [])
 
 
 def _duel(net: str, opp, N: int, seed: int = 9, early: bool = True, flip: float = .5, each: int = 0):
@@ -452,9 +472,8 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
         far = {s: e for s in known if keys[s] not in old and role_of(s) == "net" and (e := old.get(ever[s])) and e["best"] >= CLEAR and e["worst"] >= 1}
         todo = [s for s in known if keys[s] not in old and s not in far]
         if todo:
-            some = shares(todo, max(1, procs))
-            with crew(*CHECKS).Pool(min(max(1, procs), len(some))) as P:
-                fresh = {keys[m["spec"]]: m for ms in P.imap(measure_opponents, [(x, net, *MEASURE) for x in some], chunksize=1) for m in ms}
+            with crew(*CHECKS).Pool(min(max(1, procs), len(todo))) as P:
+                fresh = {keys[m["spec"]]: m for m in measure_all(P, todo, net, max(1, procs))}
             old.update(fresh)
             now = json.loads(book.read_text()) if book.exists() else {}  # another check may have written meanwhile
             for s in todo:
@@ -468,7 +487,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
             b = judge_opponent(s, m)
             bad += b
             say(f"{'FAIL' if b else 'ok  '} opponent {s}: per minute {m['throws']:.1f} throws, {m['slashes']:.1f} slashes, {m['dashes']:.1f} dashes; "
-                f"recalling {m['recalling']:.0%} of the time; {m['rounds']} rounds" + ("" if s in todo else " (measured before with this code and net)"))
+                f"recalling {m['recalling']:.0%} of the time; {m['rounds']} rounds" + (", sure after a quarter of the time" if m.get("sure") else "") + ("" if s in todo else " (measured before with this code and net)"))
         if not c["init"]:
             import torch
             sd, odd = dressed(torch.load(net, map_location="cpu", weights_only=True), train_args)

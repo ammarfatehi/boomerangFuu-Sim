@@ -217,6 +217,32 @@ def test_every_process_gets_opponents():
         assert [len(x) for x in s] == sizes and sorted(sum(s, [])) == list(range(n))
 
 
+def test_who_is_sure_after_a_quarter_passes_in_full_too(tmp_path):
+    """Speed 25: the rest of the time cannot change it. Who is not sure is measured in full."""
+    import torch
+
+    from allen_bot.policy import AllenPolicy
+    n = dict(throws=5, slashes=3, dashes=0, recalling=0, alive=3600)
+    assert p.sure("x.pt", n, 7 * 3600) and not p.sure("x.pt", n, 7 * 3600 + 1) and not p.sure("mickbot", n, 3600) and not p.sure("x.pt", {**n, "alive": 0}, 0)
+    r = {**n, "throws": 60, "recalling": 1800}; assert p.sure("aimbot:recall", r, 5400) and not p.sure("aimbot:recall", r, 5401) and not p.sure("aimbot:recall", {**r, "throws": 7}, 5400)
+    m = dict(spec="x.pt", throws=20.0, slashes=5.0, dashes=0.0, recalling=0.0); assert p.times_over("x.pt", m) == 25 and abs(p.times_over("x.pt", {**m, "minutes": 1.0}) - 20) < 1e-9
+    nets = []
+    for i in range(3):
+        torch.manual_seed(i); nets.append(str(tmp_path / f"n{i}.pt")); torch.save(AllenPolicy(obs_dim=_obs_dim()).state_dict(), nets[-1])
+    foes = ["juker", "aimbot:1.0", "mickbot", *nets[1:]]
+    full, part = p.measure_opponents((foes, nets[0], 120, 4)), p.measure_opponents((foes, nets[0], 120, 4, 40))
+    assert all("sure" not in m for m in full) and any(m["sure"] for m in part)
+    assert all(not p.judge_opponent(f["spec"], f) for f, m in zip(full, part) if m["sure"]) and all(m["minutes"] * 3600 <= 40 * 2 * 4 for m in part)
+    asked = []
+
+    class Pool:
+        def imap(self, f, todo, chunksize):
+            for specs, net, steps, N, part in todo:
+                asked.append((sorted(specs), part)); yield [dict(spec=s, throws=1, slashes=1, **({"sure": s != "c"} if part < steps else {})) for s in specs]
+    out = p.measure_all(Pool(), list("abcd"), "net", 2)
+    assert asked == [(["a", "c"], 112), (["b", "d"], 112), (["c"], 450)] and sorted(m["spec"] for m in out) == list("abcd") and "sure" not in [m for m in out if m["spec"] == "c"][0]
+
+
 def test_opponents_side_by_side_are_counted_apart(tmp_path):
     """Speed 19: each has matches of its own to the end, whatever the others do, and the numbers are its own."""
     import numpy as np

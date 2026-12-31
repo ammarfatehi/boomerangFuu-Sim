@@ -257,6 +257,15 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
         time.sleep(every)
 
 
+def first(kind: str, pid: int) -> None:
+    """To the front of its line, if it still waits there: somebody waits for it now (a run that is trained and stood behind the first checks of runs that were not, 2 hours: AURORA, 2026-12-31)"""
+    with locked():
+        f = home() / f"{kind}-{pid}.json"
+        t = json.loads(f.read_text()) if f.exists() else {}
+        if t.get("state") == "wait" and not t["first"]:
+            save({**t, "first": True, "t": t["t"] - 86400 * (kind == "check")})
+
+
 def give(kind: str, pid: int) -> None:
     with locked():
         (home() / f"{kind}-{pid}.json").unlink(missing_ok=True)
@@ -337,7 +346,7 @@ def status() -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="do")
-    for do in ("take", "give"):
+    for do in ("take", "give", "first"):
         a = sub.add_parser(do)
         a.add_argument("kind", choices=("train", "check"))
         if do == "take":
@@ -356,7 +365,7 @@ def main() -> int:
         print(n)
         return 0 if n else 1
     else:
-        give(a.kind, a.pid)
+        (give if a.do == "give" else first)(a.kind, a.pid)
     return 0
 
 
