@@ -13,7 +13,7 @@ practice = 1
 [all]
 QUEUE_FIRST = 1
 NAV = 0                             # no pay for closing in on the enemy: the navigator pays for the way to the chosen place
-PUSH = 0                            # as L80_7 to _9
+OLD_INPUTS = "the control L80_7 to _9 has none of them"
 LAMBDA = 0.80
 args = "--goals --own-router --seer /Users/alljiang/bfu-play/nets/seer_a.pt"
 

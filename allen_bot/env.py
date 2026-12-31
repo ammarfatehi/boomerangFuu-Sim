@@ -780,6 +780,7 @@ class AllenVecEnv:
                 how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6))
                 span = dict(far=np.clip((far - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - far) / 2.5, 0.0, 1.0)); by = self._clash[:, 0] <= THROWN; at = np.where(by, self._clash[:, 1], far)
                 span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
+                self.kill_box = how, np.where(how["map"], at, far), np.where(how["map"], np.where(by, self._clash[:, 2], wall), np.where(how["slash"], slash, throw))  # for boxes.py: with what, how far apart, how much of a wall between
                 for k in BOXES:
                     if k in b:
                         _, w, r, p = k.split("_"); add(k, (how[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0))[:, None])

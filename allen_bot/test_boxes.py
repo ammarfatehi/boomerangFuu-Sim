@@ -1,0 +1,70 @@
+"""boxes.py: is it still the bot it was? And the league list (league.toml)."""
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+from allen_bot import boxes as B  # noqa: E402
+
+import bfu  # noqa: E402
+import bfu_league as L  # noqa: E402
+
+
+def bot(weapon="map", main=70, dashes=42.0, close=100.0, wall=60.0, win=50.0, own=40):
+    rest = [w for w in B.WEAPONS if w != weapon]
+    return dict(weapon=weapon, share={weapon: main, **{w: (100 - main) / 4 for w in rest}}, dashes=dashes, close=close, wall=wall, win=win, own=own)
+
+
+def test_a_net_keeps_its_style_until_it_is_clearly_across_a_line():
+    p = bot()
+    assert not B.lost(p, bot(main=40)) and not B.lost(p, bot(dashes=23)) and not B.lost(p, bot(wall=36))
+    for other, word in ((bot("slash"), "slash"), (bot(dashes=21), "dashes"), (bot(close=30), "close"), (bot(wall=20), "wall"), (bot(own=5), "only 5")):
+        assert any(word in x for x in B.lost(p, other)), word
+
+
+def test_the_strongest_that_keeps_it_is_picked_and_else_the_parent_stays():
+    p = bot(win=50)
+    assert B.pick(p, dict(a=bot(win=60), b=bot(win=66), c=bot("slash", win=90))) == "b"
+    assert B.pick(p, dict(a=bot(win=49), c=bot("slash", win=90))) is None
+
+
+def test_the_box_is_counted_as_the_grid_was():
+    k = [("map", 1.0, .9)] * 6 + [("map", 6.0, .1)] * 4 + [("slash", 1.0, 0.0)] * 3
+    r = B.summed([dict(net="x", rounds=20, won=11, drawn=2, ticks=3600 * 2, dashes=60, kills=k)])
+    assert (r["box"], r["win"], r["dashes"], r["close"], r["own"]) == ("map many close wall", 60.0, 30.0, 60.0, 10)
+
+
+def test_the_list_holds_everybody_once_and_no_tournament_bot(tmp_path):
+    x = L.read()
+    assert len(x) >= 68 and {"PC_s55", "ALW_1", "EM_1"} <= {n for n, v in x.items() if v["kind"] == "flagship"}
+    assert not {"PA", "PK"} & set(x) and all("gen" in v for v in x.values() if v["kind"] == "meta")
+    f = tmp_path / "l.toml"
+    f.write_text('[meta]\nChiraag = { gen = 0, sum = "0123456789abcdef" }\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="tournament"):
+        L.read(f)
+
+
+def test_league_in_a_plan_is_the_practice_bots_and_the_whole_list():
+    p = bfu.plan_of(dict(name="xx", where="pc", why="w", steps=1000, pool={"league": 1}, all=dict(args="--pool-live"), arms=dict(A=dict(seeds=[1])), score=False))["runs"]["A_1"]
+    assert list(p["pool"])[:len(bfu.PRACTICE)] == list(bfu.PRACTICE) and set(L.pool()) < set(p["pool"]) and len(p["pool"]) == len(bfu.PRACTICE) + len(L.read())
+    T = bfu._there()
+    assert T.surroundings(p)["POOLW"] == "--pool-live" and T.surroundings({**p, "args": []})["POOLW"].startswith("--pool-weights 2 2")
+
+
+def test_a_real_match_is_counted(tmp_path):
+    import torch
+    from allen_bot.features import TOTAL_FEAT_DIM_PATH
+    from allen_bot.policy import AllenPolicy
+    from allen_bot.recall import REC_W
+    from allen_bot.standard import taught
+    if not list((Path(os.environ.get("ALLEN_CACHE") or Path.home() / ".cache/allen_bot")).glob("wall_*.npy")):
+        pytest.skip("no table of walls on this machine (walltab.py)")
+    torch.manual_seed(1)
+    f = tmp_path / "n.pt"
+    torch.save(taught(AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, menu=True, rel=True, true=True, lstm=8, hidden=32).state_dict()), f)
+    q = B.play((str(f), f"past:{f}", 500, 3, 16))
+    assert q["rounds"] > 5 and q["ticks"] > 5000 and q["dashes"] > 20 and q["won"] + q["drawn"] <= q["rounds"]
+    assert len(q["kills"]) >= q["won"] * .8 and all(w in B.WEAPONS and d >= 0 and 0 <= s <= 1 for w, d, s in q["kills"])

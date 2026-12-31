@@ -17,7 +17,7 @@ score = false
 
 [all]
 NAV = 0
-PUSH = 0                            # the start nets do not know the hazard inputs
+OLD_INPUTS = "started before the inputs were made standard (2026-12-31)"
 PREFLIGHT = "warn"
 args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
 drop = ["--foresee"]

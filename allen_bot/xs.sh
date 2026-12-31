@@ -5,7 +5,7 @@
 #        -> field_eval.py (round win rate vs the real field). Everything lands in runs/xs/NAME/.
 # It waits in the line of the machine (trainq.py: what runs and waits, `python3 allen_bot/trainq.py`; ALLEN_QUEUE=off: not).
 # Env knobs: POOL ("ckpt.pt mickbot ..."), POOLW ("--pool-weights ..."), INIT, ENVS, WORKERS, T, MB, EPOCHS,
-#            CRITIC_EXTRA, ENT, LR, KL, LAMBDA (.80 from scratch, .95 with INIT: D257), PUSH=0 (not told where a clash throws: D262), ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1, GATE_N, GATE_WARN=1, PREFLIGHT.
+#            CRITIC_EXTRA, ENT, LR, KL, LAMBDA (.80 from scratch, .95 with INIT: D257), OLD_INPUTS="why" (without the standard inputs, standard.py: a control), ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1, GATE_N, GATE_WARN=1, PREFLIGHT.
 # A stopped run has STOPPED.txt and no final.pt: a script that waits for a run must look for both. Exit 3 = stopped, 4 = never started.
 # Tuned 2026-12-21 (D84): T=16 (update twice as often) beat T=32 on both machines; target-kl 0.02/0.04 and
 # 1 or 4 epochs on the Mac were worse. Single 6-minute runs vary by about +-0.1 in win rate.
@@ -57,13 +57,13 @@ ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats
   --active-players 2 --learner-seats 1 --envs "$ENVS" --workers "$WORKERS" --num-steps "${T:-16}" \
   --minibatch-size "$MB" --update-epochs "$EPOCHS" --critic-extra-epochs "$CRITIC_EXTRA" \
   --save-every-steps 1000000 --eval-every-steps 1000000000 ${EXTRA:-})
-# D262: every new net is told where a clash throws (pushdefault.py; PUSH=0: not)
-if [ "${PUSH:-1}" != 0 ]; then
-  A=(); while IFS= read -r x; do A+=("$x"); done < <(python -W ignore -m allen_bot.pushdefault "$D" "${ARGS[@]}" 2> "$D/push.txt")
-  tail -1 "$D/push.txt" | tee -a "$D/manifest.txt"
-  [ ${#A[@]} -ge ${#ARGS[@]} ] || { echo "the hazard inputs could not be added, see push.txt" | tee "$D/STOPPED.txt"; exit 4; }
+# Every net gets the same inputs (standard.py). OLD_INPUTS="why": this one does not
+if [ -z "${OLD_INPUTS:-}" ]; then
+  A=(); while IFS= read -r x; do A+=("$x"); done < <(python -W ignore -m allen_bot.standard "$D" "${ARGS[@]}" 2> "$D/inputs.txt")
+  tail -1 "$D/inputs.txt" | tee -a "$D/manifest.txt"
+  [ ${#A[@]} -ge ${#ARGS[@]} ] || { echo "no standard inputs: $(tail -1 "$D/inputs.txt")" | tee "$D/STOPPED.txt"; exit 4; }
   ARGS=("${A[@]}")
-fi
+else echo "inputs: NOT the standard ones: $OLD_INPUTS" | tee -a "$D/manifest.txt"; fi
 [ "${ARGS_ONLY:-0}" = 1 ] && { printf '%s\n' ARGS "${ARGS[@]}"; exit 0; }
 # D126: PREFLIGHT=stop (default) | warn (say it, go on: for a control that is meant to do badly) | off
 : "${PREFLIGHT:=stop}"

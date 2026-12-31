@@ -110,13 +110,3 @@ def test_only_a_fall_or_the_border_pays(monkeypatch):
     stats[:, 0, 0] = 1; stats[:, 1, 3] = 1; stats[3, 0, 0] = 0; stats[4, 1, 3], stats[4, 1, 5] = 0, 1; stats[5, 1, 3], stats[5, 1, 4] = 0, 1; stats[6, 1, 3], stats[6, 0, 3] = 0, 1
     # fell, outside, crushed by a gate, fell but not my kill, falling when my disc hit him, the zone, I died of it
     assert e._bias_pay(stats, np.zeros_like(obs), up, np.ones((7, 1), bool), on, wh, ~fin)[:, 0].tolist() == [1, 1, 0, 0, 0, 0, 0] and not e._off.any()
-
-
-def test_every_new_net_is_told(tmp_path):
-    from allen_bot.policy import ckpt_has_push
-    from allen_bot.pushdefault import told
-    ok = ["--true-inputs", "--menu"]; a, _ = told(ok + ["--seed", "1"], str(tmp_path)); assert a[-1] == "--push-input" and told(a, str(tmp_path))[0] == a
-    for x in (["--menu"], ["--true-inputs"], ok + ["--ready-inputs"], ok + ["--no-history"]): b, say = told(list(x), str(tmp_path)); assert b == x and "NOT" in say
-    sd = nets()[0].state_dict(); old = tmp_path / "old.pt"; torch.save(sd, old)
-    b, _ = told(ok + ["--init", str(old), "--seed", "1"], str(tmp_path)); new = b[b.index("--init") + 1]; assert b[-1] == "--push-input" and new != str(old) and ckpt_has_push(torch.load(new, weights_only=True)) and not ckpt_has_push(torch.load(old, weights_only=True))
-    c, _ = told(ok + ["--init", new], str(tmp_path)); assert c[c.index("--init") + 1] == new

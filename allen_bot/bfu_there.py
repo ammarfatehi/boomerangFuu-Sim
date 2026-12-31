@@ -266,12 +266,12 @@ def surroundings(run: dict) -> dict[str, str]:
     e = {k: v for k, v in os.environ.items() if not k.startswith(("ALLEN_", "BFU_")) and k not in KNOBS}
     e.update({k: os.path.expanduser(str(v)) if k == "INIT" else str(v) for k, v in run["env"].items()})
     e.update(BFU_START="1", SKIP_EVAL="1", PATH=f"{VENV}/bin:{e['PATH']}", VIRTUAL_ENV=str(VENV), POOL=" ".join(re.sub(r"(^|:)~/", lambda m: f"{m.group(1)}{HOME.as_posix()}/", x) for x in run["pool"]),
-             POOLW="--pool-weights " + " ".join(f"{w:g}" for w in run["pool"].values()), EXTRA=" ".join(run["args"]))
+             POOLW="--pool-live" if "--pool-live" in run["args"] else "--pool-weights " + " ".join(f"{w:g}" for w in run["pool"].values()), EXTRA=" ".join(run["args"]))
     e.update({k: os.environ[k] for k in ("BFU_RUNS", "BFU_SRC") if k in os.environ})
     return e
 
 
-KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE").split()
+KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH OLD_INPUTS ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE").split()
 
 
 def files_missing(run: dict) -> list[str]:

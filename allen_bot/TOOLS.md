@@ -16,6 +16,8 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | put rounds of net A against net B into Allen's replay list | on the laptop: `python -m allen_bot.addreplays "Edge bot"=A.pt "Main bot"=B.pt --win 1 --count 3` |
 | put bots into the list Allen picks from | `bfu add "Edge bot=laptop:~/src/bfu-edg/n/MK_push.pt" ian chiraag ammar` |
 | bring the game on the laptop up to date | `bfu game`; `bfu status` says which commit it has and when it is behind |
+| know who is in the league, or put a bot in | `bfu league`; `bfu league add NAME=laptop:~/.../net.pt --box "slash many close open"`. The list is `league.toml`; in a plan `[pool] league = 1` stands for everybody |
+| know whether a bot still plays its style after training | `bfu style NAME`: every saved net against its parent, and the strongest that keeps it |
 | write a section into DESIGN_LOG.md | `bfu log "TITLE"` gives you the heading with a number nobody else gets |
 | all options of one of them | `bfu help start` |
 
@@ -40,6 +42,7 @@ args = "--gae-lambda 0.90"
 seeds = [7, 8, 9]
 args = "--gae-lambda 0.85"
 ```
+**Every net gets the same inputs, always** (`standard.py`: where the map ends, true dash clocks, who moves first, where a clash throws, where each dash lands), and a start net that lacks one is taught it first. A new input that proves itself goes into that list, nowhere else. A control without them says why: `OLD_INPUTS = "..."`.
 Everything not said is the main bot's recipe, the same on both machines. Keep plans in `allen_bot/plans/` and commit them: they are the record of the run. `bfu start` then
 1. refuses a plan with a typo, with two equal arms, or with a difference that is not the test;
 2. makes the folder with exactly your last commit, copies the nets that are on the other machine, asks `xs.sh` for the final arguments and shows what differs;
@@ -59,6 +62,8 @@ Two trainings with the same settings end about 2.3 points apart by luck (66 runs
 | `trainq.py` | the line of a machine: which training runs next, by memory and places |
 | `battery.sh` | the laptop trains above 50% battery, pauses there, goes on with its charger |
 | `pcsync.sh NAME sim`, `macsync.sh NAME` | a folder with the last commit, for tests by hand. Never into another session's folder |
+| `standard.py` | the inputs every net gets |
+| `league.toml`, `boxes.py` | the league, and the count of how a bot fights |
 | `preflight.py`, `gate.py` | the checks around a training: does it play in the real match as in training |
 | `quickexam.py`, `avgnet.py` | the exam against the submitted bots, and the mean of a run's last nets |
 | `loop.sh`, `rwq.sh` | the league loop of D213 with randomly paid bots |
