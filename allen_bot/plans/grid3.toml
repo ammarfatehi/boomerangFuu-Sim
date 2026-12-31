@@ -1,0 +1,57 @@
+name  = "grid3"
+where = "laptop"
+why   = "D268, IDEAS row 165: one practice bot for every empty box of the playstyle grid; grid2 and grid2_map again, all with the standard inputs"
+idea  = 165
+steps = 5_000_000
+test  = ["--bias", "--init"]
+score = false
+
+[pool]                              # the seven the wall bots trained against, equal time
+"past:laptop:~/src/bfu-wal/walnets/best.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SB_117.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main2.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main0.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main1.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SK_119.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/ALW_1.pt" = 1
+
+[all]
+NAV = 0
+PREFLIGHT = "warn"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]
+
+[arms.SMCW2]                      # slash, many, close, wall; from WS_pat
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WS_pat.pt"
+args = "--bias box_slash_close_wall=0.9 pace_many=1"
+
+[arms.DMFW2]                      # direct, many, far, wall; from WT_far
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WT_far.pt"
+args = "--bias box_direct_far_wall=0.9 pace_many=1"
+
+[arms.DMCW2]                      # direct, many, close, wall; from WT_near
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WT_near.pt"
+args = "--bias box_direct_close_wall=0.9 pace_many=1"
+
+[arms.DMCO2]                      # direct, many, close, open; from GP_walk
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/GP_walk.pt"
+args = "--bias box_direct_close_open=0.9 pace_many=1"
+
+[arms.RFFO2]                      # recall, few, far, open; from RQ_few
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/RQ_few.pt"
+args = "--bias box_recall_far_open=0.9 pace_few=1"
+
+[arms.BFFO2]                      # bounce, few, far, open; from WB_maze
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
+args = "--bias box_bounce_far_open=0.9 pace_few=1"
+
+[arms.MMCO2]                      # map, many, close, open; half a kill's pay is taken back when it came from behind a wall
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"
+args = "--bias box_map_close_open=0.9 box_map_close_wall=-0.5 pace_many=1"
