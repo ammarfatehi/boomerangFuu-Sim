@@ -6495,6 +6495,17 @@ Checked on the way: `+right` in a name changes nothing for our own nets (SMALL_1
 - 20M against 40M is the same run and has no scatter between seeds: 3.6 or more apart, or the second half is not needed.
 **What it cannot say:** it differs from flagship 1 in three things at once (start, practice share, navigator): it says whether the flagship is healthy, not which of them did it.
 
+**Started 15:12. An early look, not one of the marks (15:39, 6M of 40M):** D284 found that from-scratch nets split into two groups by whether they learn to kill with bounced and recalled discs. `boxes.py`, the same four foes, about 500 rounds a net:
+| net | wins | slash | direct | bounce | recall | map |
+|---|---|---|---|---|---|---|
+| P13_7 (strong group) | 70 | 1 | 61 | 17 | 16 | 5 |
+| P13_8 (weak) | 37 | 54 | 33 | 6 | 0 | 6 |
+| P13_11 (weak) | 39 | 50 | 35 | 5 | 1 | 8 |
+| flagship, 4M | 66 | 0 | 66 | 14 | 14 | 7 |
+| flagship, 6M | 65 | 0 | 60 | 18 | 15 | 7 |
+
+The flagship is in the strong group (33% bounced and recalled). Seen here too: the two weak ones kill mostly with slashes. These four foes are in its training (PC_s55, ALW_1, SA_118, GP_far), so its wins here say nothing about strangers.
+
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
 1. `goals.kept` now keeps both kinds. The name of the file is a sum over the map and every file that takes part (with body: routes, nav, ways, livemap, zonenav, mapgrid, physics), so changed code never reads old tables.
