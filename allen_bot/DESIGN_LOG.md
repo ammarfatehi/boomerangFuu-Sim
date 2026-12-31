@@ -5659,6 +5659,16 @@ button different in 6,011 ticks. Tests: `test_fastbot.py`, `test_fastedge.py`, `
 - **Runs** (`plans/way.toml`, PC): ALW_1 + the inputs that every bot gets from now on (map truth D243, hazards D262, edges D264), 5M more against the practice seven and six of our own (PC_s55 counts twice: `best.pt` in the plan is the same net, seen too late, the same for both arms); **W0** as it is, **W1** with `--disc-way`; seeds 1, 2, 3 each.
 - **Marks, set before the runs.** On the same 144 rounds against PC_s55 and WT_near, mean of three seeds: W1 is more than 5 s without its disc at most half as often as W0, and stands less. And it wins no less: the judge does not say worse (3 against 3 shows 3.6 points). Both: it goes into the standard inputs. Longer waits gone but fewer wins: look at what it does with the time before deciding. The three submitted bots do not count for the choice.
 
+- **Result (2026-12-31): the marks are not met, `--disc-way` does not go into the standard inputs.** Mean of the last three saves of each run, seeds 1, 2, 3; the 144 rounds of the marks and 144 more, against PC_s55 and WT_near (`way_exam.py`, laptop):
+| 288 rounds a bot | straight line (W0) | way to walk (W1) | difference, one standard error |
+|---|---|---|---|
+| more than 5 s without its disc | 67, 89, 43 | 53, 38, 41 | a third fewer (the mark: half); in % of the throws 4.1 -> 2.9, -1.2 +- .3 |
+| 3 s or more on one spot meanwhile | 18, 27, 7 | 8, 2, 5 | -12 +- 6 |
+| wins | 84, 83, 78% | 84, 73, 78% | -3.7 +- 3.6 points: can't tell |
+On the 144 rounds alone: 33 -> 23 waits, 6 -> 2 stands, wins -2.8 +- 6.1. So it does what it should, less strongly than hoped, and nobody can say that it wins. The plan's own exam was not in yet when this was written.
+- **Square against WT_near looked bad for W1** (50 against 81%), picked out of twelve pairs afterwards. 96 fresh rounds a bot: 55, 71, 35 against 67, 62, 78%: -15 +- 11, can't tell. The weakest (W1_3) dies with its disc in the hand, so not by this arrow.
+- **Discs beyond the outer wall of Square** (both arms): the disc lay outside the map 136 times in 576 rounds; in 62 of them he died before he had it again, in 20 the round ended. He pressed recall in 10. In 288 rounds of W0 with recall pressed by force there: inside again in 67 of 101 cases, median .6 s; but wins 64% against 69% without, can't tell. So recall works there, and pressing it always is no cure.
+
 ## D271 (2026-12-31): Obviously bad runs are cut by themselves
 Allen: "we should keep something ongoing where we cut runs that are obviously bad" (IDEAS row 178).
 **What.** The runner behind `bfu start` looks at every run of a plan once a minute (`curvewatch.py`); a run that is obviously bad ends, `STOPPED.txt` and `bfu status` say why, the plan goes on and scores the others. Its checkpoints and resume.pt stay. `cut = false` in a plan turns it off. `bfu judge` says how many runs an arm lost, because the rest alone flatter it, and calls an arm WORSE when all were cut.
@@ -5717,6 +5727,9 @@ Allen: "yes close the gap to 0%" (IDEAS row 180), after D270 had shown that who 
 With the switch the pay is now how much shorter all of the way that is left became, so there and back is zero: 13 and 1 of 2,341 places, and who walks the way he is shown still gets .98. Before a jump or at a lever it is the line as before. About 4 to 5 ms more per decision for 400 players on the laptop. Whether any of our nets used this leak was not looked at.
 
 **Not shown yet:** that a bot wins more with it. Until then it is not among the standard inputs.
+
+**Test, plan `arrow`** (laptop, 5M, seeds 4, 5, 6; made, not started: the questions of D275 and D279 and the flagship go first). From ALW_1 with the standard inputs, as D270, practice bots that dash right. OLD: the arrow as it was. NEW: `--body-route`. The auto router is not part of it.
+**Marks, before any run.** Three against three on eight bots of our own that neither arm meets, 240 rounds each, margin 3.6. NEW better by the margin, or at most 2 behind: it goes into the standard inputs, as the truer arrow (then called "no gain"). More than 2 behind: it stays out. The tournament bots are not in the score.
 
 ## D273 (2026-12-31): Six open questions, five tests
 **Allen**, shown the list of what this line of work left open: "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered". Everything below was written before a run started. Arms of three seeds: two groups of three differ by 3.6 points or more, or the judge says nothing.
