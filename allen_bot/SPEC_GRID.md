@@ -29,8 +29,8 @@ Allen's words, 2026-12-31. A row is left out only if Allen says so. "Done" only 
 | WB_maze | bounce · many · far · open | RQ_few | D263 | laptop | covered: bounced 45% of 66 kills, 38 dashes a minute, 14% close, 25% walls, 72% won |
 | MK_push | map · many · close · wall | RW_42 | D262 | | covered: all of its map kills begin within 4.5, 62% behind walls, 42 dashes a minute, 61% won |
 | MFCO | map · few · close · open | MK_push | box_map_close_open 0.9, box_map_close_wall -0.5, dash -0.03 | pc | fills the box beside it, map, few, close, walls: 52% won, 65 map kills, all close, 69% walls, 18 dashes |
-| MFCW | map · few · close · wall | MK_push | box_map_close_wall 0.9, dash -0.03 | pc | |
-| MMCO | map · many · close · open | MK_push | box_map_close_open 0.9, box_map_close_wall -0.5, dash +0.01 | pc | |
+| MFCW | map · few · close · wall | MK_push | box_map_close_wall 0.9, dash -0.03 | pc | fills the box beside it, map, few, close, open: 60% won, 69 map kills, all close, 26% walls; only just few, 24.9 dashes |
+| MMCO | map · many · close · open | MK_push | box_map_close_open 0.9, box_map_close_wall -0.5, dash +0.01 | pc | missed: 59% won, 44 map kills, 48% walls (that box is MK_push's) |
 | - | map · few and many · far · open and wall | | | | not trained: only 4 of 259 map kills of 58 bots begin beyond 4.5, no start bot earns anything (told Allen) |
 
 Slash from afar has no boxes: the slash does not reach that far (none in about 1,300 kills counted).

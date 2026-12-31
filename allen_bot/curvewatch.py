@@ -1,4 +1,4 @@
-"""Ends a training that is obviously bad (IDEAS rows 169, 177). `bfu start` looks at every run of a plan once a minute; `cut = false` in the plan turns it off.
+"""Ends a training that is obviously bad (IDEAS rows 169, 178). `bfu start` looks at every run of a plan once a minute; `cut = false` in the plan turns it off.
 Allen, 2026-12-30: "If they are clearly worse than our existing ones, then we should just kill the run"; 2026-12-31: "we should keep something ongoing where we cut runs that are obviously bad".
 
   python -m allen_bot.curvewatch RUN_DIR ...      what it would say about these runs, finished or not

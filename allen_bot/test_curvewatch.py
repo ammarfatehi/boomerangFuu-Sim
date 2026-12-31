@@ -1,4 +1,4 @@
-"""Obviously bad runs end early, good ones do not (IDEAS row 177)"""
+"""Obviously bad runs end early, good ones do not (IDEAS row 178)"""
 import json
 import os
 import subprocess
