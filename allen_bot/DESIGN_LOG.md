@@ -5659,6 +5659,16 @@ button different in 6,011 ticks. Tests: `test_fastbot.py`, `test_fastedge.py`, `
 - **Runs** (`plans/way.toml`, PC): ALW_1 + the inputs that every bot gets from now on (map truth D243, hazards D262, edges D264), 5M more against the practice seven and six of our own (PC_s55 counts twice: `best.pt` in the plan is the same net, seen too late, the same for both arms); **W0** as it is, **W1** with `--disc-way`; seeds 1, 2, 3 each.
 - **Marks, set before the runs.** On the same 144 rounds against PC_s55 and WT_near, mean of three seeds: W1 is more than 5 s without its disc at most half as often as W0, and stands less. And it wins no less: the judge does not say worse (3 against 3 shows 3.6 points). Both: it goes into the standard inputs. Longer waits gone but fewer wins: look at what it does with the time before deciding. The three submitted bots do not count for the choice.
 
+- **Result (2026-12-31): the marks are not met, `--disc-way` does not go into the standard inputs.** Mean of the last three saves of each run, seeds 1, 2, 3; the 144 rounds of the marks and 144 more, against PC_s55 and WT_near (`way_exam.py`, laptop):
+| 288 rounds a bot | straight line (W0) | way to walk (W1) | difference, one standard error |
+|---|---|---|---|
+| more than 5 s without its disc | 67, 89, 43 | 53, 38, 41 | a third fewer (the mark: half); in % of the throws 4.1 -> 2.9, -1.2 +- .3 |
+| 3 s or more on one spot meanwhile | 18, 27, 7 | 8, 2, 5 | -12 +- 6 |
+| wins | 84, 83, 78% | 84, 73, 78% | -3.7 +- 3.6 points: can't tell |
+On the 144 rounds alone: 33 -> 23 waits, 6 -> 2 stands, wins -2.8 +- 6.1. So it does what it should, less strongly than hoped, and nobody can say that it wins. The plan's own exam was not in yet when this was written.
+- **Square against WT_near looked bad for W1** (50 against 81%), picked out of twelve pairs afterwards. 96 fresh rounds a bot: 55, 71, 35 against 67, 62, 78%: -15 +- 11, can't tell. The weakest (W1_3) dies with its disc in the hand, so not by this arrow.
+- **Discs beyond the outer wall of Square** (both arms): the disc lay outside the map 136 times in 576 rounds; in 62 of them he died before he had it again, in 20 the round ended. He pressed recall in 10. In 288 rounds of W0 with recall pressed by force there: inside again in 67 of 101 cases, median .6 s; but wins 64% against 69% without, can't tell. So recall works there, and pressing it always is no cure.
+
 ## D271 (2026-12-31): Obviously bad runs are cut by themselves
 Allen: "we should keep something ongoing where we cut runs that are obviously bad" (IDEAS row 178).
 **What.** The runner behind `bfu start` looks at every run of a plan once a minute (`curvewatch.py`); a run that is obviously bad ends, `STOPPED.txt` and `bfu status` say why, the plan goes on and scores the others. Its checkpoints and resume.pt stay. `cut = false` in a plan turns it off. `bfu judge` says how many runs an arm lost, because the rest alone flatter it, and calls an arm WORSE when all were cut.
@@ -5717,6 +5727,9 @@ Allen: "yes close the gap to 0%" (IDEAS row 180), after D270 had shown that who 
 With the switch the pay is now how much shorter all of the way that is left became, so there and back is zero: 13 and 1 of 2,341 places, and who walks the way he is shown still gets .98. Before a jump or at a lever it is the line as before. About 4 to 5 ms more per decision for 400 players on the laptop. Whether any of our nets used this leak was not looked at.
 
 **Not shown yet:** that a bot wins more with it. Until then it is not among the standard inputs.
+
+**Test, plan `arrow`** (laptop, 5M, seeds 4, 5, 6; made, not started: the questions of D275 and D279 and the flagship go first). From ALW_1 with the standard inputs, as D270, practice bots that dash right. OLD: the arrow as it was. NEW: `--body-route`. The auto router is not part of it.
+**Marks, before any run.** Three against three on eight bots of our own that neither arm meets, 240 rounds each, margin 3.6. NEW better by the margin, or at most 2 behind: it goes into the standard inputs, as the truer arrow (then called "no gain"). More than 2 behind: it stays out. The tournament bots are not in the score.
 
 ## D273 (2026-12-31): Six open questions, five tests
 **Allen**, shown the list of what this line of work left open: "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered". Everything below was written before a run started. Arms of three seeds: two groups of three differ by 3.6 points or more, or the judge says nothing.
@@ -5857,6 +5870,14 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 - **ANALYSIS (medium): the learning router hardly learns.** After 6M decisions its choice is nearly as open as at the start, so the bot is paid .25 on every decision for walking to places picked almost by chance. It gets one lesson from each fight, with the luck of the whole fight in it, and is paid for staying open (`--goal-ent`).
 - **Being measured** (`goaluse.py`, on the trained nets): own choices against random ones and always the enemy. If own is not better than random, the analysis holds.
 
+- **Measured (2026-12-31, all six nets, 240 rounds each way against ns_s2 and PC_s55; +- is 95%):** what its own choices win over the same net sent elsewhere, in points:
+| | over random places | over always the enemy | the latter against PC_s55 alone |
+|---|---|---|---|
+| NL, learns along | +3.0 +- 3.0 | +.8 +- 3.0 | +.9 +- 5.1 |
+| NT, taught, fixed | +3.7 +- 3.0 | **+5.2 +- 3.0** | **+10.6 +- 5.0** |
+- **So the learning router learned nothing that beats "go to the enemy"**, the taught one did, and that one changes its mind every .2 to .3 s against .8 to 1.0 s. Choosing and changing places is not bad in itself. My first look (three nets, one easy enemy) had said that the place hardly matters in play: against a strong enemy it does.
+- **Not shown:** why NL learns nothing (few lessons, or the pay for staying open), and whether a bot raised from the start on "always the enemy" is as good as NT: that is router3.
+
 **Test, plan `router3`** (PC, from scratch, 6M, seeds 7 to 9, all else as router2): a fixed router that knows two sentences. **ES:** always the enemy. **ED:** the enemy, or its own disc when it has none (that place exists only then).
 **Marks, before the runs.** Scored as L80, NL, NT: practice six and exam three, 240 rounds each, seed 9900000. Staying on the enemy beats a learning router if it is 3.5 or more above NL in the mean of both; it goes into the real recipe in place of NT if it is 3.5 or more above NT, or level with it (simpler) and not more than 1 under L80's 75.9.
 **Old navigator on purpose:** the Quality session is repairing the arrow and the routes; NL and NT ran on the old ones, so these runs do too.
@@ -5920,7 +5941,8 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 | | before | now |
 |---|---|---|
 | play of an update, ES_8's recipe, 4 workers, PC with two other trainings, two runs each in turns (`cardplay.py`) | 3.1, 3.7 s | 2.0, 2.0 s |
-| learning of an update, the same recipe on the PC, one run each (`graphed.py`; from the 17th update on, when the replay is full) | 1.4 s | 0.3 s |
+| learning of an update, the same recipe on the PC, two runs each in turns (`graphed.py`; from the 17th update on, when the replay is full) | 0.7, 0.55 s | 0.17, 0.18 s |
+| a real run of plan router3, PC, both while it was fairly quiet: end of ES_7, start of ED_7 | 3,300 steps/s | 8,700 steps/s |
 | an update of NT_7's recipe, laptop with two other trainings, two runs each in turns | 1.6, 1.6 s | 1.4, 1.4 s |
 | one decision of a router net, laptop, 1 / 8 / 64 rows (`fastnet.py`) | 2.8 / 6.8 / 18.8 ms | 0.7 / 3.7 / 16.0 ms |
 | a step of 64 matches in a measuring script, laptop: a plain net / a router net | 17.6 / 35.5 ms | 11.1 / 26.0 ms |
@@ -5933,5 +5955,5 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 5. **Test places on the laptop are shared fairly** (`bfu_test.py`, `test_seats.py`): a run may hold its share of the 8 places while others wait. A full run held 7 of 8, and two short ones of mine ended without one result. Works once all sessions have this code: an old copy takes what it gets.
 
 **The same bot?** Rollouts of a router net (with and without a memory) are the same on the card as in torch, 28 of 28 (`test_the_same_rollouts`). In the four timed runs the first rollout is the same too; the learning differs from its first update in the 7th digit, two old runs from each other as much as old from new. Real matches in torch and in Rust: the same buttons for 200 steps in all 64 matches, for a plain net and for NT_7.
-The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
+The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. One timing was spoiled first: a folder filled by hand had the branch's own `mickbot.py`, so Mick and Juker ran in Python and play took twice as long ("Using the Python Mick and Juker" in the log). A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
 **Not done:** the prediction net (`--seer`) is still asked in torch: NT_7's decision for 64 matches takes 10.1 ms on the laptop (torch: 16.0), a plain bot's 3.3 (torch: 6.6).

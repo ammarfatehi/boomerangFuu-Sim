@@ -1,0 +1,35 @@
+name  = "arrow"
+where = "laptop"
+title = "Enemy arrow that never leads into a corner"
+about = "Does the bot win more when the arrow to the enemy always shows a way it can really walk?"
+why   = "D272, IDEAS row 180: --body-route against the old arrow, from ALW_1 with the standard inputs, as plan way (D270) but with practice bots that dash right"
+idea  = 180
+steps = 5_000_000
+test  = ["--init", "--body-route"]
+cut   = false                       # all have to be scored
+
+[pool]                              # as plan way; PC_s55 is best.pt there too
+practice = 1
+"past:laptop:~/.bfu/league/PC_s55.pt" = 2
+"past:laptop:~/.bfu/league/main0.pt" = 1
+"past:laptop:~/.bfu/league/SK_119.pt" = 1
+"past:laptop:~/.bfu/league/ALW_1.pt" = 1
+"past:laptop:~/.bfu/league/WT_near.pt" = 1
+"past:laptop:~/.bfu/league/WB_maze.pt" = 1
+
+[all]
+ENT = 0.003                         # as ALW_1 was trained
+args = "--lstm 384 --dash-right"
+
+[score]                             # eight of our kinds that no arm meets; the tournament bots stay out: nothing is chosen by them
+vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/ST_far.pt,~/.bfu/league/MK_push.pt"
+rounds = 240
+
+[arms.OLD]                          # the arrow as it was
+seeds = [4, 5, 6]
+INIT = "pc:~/src/bfu-hid/way/W0.pt"
+
+[arms.NEW]
+seeds = [4, 5, 6]
+INIT = "pc:~/src/bfu-hid/way/W0R.pt"
+args = "--body-route"
