@@ -109,7 +109,7 @@ allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for e
     "style": """bfu style NAME
 
 Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 5 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
-gives its box. A net KEEPS its style while its main weapon is its parent's and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.""",
+gives its box. A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
 

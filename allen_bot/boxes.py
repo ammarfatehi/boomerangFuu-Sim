@@ -13,8 +13,9 @@ import numpy as np
 WEAPONS = ("slash", "direct", "bounce", "recall", "map")
 FOES = tuple(f"past:~/.bfu/league/{n}.pt" for n in ("PC_s55", "ALW_1", "SA_118", "GP_far"))  # the first one is the one of league.toml
 MAPS = "rooms,maze,enclosed,square,temple,pinball"
-# side of the line, and how far it has to be across to count as another style: twice the same bot differs by about that much
-LINES = dict(dashes=(25.0, 3.0), close=(50.0, 10.0), wall=(45.0, 10.0))
+# side of the line, and how far it has to be across to count as another style: about three standard errors of 100 kills
+LINES = dict(dashes=(25.0, 5.0), close=(50.0, 15.0), wall=(45.0, 15.0))
+HALF = 0.5  # it keeps at least this much of its parent's main weapon: Edge bot 2 went from 82% map kills to 37% and the map was still first (D268)
 
 
 def play(job) -> dict:
@@ -85,6 +86,8 @@ def lost(parent: dict, r: dict) -> list[str]:
     out = [] if r["own"] >= 10 else [f"only {r['own']} kills of its main kind"]
     if r["share"][parent["weapon"]] < max(r["share"].values()):
         out.append(f"kills mostly by {r['weapon']}, no longer by {parent['weapon']} ({parent['share'][parent['weapon']]:.0f}% -> {r['share'][parent['weapon']]:.0f}%)")
+    elif r["share"][parent["weapon"]] < HALF * parent["share"][parent["weapon"]]:
+        out.append(f"kills by {parent['weapon']} less than half as much as its parent ({parent['share'][parent['weapon']]:.0f}% -> {r['share'][parent['weapon']]:.0f}%)")
     for k, (line, slack) in LINES.items():
         a, b = parent[k] >= line, r[k] >= line
         if a != b and abs(r[k] - line) > slack:

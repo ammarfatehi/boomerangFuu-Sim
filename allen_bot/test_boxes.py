@@ -20,8 +20,8 @@ def bot(weapon="map", main=70, dashes=42.0, close=100.0, wall=60.0, win=50.0, ow
 
 def test_a_net_keeps_its_style_until_it_is_clearly_across_a_line():
     p = bot()
-    assert not B.lost(p, bot(main=40)) and not B.lost(p, bot(dashes=23)) and not B.lost(p, bot(wall=36))
-    for other, word in ((bot("slash"), "slash"), (bot(dashes=21), "dashes"), (bot(close=30), "close"), (bot(wall=20), "wall"), (bot(own=5), "only 5")):
+    assert not B.lost(p, bot(main=40)) and not B.lost(p, bot(dashes=21)) and not B.lost(p, bot(wall=31))
+    for other, word in ((bot("slash"), "slash"), (bot(main=34), "half"), (bot(dashes=19), "dashes"), (bot(close=30), "close"), (bot(wall=20), "wall"), (bot(own=5), "only 5")):
         assert any(word in x for x in B.lost(p, other)), word
 
 
