@@ -458,7 +458,7 @@ class SnapshotPool:
         if told.any():
             q = np.nonzero(tru & told[at])[0]
             f[q] = put_seat(f[q], raw[q], None, np.repeat(env.seat_flip, K)[q])
-        pu = np.array([bool((getattr(n, "arch", None) or {}).get("push")) for n in self.nets])  # D261
+        pu = np.array([bool((getattr(n, "arch", None) or {}).get("push")) for n in self.nets])  # D262
         if pu.any():
             q = np.nonzero(tru & pu[at])[0]
             f[q] = put_push(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])

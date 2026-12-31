@@ -50,7 +50,7 @@ SLASH_CD_S = 0.66
 # D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
 # combo (D157): per kill by disc of an enemy that was stunned when it hit;
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
-FALL = "fall_kill"  # D261: per kill by water, a cliff or the border of the map; not by the zone (he would wait for it) nor by a gate
+FALL = "fall_kill"  # D262: per kill by water, a cliff or the border of the map; not by the zone (he would wait for it) nor by a gate
 CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
 BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
@@ -125,7 +125,7 @@ class AllenVecEnv:
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
-        push_input: bool = False,  # D261: who is thrown into water or over the border if we clash (pushes.py)
+        push_input: bool = False,  # D262: who is thrown into water or over the border if we clash (pushes.py)
         shield_input: bool = False,  # D240: who has a shield (features.put_shield)
         shield_prob: float = 0.0,  # D240: share of the rounds in which one of the players starts with a shield, as real matches give it to whoever is 4+ points behind
         map_truth: bool = False,  # D243: where the map really ends: rays, edge of the zone, hazards in the map picture (maptruth.py), and the dash and slash clocks as the game runs them (clocks.py); with true_inputs

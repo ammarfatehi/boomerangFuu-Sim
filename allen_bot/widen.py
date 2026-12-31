@@ -70,7 +70,7 @@ def add_shield(sd: dict) -> dict:
 
 
 def add_push(sd: dict) -> dict:
-    """D261: the same net, told who is thrown into water or over the border if we clash. Nothing but 0 came in at those places unless it charges; their weights start at 0, so it plays as before."""
+    """D262: the same net, told who is thrown into water or over the border if we clash. Nothing but 0 came in at those places unless it charges; their weights start at 0, so it plays as before."""
     from allen_bot.pushes import PUSH_AT
     a = arch_from_state_dict(sd); out = {k: v.clone() for k, v in sd.items()}
     if a["push"] or a["ready"] or not (a["true"] and a["menu"]): raise ValueError("it is told already, or it has the ready inputs, or not the true inputs, or not the menu")

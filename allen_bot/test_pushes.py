@@ -1,4 +1,4 @@
-"""D261: who is thrown into water or over the border if we clash, the same in training, as a pool opponent, in the quick exam and in a match; and the pay for such kills."""
+"""D262: who is thrown into water or over the border if we clash, the same in training, as a pool opponent, in the quick exam and in a match; and the pay for such kills."""
 import numpy as np
 import pytest
 import torch

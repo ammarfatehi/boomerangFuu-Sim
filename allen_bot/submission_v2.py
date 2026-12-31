@@ -513,7 +513,7 @@ class AllenBotV2:
         if self._truth is not None:
             from allen_bot.maptruth import put_edge
             put_edge(feat, obs[None, :], side, self._arena_wh)
-        if "actor_enc.push_input" in self.w:  # D261
+        if "actor_enc.push_input" in self.w:  # D262
             from allen_bot.pushes import put_push
             put_push(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
         if "actor_enc.shield_input" in self.w:

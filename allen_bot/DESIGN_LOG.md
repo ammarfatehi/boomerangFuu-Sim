@@ -5429,7 +5429,7 @@ Code and picture: notes folder, `playstyle-map/code/walls`, `grid_walls.png`.
 **Paying for "near a wall" was tried:** SA_118, RW_29, RW_38, RW_44 had time@wall and kill@wall (fading out): 37 to 53% of the time near a wall (typical 36), but only 14 to 25% with a wall between.
 **Allen's second case, open:** throwing across to the other side through or over the opening. Same number with "until the disc has a clear line" in place of the slash.
 
-## D261 (2026-12-30): two practice bots that kill with the map, one of them told where a clash throws (row 145; Allen: "yeah build it and queue both")
+## D262 (2026-12-30): two practice bots that kill with the map, one of them told where a clash throws (row 145; Allen: "yeah build it and queue both")
 **Asked for (Allen's words):** "a wall behind them [...] enemy, then wall, then water" / "edge of map or out of bounds [...] hot zone [...] treat both of those the same way" / "modifying that distance with like an inverse log" / "analyze exactly how the [clashes] work and how it chooses which direction and how far" / "multiple distances, one for like left, one for center, one for right" / "every like 15 degrees [...] kind of like [rays]".
 
 **How a clash throws** (`sim.rs`, `apply_single_player_collision`; `rule.py`: 26,296 stuns on Rooms and Square): both dash: each flies along the mirrored difference of the two speeds, so a hit off the middle goes sideways (told within 10 degrees in half, 34 in nine of ten); 3.5 units (2 to 4.4), both stunned .66 s. Only one dashes: the other flies the way the dash went (9 degrees), the dasher just stops. Of 274 map kills 174 come after both dashed, 43 after another double stun, 38 after a disc or parry, 15 after a slam.

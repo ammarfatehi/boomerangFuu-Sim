@@ -284,7 +284,7 @@ def ckpt_has_map(sd: dict) -> bool:
 
 
 def ckpt_has_push(sd: dict) -> bool:
-    """D261: is it told who is thrown into water or over the border if we clash (pushes.py)?"""
+    """D262: is it told who is thrown into water or over the border if we clash (pushes.py)?"""
     return "actor_enc.push_input" in sd
 
 
@@ -796,7 +796,7 @@ class AllenPolicy(nn.Module):
             if not true:
                 raise ValueError("--map-truth needs --true-inputs")
             self.actor_enc.register_buffer("map_truth", torch.tensor(1.0))
-        if push:  # D261
+        if push:  # D262
             if not true or not menu or ready:
                 raise ValueError("--push-input needs --true-inputs and --menu and does not go with --ready-inputs (the same place)")
             self.actor_enc.register_buffer("push_input", torch.tensor(1.0))

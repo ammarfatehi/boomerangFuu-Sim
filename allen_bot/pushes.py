@@ -1,4 +1,4 @@
-"""D261 (Allen: "can it generalize which way to push an opponent into the nearest hazard", "what if there's a wall behind them", "edge of map or out of bounds", "out of the deathmatch zone",
+"""D262 (Allen: "can it generalize which way to push an opponent into the nearest hazard", "what if there's a wall behind them", "edge of map or out of bounds", "out of the deathmatch zone",
 "multiple distances, one for like left, one for center, one for right"): if we both dash and clash halfway between us, who is thrown into what? Eight numbers, 0 = nothing in reach .. 1 = right there:
   water or cliff for him when he flies off to the left / straight away from me / to the right; the same for me (dead at once); then the border for him, for me (3 s to come back), all directions in one:
   the border of the map, or of the zone once it shrinks. Left = counterclockwise from the line on which we are thrown apart, so his left and mine lie on opposite sides.
