@@ -2,6 +2,7 @@
 import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -105,6 +106,26 @@ def test_trainings_without_a_ticket_are_seen():
     assert q.strangers(ps, [A]) == [(21, 500.0, "B")] and len(q.strangers(ps, [])) == 2  # with its ticket gone A still counts, once
     c = ticket(3)
     assert nexts([A, c], ps) == [] and nexts([c], {k: v for k, v in ps.items() if k >= 20}) == [3] and nexts([c], {k: v for k, v in ps.items() if k >= 20}, now=550.0) == []
+
+
+def test_a_halted_training_takes_no_place():
+    """The laptop's BG_s4: xs.sh waits for a training that somebody halted with kill -STOP"""
+    cmd = "python -m allen_bot.train_ppo --total 8 --out runs/xs/BG_s4"
+    ps = {10: (1, 0.0, "bash allen_bot/xs.sh BG_s4 8"), 11: (10, 0.0, q.PAUSED + cmd), 12: (11, 0.0, cmd)}  # 12: a helper of it with the same command
+    assert q.strangers(ps, []) == [] and len(q.strangers({11: (1, 0.0, cmd)}, [])) == 1
+    a, b = ticket(1, "run"), ticket(2)
+    assert nexts([a, b], ps) == [2]
+
+
+@unix
+def test_ps_says_who_is_halted():
+    p = subprocess.Popen(["sleep", "30"])
+    try:
+        assert q.processes()[p.pid][2] == "sleep 30"
+        p.send_signal(signal.SIGSTOP); time.sleep(0.2); up, born, cmd = q.processes()[p.pid]
+        assert cmd == q.PAUSED + "sleep 30" and up == os.getpid() and abs(born - time.time()) < 60
+    finally:
+        p.kill(); p.wait()
 
 
 @pytest.mark.skipif(not Path("/proc/meminfo").exists(), reason="Linux")

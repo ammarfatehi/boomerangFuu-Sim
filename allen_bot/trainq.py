@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 TRIAL = 1_000_000  # decisions
+PAUSED = "(halted) "
 SETTLE = 90  # s until a training has the memory it needs
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
 CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
@@ -104,14 +105,14 @@ def cmds(pid: int, ps: dict) -> list[str]:
 
 
 def processes() -> dict[int, tuple[int, float, str]]:
-    """pid -> (parent, start, command)"""
+    """pid -> (parent, start, command); PAUSED before the command of one that was halted (kill -STOP)"""
     out = {}
-    r = subprocess.run(["ps", "-axo", "pid=,ppid=,lstart=,command="], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    r = subprocess.run(["ps", "-axo", "pid=,ppid=,stat=,lstart=,command="], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
     for line in r.stdout.splitlines():
-        p = line.split(None, 7)
-        if len(p) == 8:
+        p = line.split(None, 8)
+        if len(p) == 9:
             with contextlib.suppress(ValueError):
-                out[int(p[0])] = (int(p[1]), time.mktime(time.strptime(" ".join(p[2:7]))), p[7])
+                out[int(p[0])] = (int(p[1]), time.mktime(time.strptime(" ".join(p[3:8]))), PAUSED * p[2].startswith("T") + p[8])
     if os.getpid() not in out:
         raise RuntimeError(f"ps shows nothing useful: {r.stderr.strip()[:200]}")
     return out
@@ -150,11 +151,11 @@ def tickets(ps: dict) -> list[dict]:
 
 
 def strangers(ps: dict, mine: list[dict]) -> list[tuple[int, float, str]]:
-    """Trainings that run without a ticket: (pid, start, name)"""
+    """Trainings that run without a ticket: (pid, start, name). A halted one takes no place: one on the laptop has been halted since 27 December, for good."""
     trainer = lambda c: re.match(r"\S*python\S* (-\S+ )*(\S+ )?-m allen_bot\.train_ppo ", c) is not None
     held, out = {t["pid"] for t in mine if t["kind"] == "train" and t["state"] == "run"}, []
     for pid, (up, born, cmd) in ps.items():
-        if not trainer(cmd) or trainer(ps.get(up, (0, 0, ""))[2]):
+        if not trainer(cmd) or trainer(ps.get(up, (0, 0, ""))[2].replace(PAUSED, "", 1)):
             continue
         above, k = pid, 0
         while above in ps and above not in held and k < 20:
