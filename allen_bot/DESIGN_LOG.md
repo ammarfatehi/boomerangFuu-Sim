@@ -6260,3 +6260,20 @@ Allen: "If the bot devolves into a different form of playstyle, but it ends up p
 **Known approach:** MAP-Elites (Mouret and Clune, 2015) does just this: every new bot goes to the box it really plays in, however it was meant, and keeps it if it is better than who is there. Until now a grid bot that missed its box was thrown away (D266, D268, D281), however strong.
 **The rule:** same box as counted on fresh rounds (not those it was found on); mean of the wins against our three main bots (PC_s55, EM_1, ALW_1), the same rounds for both; 5 points or more above the holder. The holder goes to [out] of league.toml, its file stays. Flagships are never replaced. `bfu league add NEW=... --box "..." --replaces OLD --why "..."` does it and refuses another box.
 **First use:** the six that drifted (SMCW3, DMCW3, RFFO3, BFFO3 of grid4, SMCW4, BFFO4 of grid5; averaged nets) and the 15 strongest holders of the boxes they may have ended in, seeds 41 42.
+
+**Result, seeds 41 42, some 90 to 700 rounds a pair, % of rounds won:**
+| box (against PC_s55) | bot | PC_s55 | EM_1 | ALW_1 | mean | |
+|---|---|---|---|---|---|---|
+| slash many close open | **SMCW4** | 87 | 76 | 47 | **69.8** | in as SMCO |
+| | RW_35, SK_117, SA_116, RW_44 | 56 46 63 56 | 35 39 22 18 | 22 25 11 4 | 37.3 36.9 31.9 25.7 | SK_117 and SA_116 out; RW_35 and RW_44 stay: only a third of their kills are slashes, they mix all five weapons, which the box does not say |
+| bounce many far open | **BFFO4** | 86 | 70 | 48 | **68.1** | in as BMFO; BFFO3 67.3, the same bot in all but name, is not added |
+| | N3, WB_maze, RW_46 | 78 83 89 | 57 48 62 | 39 39 15 | 58.4 56.7 55.4 | out |
+| recall many far open | RFFO3 | 93 | 58 | 34 | 61.5 | 5.9 above the best, close: extra rounds, seeds 51 to 54 |
+| | ST_far, RE_many, ST_pat, SA_117 | 97 93 84 89 | 50 51 40 31 | 20 23 19 16 | 55.6 55.5 48.0 45.5 | |
+| direct few close wall | DMCW3 | 89 | 66 | 41 | 65.3 | 4.8 above the best, under the mark: the same extra rounds |
+| | WT_near, CT_many | 86 92 | 55 45 | 40 26 | 60.5 54.3 | |
+| slash few close, wall 44% | SMCW3 | 93 | 77 | 65 | 78.4 | far above SA_118 (45.3), but it is a near copy of its parent WS_pat (80.5), one point of wall across the line; SA_118 also throws (34%). Not taken |
+- The mark was one number for all; that the two mixed bots stay and SMCW3 is not taken was decided after seeing the scores.
+- **Allen's "better training recipe": supported, not proven.** The new ones started from a STRONG bot of a box next door (SMCW4 from WS_pat, 80.5) and were paid towards the missing part; the old ones came from random pay. The start net, 5M more steps and the newer inputs all differ, so which of them does it is open.
+- **PC_s55 alone is a poor measure:** RW_46 wins 89% against it and 15% against ALW_1. The win column of league.toml is against PC_s55 only.
+**For the close calls, before their rounds:** the four new seeds alone count, same 5 points.
