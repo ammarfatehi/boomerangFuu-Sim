@@ -55,6 +55,7 @@ HELP = {
   idea  = 156
   steps = 20_000_000                  # of the schedule
   stop_at = 6_000_000                 # may be left out
+  cut = false                         # may be left out: then a run that is obviously bad is ended early (curvewatch.py says when)
   test  = ["--gae-lambda"]            # the settings that may differ between the arms: anything else that differs stops the plan
 
   [pool]                              # opponent = weight
@@ -221,7 +222,7 @@ def read_plan(f: str | Path) -> dict:
 
 def plan_of(d: dict) -> dict:
     """A plan file, checked and written out: every run with all its settings"""
-    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial"}
+    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut"}
     if odd := set(d) - known:
         raise Bad(f"a plan has no {', '.join(sorted(odd))}; it has {', '.join(sorted(known))}")
     if miss := [k for k in ("name", "where", "why", "steps", "pool", "arms") if not d.get(k)]:
@@ -264,6 +265,8 @@ def plan_of(d: dict) -> dict:
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
         for s in seeds:
             runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=dict(pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
+    if not isinstance(d.get("cut", True), bool):
+        raise Bad("cut = false: no run of this plan is ended early, however bad it looks. Without it obviously bad ones are")
     test = d.get("test", [])
     if len(d["arms"]) > 1 and not test:
         raise Bad('with two arms the plan must say what the test is: test = ["--gae-lambda"]. Everything else has to be the same in both')
@@ -274,7 +277,7 @@ def plan_of(d: dict) -> dict:
         if odd := set(score) - set(SCORE):
             raise Bad(f"[score] {', '.join(odd)}: unknown, it has {', '.join(SCORE)}")
         score = {**SCORE, **score}
-    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), runs=runs, score=score or None)
+    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), runs=runs, score=score or None)
 
 
 def _there():
@@ -466,7 +469,7 @@ def show(m: str, r: dict, hours: float) -> str:
     for p in r["plans"]:
         if p["alive"] or now - p["at"] < hours * 3600:
             runs = p.get("runs") or {}
-            out.append(f"  plan {p['name']}: {p['state']}, {sum(x['state'] == 'done' for x in runs.values())} of {len(runs)} runs done. {p.get('say') or ''}")
+            out.append(f"  plan {p['name']}: {p['state']}, {sum(x['state'] == 'done' for x in runs.values())} of {len(runs)} runs done{', ' + str(sum(x['state'] == 'cut' for x in runs.values())) + ' cut' if any(x['state'] == 'cut' for x in runs.values()) else ''}. {p.get('say') or ''}")
     good = [x for x in r["ended"] if x["ok"] and not x["name"].startswith(("TRY_", "SM"))]
     if good:
         out.append(f"  finished in the last {hours:g} h: " + ", ".join(f"{x['name']} {time.strftime('%H:%M', time.localtime(x['at']))}" for x in good[-8:]) + (f" and {len(good) - 8} more" if len(good) > 8 else ""))
@@ -616,7 +619,12 @@ def judge(a) -> int:
         if not p.get("scores"):
             raise Bad(f"{a.plan} has no scores yet: {p['state']}, {p['say']}")
         S.update(there(m, "scores", p["scores"]))
-        arms = {x: [n for n, r in p["runs"].items() if r["arm"] == x] for x in p["arms"]}
+        arms = {x: [n for n, r in p["runs"].items() if r["arm"] == x and r["state"] != "cut"] for x in p["arms"]}
+        cut = {x: [n for n, r in p["runs"].items() if r["arm"] == x and r["state"] == "cut"] for x in p["arms"]}
+        notes += [f"WORSE: all {len(c)} runs of {x} were cut early: {p['runs'][c[0]]['why']}" if not arms[x] else f"CAREFUL: {len(c)} of {len(c) + len(arms[x])} runs of {x} were cut as clearly worse ({', '.join(c)}): the others alone make {x} look better than it is" for x, c in cut.items() if c]
+        if not arms[p["arms"][0]]:
+            raise Bad(f"every run of {p['arms'][0]}, which the others are compared with, was cut. " + " ".join(notes))
+        arms = {x: n for x, n in arms.items() if n}
         notes.append(p["why"])
         notes += [f"differs in training only by: " + ", ".join(f"{k} {v[1]} instead of {v[0]}" for k, v in d.items()) for d in (p.get("differs") or {}).values()]
     for f in a.score:

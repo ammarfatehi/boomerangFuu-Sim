@@ -26,6 +26,7 @@ SRC = Path(os.environ.get("BFU_SRC") or HOME / "src")
 RUNS = Path(os.environ.get("BFU_RUNS") or HOME / ".bfu_runs")  # one file a plan: what was asked, and how far it is
 MAC = sys.platform == "darwin"
 VENV = SRC / "bfu-train/.venv" if MAC else HOME / ".venvs/bfu"
+LOOK = 60  # s between two looks at the curves of the runs
 STUCK = 300  # s without a new line of numbers before a training counts as stuck
 DAY = 86400
 PORT = 8765
@@ -350,10 +351,35 @@ class Runner:
         with open(f"out/{name}.log", "w") as log:
             return subprocess.Popen(["bash", "allen_bot/xs.sh", name, str(total)], env={**surroundings(run), **more}, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
 
-    def all_of(self, jobs: dict[str, subprocess.Popen], done) -> None:
-        left = dict(jobs)
+    def cut(self, left: dict[str, subprocess.Popen], watch: dict) -> None:
+        """Ends the runs that are obviously bad (curvewatch.py). A look that breaks is said once and never ends the plan."""
+        ps = None
+        for n, p in left.items():
+            try:
+                why = watch[n].look()
+            except Exception as e:  # noqa: BLE001
+                if not self.s["runs"][n].get("unwatched"):
+                    self.s["runs"][n]["unwatched"] = f"{type(e).__name__}: {e}"[:200]
+                    self.tell(say=f"{n} is not watched any more, the look at its curve broke: {self.s['runs'][n]['unwatched']}")
+                continue
+            if not why:
+                continue
+            ps = ps or queue().processes()
+            tree = below(p.pid, ps)
+            mine = [x for x in tree if "allen_bot.train_ppo" in ps[x][2]]
+            if mine:
+                (Path("runs/xs") / n / "STOPPED.txt").write_text(why + "\n")  # first: xs.sh looks for it when its trainer ends
+                for x in {*mine, *(y for m in mine for y in below(m, ps))}:
+                    with contextlib.suppress(OSError):
+                        os.kill(x, signal.SIGTERM)
+
+    def all_of(self, jobs: dict[str, subprocess.Popen], done, watch: dict | None = None) -> None:
+        left, looked = dict(jobs), time.time()
         while left:
             time.sleep(3)
+            if watch and time.time() - looked > LOOK:
+                self.cut(left, watch)
+                looked = time.time()
             for n, p in list(left.items()):
                 if p.poll() is not None:
                     del left[n]
@@ -396,10 +422,11 @@ class Runner:
         want = asked(self.p)
         if x := [f"{n}: " + ("not here: " + ", ".join(w["missing"]) if w["missing"] else w["error"]) for n, w in want.items() if w["missing"] or w["error"]]:
             return self.fail("; ".join(x))
-        todo = {n: r for n, r in self.p["runs"].items() if not ((Path("runs/xs") / n / "final.pt").exists() and not (Path("runs/xs") / n / "STOPPED.txt").exists())}
+        out = {n: why for n in self.p["runs"] if self.p.get("cut", True) and (why := cut_for(Path("runs/xs") / n))}
+        todo = {n: r for n, r in self.p["runs"].items() if n not in out and not ((Path("runs/xs") / n / "final.pt").exists() and not (Path("runs/xs") / n / "STOPPED.txt").exists())}
         for n in self.p["runs"]:
             if n not in todo:
-                self.s["runs"][n]["state"] = "done"
+                self.s["runs"][n].update(state="cut", why=out[n]) if n in out else self.s["runs"][n].update(state="done")
         if todo and self.p["trial"] and (bad := self.trials(want)):
             return self.fail(bad)
         if todo:
@@ -414,24 +441,33 @@ class Runner:
             def done(n: str, rc: int) -> None:
                 d = Path("runs/xs") / n
                 ok = rc == 0 and (d / "final.pt").exists()
+                if self.p.get("cut", True) and (why := cut_for(d)):
+                    self.s["runs"][n].update(state="cut", why=why)
+                    return self.tell(say=f"{n}: cut, {why}")
                 x = not_as_asked(want[n]["flags"], got(n)) if ok else []
                 self.s["runs"][n].update(state="done" if ok and not x else "failed", why="; ".join(x) if x else "" if ok else why_ended(d))
                 self.tell(say=f"{n}: {self.s['runs'][n]['state']} {self.s['runs'][n]['why']}")
-            self.all_of(jobs, done)
-        if bad := [n for n, r in self.s["runs"].items() if r["state"] != "done"]:
+            import curvewatch
+            self.all_of(jobs, done, {n: curvewatch.Watch(Path("runs/xs") / n, SRC) for n in jobs} if self.p.get("cut", True) else None)
+        if bad := [n for n, r in self.s["runs"].items() if r["state"] not in ("done", "cut")]:
             return self.fail("; ".join(f"{n} {self.s['runs'][n].get('why')}" for n in bad))
+        gone = [n for n, r in self.s["runs"].items() if r["state"] == "cut"]
+        if len(gone) == len(self.s["runs"]):
+            self.tell("done", "every run was cut as clearly worse, there is nothing to score")
+            return 0
         if self.p.get("score") and (bad := self.score()):
             return self.fail(bad)
-        self.tell("done", "all done" + (f", judge them: bfu judge {self.p['name']}" if self.p.get("score") else ""))
+        self.tell("done", "all done" + (f", cut as clearly worse: {', '.join(gone)}" if gone else "") + (f", judge them: bfu judge {self.p['name']}" if self.p.get("score") else ""))
         return 0
 
     def score(self) -> str:
         c = self.p["score"]
-        self.tell("scores", f"{len(self.p['runs'])} nets, {c['rounds']} rounds against each of {c['vs']}")
+        left = [n for n, r in self.s["runs"].items() if r["state"] == "done"]
+        self.tell("scores", f"{len(left)} nets, {c['rounds']} rounds against each of {c['vs']}")
         env = {**os.environ, "PYTHONPATH": ".", "OMP_NUM_THREADS": "1", "RAYON_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": "", "PATH": f"{VENV}/bin:{os.environ['PATH']}"}
         nets, out = [], Path("out") / f"score_{self.p['name']}.json"
         Path("nets/x").mkdir(parents=True, exist_ok=True)
-        for n in self.p["runs"]:
+        for n in left:
             d, net = Path("runs/xs") / n, f"nets/x/{n}.pt"
             end = (numbers(d) or {}).get("step", 0) / 1e6
             late = sorted((int(m.group(1)), str(f)) for f in d.glob("ckpt_*M.pt") if (m := re.match(r"ckpt_(\d+)M\.pt", f.name)) and int(m.group(1)) < end - .5)
@@ -457,6 +493,12 @@ class Runner:
             return "the scoring broke: " + " ".join(tail(Path(f"out/score_{self.p['name']}.log"), 400).split())[-250:]
         self.s["scores"] = str(out.resolve())
         return ""
+
+
+def cut_for(d: Path) -> str:
+    """Why curvewatch.py ended this run, or "" """
+    said = " ".join(tail(d / "STOPPED.txt", 300).split())
+    return said if said.startswith("clearly worse") else ""
 
 
 def _without(args: list[str], flag: str) -> list[str]:
