@@ -352,6 +352,14 @@ def gate_key(net: str | None, arenas: str) -> str:
     return h.hexdigest()
 
 
+def kind_key(net: str, arenas: str) -> str:
+    """The same for every net with this code that is built alike: the same parts and sizes, the same marks (inputs, rules). Nets of another kind run through other code."""
+    import torch
+    sd = torch.load(net, map_location="cpu", weights_only=True)
+    parts = sorted((k, tuple(v.shape), float(v) if v.ndim == 0 else None) for k, v in sd.items() if not k.startswith("critic"))
+    return "kind " + hashlib.md5((gate_key(None, arenas) + repr(parts)).encode()).hexdigest()
+
+
 NOT_THE_GAME = {"ALLEN_QUEUE", "ALLEN_QUEUE_DIR", "ALLEN_QUEUE_SLOTS", "ALLEN_QUEUE_GB", "ALLEN_GATES_FILE", "ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_CORES", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--disc-way": "disc_way", "--body-route": "body_route", "--shield-input": "shield_input", "--push-input": "push_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
@@ -452,15 +460,17 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
             net = str(out / "preflight_net.pt"); torch.save(sd, net)
             if odd:
                 say(f"note the net that plays 'training = real match' has the run's inputs, but not its {', '.join(odd)}: check those once the run has saved a net (python -m allen_bot.gate NET.pt mickbot)")
-        key, cache = gate_key(net, arenas), gates_file()
+        key, kind, cache = gate_key(net, arenas), kind_key(net, arenas), gates_file()
         seen = json.loads(cache.read_text()) if cache.exists() else {}
         if key in seen:
             say(f"ok   training = real match: already checked with this code and net ({seen[key]})")
+        elif kind in seen:  # Speed 21 (Allen, 2026-12-31: "sure drop")
+            say(f"ok   training = real match: not played again, it passed with this code and another net of this kind ({seen[kind]}); the check after the run plays it with the finished net")
         else:
             ok, line = run_gate(net, "mickbot", procs, 400, out / "preflight_gate.log")
             say(f"{'ok  ' if ok else 'FAIL'} training = real match: {line}")
             if ok:
-                seen[key] = line
+                seen[key] = seen[kind] = line
                 tmp = cache.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(seen, indent=1)); tmp.replace(cache)
             else:
                 bad.append("the training env does not match the real match")

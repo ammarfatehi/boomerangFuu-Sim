@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -174,6 +175,35 @@ def test_a_net_that_was_far_over_its_bar_is_not_measured_again(tmp_path, monkeyp
     assert not look(2, best=p.CLEAR - 1, worst=5.0)[0]
     m = {"spec": foe, "throws": 0.5, "slashes": 0.25, "dashes": 0}
     assert (p.times_over(foe, m) >= 1) == (not p.judge_opponent(foe, m))
+
+
+def test_the_match_check_is_played_once_for_a_kind_of_net(tmp_path, monkeypatch):
+    """Speed 21: not again for another net that is built alike; for one with another mark or part, after a failure and with other code it is."""
+    import torch
+
+    from allen_bot import features as F
+    from allen_bot.policy import AllenPolicy
+    from allen_bot.recall import REC_W
+    monkeypatch.setenv("ALLEN_GATES_FILE", str(tmp_path / "gates.json"))
+    monkeypatch.setenv("ALLEN_ARENAS", "maze,square")
+    monkeypatch.setattr(p, "MEASURE", (10, 2))
+    played, good = [], [False]
+    monkeypatch.setattr(p, "run_gate", lambda net, *a: (played.append(Path(net).stem), (good[0], "GATE " + ("PASS" if good[0] else "FAIL")))[1])
+
+    def look(seed, **kw):
+        torch.manual_seed(seed)
+        name = f"n{seed}{len(kw)}"; out = tmp_path / f"{name}_{len(played)}_{good[0]}"; out.mkdir(exist_ok=True)
+        torch.save(AllenPolicy(obs_dim=F.TOTAL_FEAT_DIM_PATH + REC_W, menu=True, rel=True, true=True, **kw).state_dict(), tmp_path / f"{name}.pt"); before = len(played)
+        p.before(out, ["--init", str(tmp_path / f"{name}.pt"), "--pool-ckpts", "mickbot"], 1)
+        said = [x for x in (out / "preflight.txt").read_text().splitlines() if "training = real match" in x]
+        assert "not played again" in said[-1] or len(played) > before
+        return played[before:]
+    assert look(0) == ["n00"] and look(1) == ["n10"]  # a failure is no pass for anybody
+    good[0] = True
+    assert look(1) == ["n10"] and look(0) == [] and look(2) == []
+    assert look(3, keep=True) == ["n31"] and look(4, keep=True) == [] and look(5, keep=True, lstm=16) == ["n52"]
+    monkeypatch.setenv("ALLEN_FAST_TICK", "0")
+    assert look(2) == ["n20"]
 
 
 def _obs_dim() -> int:
