@@ -357,10 +357,18 @@ def test_style_takes_what_is_finished_and_not_yet_looked_at(monkeypatch, capsys)
 
 
 def test_judges_of_the_league_can_be_kept_out_of_the_training():
-    d = dict(name="p", where="pc", why="w", title="t", about="a", steps=1_000_000, pool={"league": 1}, arms={"A": {"seeds": [1]}})
+    d = dict(name="p", where="pc", why="w", title="t", about="a", steps=1_000_000, pool={"league": 1}, all={"args": "--pool-live --pool-keep 7 0.5"}, arms={"A": {"seeds": [1]}})
     names = lambda x: [k for k in bfu.plan_of(x)["runs"]["A_1"]["pool"]]
     every = names(d); d["pool"] = {"league": 1, "without": ["SK_117", "RR_1"]}; some = names(d)
     assert [k for k in every if k not in some] == [f"past:~/.bfu/league/{n}.pt" for n in ("RR_1", "SK_117")] and len(some) == len(every) - 2
     for bad in (["NOBODY"], "RR_1"):
         with pytest.raises(bfu.Bad, match="without"):
             bfu.plan_of({**d, "pool": {"league": 1, "without": bad}})
+
+
+def test_a_league_without_a_share_for_the_practice_bots_is_refused():
+    d = dict(name="p", where="pc", why="w", title="t", about="a", steps=1_000_000, pool={"league": 1}, all={"args": "--pool-live"}, arms={"A": {"seeds": [1]}})
+    with pytest.raises(bfu.Bad, match="D218"):
+        bfu.plan_of(d)
+    d["all"]["args"] += " --pool-keep 7 0.8"; pool = list(bfu.plan_of(d)["runs"]["A_1"]["pool"])
+    assert pool[:7] == list(bfu.PRACTICE) and len(pool) > 50  # the share is that of the first seven

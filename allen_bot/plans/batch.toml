@@ -15,7 +15,7 @@ without = ["SK_117", "GA_walk", "SA_119", "SK_119", "CR_many", "RW_49", "RR_1", 
 [all]
 INIT = "laptop:~/.bfu/league/PC_s55.pt"
 NAV  = 0
-args = "--pool-live --dash-right --nav-pay 0.25"
+args = "--pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
 
 [score]                             # eight kinds that neither arm meets. Not the tournament bots: this decides something
 vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/CT_many.pt"

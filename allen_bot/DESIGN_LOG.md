@@ -6316,6 +6316,19 @@ The second half brought 1 point (3 and 0 for ALN). D245 had said it for ALW_1: 2
 **Allen:** "Should we try training another flagship one from scratch? And should we maybe increase the batch size?", then the order: "Do number 1, number 2, then number 4. Let's hold off on flagship 2 until we get flagship 1 healthy." So: `nav_in` (D286), this batch test, then a flagship of 40M steps from nothing. Flagship 2 waits.
 
 **Known before:** four times the games per update helped a net that had stalled (D99: field .28 -> .33 to .36, one seed), and did nothing in D135 (GN -> MG, two seeds). Both on old recipes against few enemies. Now an update has about 6,100 decisions for 81 enemies, 75 for each.
-**Test, plan `batch`** (PC, from PC_s55 as flagship 1, 5M, normal size, seeds 1 to 3): the whole league but eight of its bots, `--pool-live`, all standard inputs with the navigator. SMALL: 384 games, minibatches of 1,024. BIG: 1,536 games, minibatches of 4,096, so four times the data in every step of the optimiser and a quarter of the updates. Judges: the eight that were kept out, the same as in q_mix, 240 rounds each; not the tournament bots. New in `bfu`: `[pool] without = [...]` keeps judges out of the training.
+**Test, plan `batch`** (PC, from PC_s55 as flagship 1, 5M, normal size, seeds 1 to 3): the whole league but eight of its bots, `--pool-live --pool-keep 7 0.5` (half of the time for the practice bots, see below), all standard inputs with the navigator. SMALL: 384 games, minibatches of 1,024. BIG: 1,536 games, minibatches of 4,096, so four times the data in every step of the optimiser and a quarter of the updates. Judges: the eight that were kept out, the same as in q_mix, 240 rounds each; not the tournament bots. New in `bfu`: `[pool] without = [...]` keeps judges out of the training.
 **Marks, before any run:** BIG 3.6 or more above SMALL: the flagship gets it. 3.6 or more below: out. Between: no difference shown, 384 stays.
 **What it cannot say:** what big batches do from nothing, where a quarter of the updates may cost more; and nothing about 40M.
+
+**Found while planning it: flagship 1 was trained without the rule of D218.** `--pool-keep 7 0.5` was "in" since 29 December: without it the league makes a bot forget everybody else. It was left out of ALN, ALL and ALW (noted there as an omission) and I left it out of flagship 1 again. Share of the time (`opp/time_share`) and exam:
+| | practice bots | exam |
+|---|---|---|
+| FLAG_1, 81 enemies | 6% (all through) | 53.7 |
+| ALN_1, ALN_2, 39 enemies | 13%, 8% | 67.7, 62.9 |
+| before (D218, D223, 8M): LL, three seeds | 11% | 55.3 |
+| KP, KF, two seeds each | 50% | 61.9, 59.7 |
+| BF, QF, two seeds each | 80% | 67.0, 62.8 |
+| RC, no league | 100% | 67.9 |
+
+ANALYSIS, medium to high: this is a large part of flagship 1's loss. Against it being all: ALN had little more and lost less, and M2 fell to 62.0 and 60.6 in 20M with 80%. Not tested on the 4x net. **Now `bfu start` refuses a plan with the league that does not say the practice share.** Gen 1 trains without it too; its bots are judged by style and against PC_s55, so it goes on, but they may be weak against strangers.
+The batch test was stopped in its trial, before any training, and started again with half of the time for the practice bots in both arms. SMALL is then also a first look at the cure: its exam against flagship 1's stage at 3M (written down only, no mark, the net sizes differ).

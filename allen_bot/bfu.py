@@ -68,7 +68,7 @@ HELP = {
 
   [pool]                              # opponent = weight
   practice = 1                        # the seven practice bots with their usual weights
-  league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. With args = "--pool-live" it plays most against those it loses to
+  league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. Needs args = "--pool-live --pool-keep 7 0.5": most against those it loses to, and half of the time for the practice bots (D218)
   without = ["SK_117", "RR_1"]        # but not these of the league: they are the judges in [score]
   "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2      # pc: or laptop: = where the net is; it is copied if need be
 
@@ -322,6 +322,8 @@ def plan_of(d: dict) -> dict:
         if d.get("idea"):
             e["IDEA"] = d["idea"]
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
+        if "league" in {**d["pool"], **a.get("pool", {})} and "--pool-keep" not in args0 + args:  # D218, "in"; left out by mistake in ALN, ALW (D244) and in flagship 1, whose practice bots got 6%
+            raise Bad(f'[arms.{arm}] with the league the practice bots get a few % of the time and the bot forgets everybody else (D218): args = "--pool-live --pool-keep 7 0.5". Another share is fine, but it has to be said')
         for s in seeds:
             runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=opponents(a.get("pool", {}), pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
     if not isinstance(d.get("cut", True), bool):
