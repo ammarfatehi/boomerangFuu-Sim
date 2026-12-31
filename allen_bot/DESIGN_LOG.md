@@ -6174,6 +6174,7 @@ Allen: "we should be using the autorouter navigator" (IDEAS row 171). D278 left 
 - ED 2.9 or more under NO: it stays out, and row 171 is answered with no for this navigator.
 - Between: no gain shown. Then the price counts, about 2 ms more per decision (D272), and it is Allen's call.
 **What it cannot say:** whether it helps a net that goes on from ALW_1 (a router cannot be put into a finished net), or after 40M steps.
+**Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).
 
 ## D283 (2026-12-31): A router put into a finished net (widen.py router), for flagship 2
 Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give flagship 2 the router".
@@ -6185,3 +6186,4 @@ Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give
 **Trial before flagship 2, plan `rt_add` (PC):** PC_s55 with the router, 4M, practice bots, seeds 1 to 3, exactly as BASE of q_mix but for the router, its walking pay in place of w_nav, and the corrected arrow (level in D272). Same eleven opponents, 240 rounds each; BASE has 40.7.
 **Mark, before the runs:** Allen has decided that flagship 2 gets the router, so this is a guard, not a choice: if it ends below BASE by more than the margin (about 3.5), Allen is told before flagship 2 starts. Else flagship 2 starts with it.
 **What it cannot say:** whether the router helps after 40M steps, or a big net. `router4` (D282) asks the question from scratch with five seeds.
+**Stopped before it had trained (2026-12-31, ~10:10):** Allen: "Why are we using the simpler router? [...] Just use the good one." and "the bot should just get like the output of the navigator [...] The navigator is an independent piece that should just get the output of the auto router. And we're just changing the auto router." So neither the simple rule nor a router inside the checkpoint goes into flagship 2. The next entry is the new form.

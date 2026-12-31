@@ -95,7 +95,9 @@ def one(m: str, p: dict, w: dict, names: list[str], arm: str = "") -> dict:
         state = "running" if has("trains", "last check") or p["state"] in ("trial", "scores") else "waiting"
         note = {"trial": "a short trial first", "scores": "playing its test rounds"}.get(p["state"], "paused" if has("paused") else "")
     eta = (max([x["ends"] for x in runs if x["ends"]], default=None) if arm else p["ends"]) if state in ("running", "waiting") else None
-    return dict(id=p["name"] + (f"/{arm}" if arm else ""), machine=m, state=state, why=p.get("why") or "", ends=ends, note=note, size=p["size"] or w.get("size") or 0, speed=sum(x["sps"] for x in runs), eta=eta, runs=runs,
+    left = sum(x["state"] not in ("done", "cut", "failed") for x in p["now"].values())
+    rest = dict(left=left, eta=p["ends"]) if arm and state == "done" and p["alive"] and p["state"] != "done" else None  # trained, but its plan is not over: the bots of a plan are judged together
+    return dict(id=p["name"] + (f"/{arm}" if arm else ""), rest=rest, machine=m, state=state, why=p.get("why") or "", ends=ends, note=note, size=p["size"] or w.get("size") or 0, speed=sum(x["sps"] for x in runs), eta=eta, runs=runs,
                 at=p["at"], scores=None if arm else p.get("scores"), arms=[arm] if arm else p.get("arms") or [])
 
 
