@@ -78,6 +78,17 @@ def test_only_a_few_of_a_big_pool_play_at_a_time():
     assert n[:20].sum() > 5 * n[20:].sum()
 
 
+def test_kills_up_close_pay_by_how_the_disc_flew(monkeypatch):
+    monkeypatch.setenv("ALLEN_ARENAS", MAPS)
+    e = _env(N=8, seed=5, bias=dict(back_close=100.0, out_close=1.0)); on, fin = np.ones(8, bool), np.zeros(8, bool); wh = np.full((8, 2), 20.0, np.float32)
+    obs = np.zeros_like(e.obs); obs[:, 1, 0] = .4  # 4 units apart, no disc in the air
+    stats = np.zeros((8, 2, 32), np.float32); stats[:, 0, 0] = 1; stats[:, 1, 5] = 1; stats[6, 0, 0] = 0; stats[7, 1, 5] = 0  # 6: no kill, 7: not by a disc
+    e._apart[:, 0] = [2, 3.5, 4.75, 6, 9, 2, 2, 2]; e._was_back[:, 0] = [1, 0, 1, 1, 0, 0, 1, 1]
+    pay = e._bias_pay(stats, obs, np.ones((8, 2), bool), np.ones((8, 1), bool), on, wh, fin)[:, 0]
+    np.testing.assert_allclose(pay, [100, 1, 50, 0, 0, 1, 0, 0], atol=1e-4)
+    np.testing.assert_allclose(e._apart, 4.0, atol=1e-5); assert not e._was_back.any()  # what the next tick will look back at
+
+
 def test_the_bias_pays_what_happened_and_nothing_else(monkeypatch):
     monkeypatch.setenv("ALLEN_ARENAS", MAPS)
     kw = dict(N=32, seed=5)
