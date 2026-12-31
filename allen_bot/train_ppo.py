@@ -639,6 +639,7 @@ def main() -> None:
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
+    ap.add_argument("--push-input", action="store_true", help="D261, with --true-inputs --menu: who is thrown into water or over the border if we clash (--init: widen.py push)")
     ap.add_argument("--shield-input", action="store_true", help="D240, with --true-inputs: who has a shield (--init: widen.py shield). Needs --shield-rounds, or it would always say no")
     ap.add_argument("--shield-rounds", type=float, default=0.0, help="D240: share of the rounds in which one of the players, drawn at random, starts with a shield")
     ap.add_argument("--map-truth", action="store_true", help="D243, with --true-inputs: rays go on through open borders, the water rays end where the floor ends, how far it is to the edge of the zone (--init: widen.py map)")
@@ -819,6 +820,7 @@ def main() -> None:
         map_truth=args.map_truth,
         true_critic=args.true_critic,
         shield_input=args.shield_input,
+        push_input=args.push_input,
         shield_prob=args.shield_rounds,
         dash_ahead=args.dash_ahead,
         goals=args.goals,
@@ -917,6 +919,11 @@ def main() -> None:
     if args.shield_input and (args.no_history or not args.true_inputs or not 0 < args.shield_rounds <= 1):
         raise SystemExit("--shield-input needs --true-inputs, history inputs and --shield-rounds (without them nobody ever has one in training)")
     arch["shield"] = args.shield_input
+    if args.init and bool(arch.get("push")) != args.push_input:
+        raise SystemExit("--push-input: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt push)")
+    if args.push_input and (args.no_history or not (args.true_inputs and args.menu)):
+        raise SystemExit("--push-input needs --true-inputs and --menu and does not go with --no-history")
+    arch["push"] = args.push_input
     if args.init and bool(arch.get("dash")) != args.dash_ahead:
         raise SystemExit("--dash-ahead: the --init net was trained the other way")
     arch["dash"] = args.dash_ahead

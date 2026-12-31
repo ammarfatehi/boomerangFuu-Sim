@@ -69,6 +69,17 @@ def add_shield(sd: dict) -> dict:
     return out
 
 
+def add_push(sd: dict) -> dict:
+    """D261: the same net, told who is thrown into water or over the border if we clash. Nothing but 0 came in at those places unless it charges; their weights start at 0, so it plays as before."""
+    from allen_bot.pushes import PUSH_AT
+    a = arch_from_state_dict(sd); out = {k: v.clone() for k, v in sd.items()}
+    if a["push"] or a["ready"] or not (a["true"] and a["menu"]): raise ValueError("it is told already, or it has the ready inputs, or not the true inputs, or not the menu")
+    for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out): out[f"{k}.self_enc.0.weight"][:, PUSH_AT] = 0
+    if a["router"]: out["actor_enc.router.enc.self_enc.0.weight"][:, PUSH_AT] = 0
+    out["actor_enc.push_input"] = torch.tensor(1.0)
+    return out
+
+
 def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
     """D255: the same net, told how the enemy plays, with `heads` more move heads mixed by it. Gates and the new inputs' weights start at 0: move for move as before."""
     a = arch_from_state_dict(sd)
@@ -85,6 +96,8 @@ def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
 if __name__ == "__main__":
     if sys.argv[3] == "style":  # OUT.pt IN.pt style HEADS
         torch.save(add_style(torch.load(sys.argv[2], map_location="cpu", weights_only=True), int(sys.argv[4])), sys.argv[1]); print("told how the enemy plays:", sys.argv[1]); sys.exit()
+    if sys.argv[3] == "push":  # OUT.pt IN.pt push
+        torch.save(add_push(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told who falls if we clash:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "shield":  # OUT.pt IN.pt shield
         torch.save(add_shield(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told who has a shield:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "map":  # OUT.pt IN.pt map: the same weights, from now on with the map as it really ends (D243). It plays a little differently at open borders until it has learned them

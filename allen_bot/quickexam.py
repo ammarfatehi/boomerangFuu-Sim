@@ -222,6 +222,11 @@ class Seats:
         self.fresh, told = np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_seat(feat[r[told]], seen[told])
+        told = np.array(["actor_enc.push_input" in self.net[i].b.w for i in r])
+        if told.any():
+            from allen_bot.pushes import free_border, put_push
+            q = r[told]
+            feat[q] = put_push(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
         told = np.array(["actor_enc.shield_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])

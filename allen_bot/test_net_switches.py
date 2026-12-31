@@ -24,7 +24,7 @@ def _bot(sd, path):
 
 
 def test_a_switch_or_part_nobody_knows_is_refused(tmp_path):
-    sd = _net(seat=True, clock=True, shield=True, map=True); _bot(sd, tmp_path / "ok.npz")
+    sd = _net(seat=True, clock=True, shield=True, push=True, map=True); _bot(sd, tmp_path / "ok.npz")
     for k, v in (("actor_enc.smell_input", torch.tensor(1.0)), ("actor_enc.nose.0.weight", torch.ones(2, 2))):
         with pytest.raises(ValueError, match="does not know"):
             _bot(sd | {k: v}, tmp_path / "new.npz")

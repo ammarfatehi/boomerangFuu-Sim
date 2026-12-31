@@ -5428,3 +5428,32 @@ Code and picture: notes folder, `playstyle-map/code/walls`, `grid_walls.png`.
 **Proposed pay (not built):** a slash kill .1; + .9 x min(1, share / .5), judged at the kill, no fading, nothing for hiding without a kill. Start GA_pat and SA_118; enemies = the strong bots with ALW_1 among them (it beats GA_pat 90%, SA_118 94%; on Maze 82 and 88). Before the start: the pay a round against every enemy, as D256.
 **Paying for "near a wall" was tried:** SA_118, RW_29, RW_38, RW_44 had time@wall and kill@wall (fading out): 37 to 53% of the time near a wall (typical 36), but only 14 to 25% with a wall between.
 **Allen's second case, open:** throwing across to the other side through or over the opening. Same number with "until the disc has a clear line" in place of the slash.
+
+## D261 (2026-12-30): two practice bots that kill with the map, one of them told where a clash throws (row 145; Allen: "yeah build it and queue both")
+**Asked for (Allen's words):** "a wall behind them [...] enemy, then wall, then water" / "edge of map or out of bounds [...] hot zone [...] treat both of those the same way" / "modifying that distance with like an inverse log" / "analyze exactly how the [clashes] work and how it chooses which direction and how far" / "multiple distances, one for like left, one for center, one for right" / "every like 15 degrees [...] kind of like [rays]".
+
+**How a clash throws** (`sim.rs`, `apply_single_player_collision`; `rule.py`: 26,296 stuns on Rooms and Square): both dash: each flies along the mirrored difference of the two speeds, so a hit off the middle goes sideways (told within 10 degrees in half, 34 in nine of ten); 3.5 units (2 to 4.4), both stunned .66 s. Only one dashes: the other flies the way the dash went (9 degrees), the dasher just stops. Of 274 map kills 174 come after both dashed, 43 after another double stun, 38 after a disc or parry, 15 after a slam.
+
+**The input** (`pushes.py`, `--push-input`, `widen.py OUT IN push`): water or cliff if he is thrown left / straight / right, the same for me, border (or the zone once it shrinks) for him and for me. 0 to 1, fading over 6 units, 0 behind a wall. Not known before the clash: how far off the line one flies (half more than 17 degrees, one in four more than 37), so directions are weighted by how often one flies there.
+
+| who falls, told right (.5 = guess) | Rooms, Square | four unseen maps |
+|---|---|---|
+| first version: straight line, all or nothing at 3 to 4 units | .62 | .81 |
+| with a fan of directions | .86 | .97 |
+| and fading with distance (Allen's idea) | .94 | .97 |
+| as built: water / border | .94 / 1.00 | .98 / 1.00 |
+
+- Left and right matter: with one side worse, 118 of 224 thrown there fell, 3 of 149 thrown to the other.
+- Rays every 22.5 degrees tell no more than left / center / right (.932, .939; unseen .972, .975). Not tested: rays all around the enemy as a help for where to stand.
+- Told the same in training, as a pool opponent, in the quick exam and in a match (`test_pushes.py`). They sit where "I aim" and "I charge" were, always 0 for RW_42, so the taught net starts move for move as RW_42. About 1 ms per decision for 64 matches.
+
+**The pay** (`fall_kill`): .9 per kill by water, cliff or border. Not by the zone (he could wait for it), not by a gate.
+
+**Runs** (laptop, `bfu-push`): MK_plain and MK_push, both from RW_42, the recipe of D256 (kill .1, death -.15, six opponents, 8M, same seed), only Rooms and Square. The same but for the input.
+
+**Marks, before the start** (average of 6M, 7M, end; `mapcount.py`, 1 round = 1 duel):
+1. learned: .23 or more falls and border kills a round on Rooms and Square against the six (RW_42: .153, so 1.5 times);
+2. not a gamble: at least 2 such kills per own fall or border death (RW_42: 2.5);
+3. strong enough for the map of playstyles: 45% or more against PC_s55 on the six maps, 288 rounds, draw = half;
+4. the input helps: MK_push .04 or more a round above MK_plain. One run each, so this is a hint, not a proof;
+5. pushing, not known spots: on Ring, Bridges, City Ruins and Courtyard, never trained on, more kills with a clash just before than RW_42, per round. (PC_s55 does not know these maps and falls by itself, so only those with a clash count.)

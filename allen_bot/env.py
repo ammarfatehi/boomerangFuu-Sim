@@ -28,6 +28,7 @@ from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
 from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.maptruth import RAYS, MapTruth, floor_infos, put_edge
+from allen_bot.pushes import free_border, put_push
 from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277, put_seat, put_shield
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
@@ -49,8 +50,9 @@ SLASH_CD_S = 0.66
 # D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
 # combo (D157): per kill by disc of an enemy that was stunned when it hit;
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
+FALL = "fall_kill"  # D261: per kill by water, a cliff or the border of the map; not by the zone (he would wait for it) nor by a gate
 CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
@@ -123,6 +125,7 @@ class AllenVecEnv:
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
+        push_input: bool = False,  # D261: who is thrown into water or over the border if we clash (pushes.py)
         shield_input: bool = False,  # D240: who has a shield (features.put_shield)
         shield_prob: float = 0.0,  # D240: share of the rounds in which one of the players starts with a shield, as real matches give it to whoever is 4+ points behind
         map_truth: bool = False,  # D243: where the map really ends: rays, edge of the zone, hazards in the map picture (maptruth.py), and the dash and slash clocks as the game runs them (clocks.py); with true_inputs
@@ -159,6 +162,7 @@ class AllenVecEnv:
         self.arena_infos = [build_map_info(json.loads(j), self.const_dict) for j in jsons]
         self.arena_names = [json.loads(j).get("id", "") for j in jsons]; self.setup = np.full(num_envs, "", dtype="<U10"); self.seed216 = seed; self.wild = None  # D216: how the enemy of this round wants it to begin
         self.arena_walls = [ArenaWalls.from_map_info(mi) for mi in self.arena_infos]
+        self.free_border = free_border(self.arena_infos)
         self.arena_centers = np.asarray([mi["center"] for mi in self.arena_infos], dtype=np.float32)
         self.arena_meta = build_arena_meta(self.arena_infos, self.arena_wh)
         self.obs_version = int(obs_version)
@@ -170,6 +174,7 @@ class AllenVecEnv:
         self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
         self._stun0 = np.zeros((num_envs, self.active_players - learner_seats), bool)
         self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
+        self._off = np.zeros((num_envs, 6), bool)  # who was falling or outside the border one tick ago, for FALL
         self._apart = np.full((num_envs, learner_seats), 99.0, np.float32)  # how far away the nearest enemy was one tick ago, for CLOSE
         self.grid = bool(self.bias.pop("grid", 0))  # D211: every key is a term of situations.py
         if self.grid and not hasattr(VecSimCore, "get_tick_extra"):
@@ -203,6 +208,9 @@ class AllenVecEnv:
             raise ValueError("map_truth goes with true_inputs, the zone and map inputs and obs v2")
         if self.true_critic and not (hasattr(VecSimCore, "get_sd_start") and obs_version == 2):
             raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_sd_start, D243): build it")
+        self.push_input = bool(push_input)
+        if self.push_input and (not (true_inputs and menu and oob_feats) or ready_inputs):
+            raise ValueError("push_input needs true_inputs, the menu and the zone inputs, and sits in the place of a ready input")
         if self.dash_clock and not true_inputs:
             raise ValueError("dash_clock goes with true_inputs")
         if self.seat_input and (not true_inputs or fight_inputs):
@@ -547,6 +555,8 @@ class AllenVecEnv:
         )
         if self.seat_input:
             put_seat(self._feat_obs, raw, self.alive.reshape(-1), np.repeat(self.seat_flip, self.L))
+        if self.push_input:
+            put_push(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
         if self.shield_input:
             put_shield(self._feat_obs, raw, np.repeat(self.vec.get_shields(), self.L, axis=0), self.alive.reshape(-1))
         if self.map_truth:
@@ -746,6 +756,9 @@ class AllenVecEnv:
             if set(CLOSE) & set(b):
                 pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
                 self._apart = np.where(live[:, None], np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1), self._apart)
+        if FALL in b:  # column 3: water, cliff, border, and crushed by a gate, who does neither fall nor stand outside
+            add(FALL, killed & ((stats[:, L:self.active_players, 3] > 0) & self._off[:, L:self.active_players]).any(1)[:, None])
+            self._off = np.where(live[:, None], ((obs2[:, :, 12] > 0.5) | (self._oob_side_next[:, :, 5] > 0.5)) & ~fin[:, None], self._off)
         for k, col in (("parry", 8), ("throw", 12), ("dash", 13), ("slash", 14)):
             if k in b:
                 add(k, stats[:, :L, col] * alive_now)

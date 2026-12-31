@@ -126,7 +126,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input map_truth style_gate walk_hold""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input map_truth style_gate walk_hold""".split())
 
 
 class AllenBotV2:
@@ -270,6 +270,7 @@ class AllenBotV2:
         if self.goals_on:
             from allen_bot.goals import Goals
             self._goals = Goals([map_info], 1)
+        self._free = np.array([bool(map_info.get("allow_oob"))])
         self._live = None
         if self.fe.fix is not None:
             from allen_bot.livemap import LiveMap
@@ -512,6 +513,9 @@ class AllenBotV2:
         if self._truth is not None:
             from allen_bot.maptruth import put_edge
             put_edge(feat, obs[None, :], side, self._arena_wh)
+        if "actor_enc.push_input" in self.w:  # D261
+            from allen_bot.pushes import put_push
+            put_push(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
         if "actor_enc.shield_input" in self.w:
             put_shield(feat, obs[None, :], shields_of(self._map_state))
         feat = (put_seat(feat, obs[None, :]) if "actor_enc.seat_input" in self.w else feat)[0]
