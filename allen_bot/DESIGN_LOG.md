@@ -6238,3 +6238,19 @@ If 1 or 3 fails, no training is spent on it.
 **Changed before any data (10:20):** Allen keeps the router with 13 places ("Just use the good one", D282), so the one to beat is `own_1`, not ED: mark 3 is 2 points or more over `own_1`, clear of 0 (ED plays along), and in mark 4 the control is the five P13 runs of `router4`. When those are done, their nets walk in the recordings too: they are the first with the standard inputs and all 13 places.
 **Other places (10:08):** Allen: "Is there any other locations we should be adding?" Three are tried first, in the slots of the three key spots, nothing in the nets changed (`ALLEN_TRY_PLACES=1`, goals.py): **recall line** (the enemy between him and his disc, so that a recall goes through it), **on his way** (between an enemy without a disc and that disc), **just outside slash range** (4.6 to 6 away, in sight). Every place tried from the same moment under four sets of dice; picked by three, scored by the fourth. **Mark:** a place goes in if it adds .01 or more to the best of the ten others, over the moments in which it exists, clear of 0. The key spots are measured the same way.
 
+## D286 (2026-12-31): One auto router, one navigator, one input for every bot
+Allen: "Why are we using the simpler router? [...] we should make sure that this is centralized somewhere, so I don't have multiple copies of this everywhere. [...] Just use the good one." / "the bot should just get like the output of the navigator. [...] that should be very standard in our unified info layer. The navigator is an independent piece that should just get the output of the auto router. And we're just changing the auto router."
+
+**auto router** (`autorouter.py`, its weights in `auto_router.npz`: `own_1.pt`, 13 places, 78.2 in D267) -> a place -> **navigator** (`navigator.py`, with `goals.py` and `routes.py`) -> seven numbers -> **`--nav-input`**, a standard input (`standard.py`).
+- The router is in no checkpoint any more. A better one takes its place with `python -m allen_bot.autorouter put FIT.pt`; no bot changes, and none knows which places there are.
+- The seven: there is a way, which way to walk now (2), how much further, the next step is a dash over water, something has to be hit, does a dash fit. In the empty enemy slot behind the dash landings; for the actor only; an older net is taught it with weights 0.
+- He is shown the way to the place of THIS decision. Before, the place and the move were chosen together, so the way he saw was that of the place before.
+- `--nav-pay W`: the pay for walking there, as `--goal-pay`, but added to the whole advantage once, before the batches are normalised: there it was added after. With `NAV = 0`.
+- Opponents in the league can have it too (`snapshot.py`). A net with a router inside never could be an opponent: nobody made its inputs.
+- Checked: learner, pool opponent, quick exam and match bot get the same numbers (`test_navigator.py`); who walks where it points is paid more than .3 a decision, who walks anywhere about 0.
+- **My mistake on the way:** `env.py` had a `self.nav` of its own (the distance table) that wiped the navigator, so the learner heard nothing while the opponents did. The test of the learner found it, before any training.
+
+**Not done yet:** runs with `--goals --own-router` (router4, ways, D285) keep the router inside the net and get no `--nav-input`; that form and its code go once those comparisons are over. D283 (a router put into a net by `widen.py`) is out.
+
+**Trial, plan `nav_in`** (PC, 4M from PC_s55, 3 seeds an arm, judged by the eight unseen bots of q_mix): NAVI against OFF, which has all standard inputs but this one. Marks, before any run: NAVI more than 3.6 below OFF: it does not go into flagship 2 and Allen is told. Anything else: it goes in. More than 3.6 above: it helps a finished net.
+**What it cannot say:** what it does from scratch or in 40M steps.

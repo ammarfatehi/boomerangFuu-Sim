@@ -1,0 +1,30 @@
+name  = "nav_in"
+where = "pc"
+title = "The good router in a trained bot"
+about = "Does a bot that is already good gain or lose when it is told which way the auto router wants it to walk?"
+why   = "D286: guard for flagship 2. One auto router (13 places) outside of the bot, the bot hears only the navigator. Same start net, steps, practice bots and unseen judges as BASE of q_mix"
+idea  = 191
+steps = 4_000_000
+test  = ["--nav-input"]
+cut   = false                       # all have to be scored
+
+[pool]
+practice = 1
+
+[all]
+INIT = "laptop:~/.bfu/league/PC_s55.pt"
+args = "--dash-right"
+
+[score]                             # the eight unseen kinds of q_mix. Not the tournament bots: this decides something
+vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/CT_many.pt"
+rounds = 240
+
+[arms.NAVI]
+seeds = [1, 2, 3]
+NAV   = 0                           # the navigator pays for the way to the place, not for closing in on the enemy
+args  = "--nav-pay 0.25"
+
+[arms.OFF]
+seeds = [1, 2, 3]
+OLD_INPUTS = "the control: all standard inputs but the navigator's"
+args  = "--map-truth --dash-clock --seat-input --push-input --edge-input --body-route --true-critic"

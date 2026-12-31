@@ -28,6 +28,11 @@ def test_a_net_from_scratch_gets_all_of_them_once(tmp_path):
     assert a == OK + [*S.INPUTS, *S.TRAINING] and "from scratch" in say and S.standard(a, str(tmp_path))[0] == a
 
 
+def test_a_net_with_places_of_its_own_gets_no_second_navigator(tmp_path):
+    a, say = S.standard(OK + ["--goals"], str(tmp_path)); assert "--nav-input" not in a and "--edge-input" in a and "--goals" in say
+    assert "--nav-input" not in S.missing(net() | {"actor_enc.goals": torch.tensor(1.0)}) and "--nav-input" in S.missing(net())
+
+
 def test_an_old_net_is_taught_what_it_lacks_whatever_it_has(tmp_path):
     keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", nav="--nav-input", route="--body-route")
     assert set(keys.values()) == set(S.INPUTS)

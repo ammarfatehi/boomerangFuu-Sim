@@ -8,6 +8,7 @@ import torch
 
 from allen_bot import goals as G
 from allen_bot.autorouter import FILE, READS, SHARP, AutoRouter, the_router
+from allen_bot.edges import EDGE_W
 from allen_bot.navigator import NAV_AT, NAV_W, Navigator
 from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_has_nav
 from allen_bot.recall import GOAL_W
@@ -38,7 +39,7 @@ def test_numpy_and_rust_and_torch_rate_the_same(monkeypatch):
     from allen_bot import fastbot
     fast = the_router(); slow = AutoRouter(); slow.net = None; seen, places = [], []
     for env, o in looks(monkeypatch, 8, 12):
-        seen.append(o); g = env.nav.goals; p = np.zeros((8, GOAL_W), np.float32); p[:, :4 * G.N_GOALS] = np.random.default_rng(1).random((8, 4 * G.N_GOALS)); p[:, 0] = 1; places.append(p)
+        seen.append(o); g = env.navigator.goals; p = np.zeros((8, GOAL_W), np.float32); p[:, :4 * G.N_GOALS] = np.random.default_rng(1).random((8, 4 * G.N_GOALS)); p[:, 0] = 1; places.append(p)
     a, b = np.concatenate(seen), np.concatenate(places); x, y = fast.rate(a, b), slow.rate(a, b); np.testing.assert_allclose(x, y, atol=2e-4); assert x.shape == (len(a), G.N_GOALS) and x.std() > 1e-3
     p = AllenPolicy(obs_dim=READS + GOAL_W, menu=True, true=True, lock=True, rel="actor_enc.rel" in fast.b.w, goals=True, router=True, lstm=16, hidden=fast.b.w["actor_heads.0.bias"].shape[0] and fast.b._lin and len(fast.b.w[fast.b._trunk[-1] + ".bias"]), seer=len(fast.b.w["actor_enc.seer.b0"]) if fast.b.seer else 0).actor_enc.router.eval()
     raw = np.load(FILE); p.enc.load_state_dict({k[10:]: torch.from_numpy(raw[k]) for k in raw.files if k.startswith("actor_enc.")}); p.head.load_state_dict({k: torch.from_numpy(raw["actor_heads.0." + k]) for k in ("weight", "bias")})
@@ -53,7 +54,7 @@ def test_a_bot_hears_the_way_to_the_place_the_router_names_and_not_which_it_is(m
     s = Says(); s.k = 0; n = np.zeros(G.N_GOALS, int); paid = []
     monkeypatch.setattr("allen_bot.navigator.the_router", lambda: s)
     for t, (env, o) in enumerate(looks(monkeypatch, 24, 130)):
-        on = env.alive.reshape(-1); at = env.nav.goals.goal[on]; h = o[on][:, HERE]; each = s.places[:, :4 * G.N_GOALS].reshape(-1, G.N_GOALS, 4)[np.arange(on.sum()), at]
+        on = env.alive.reshape(-1); at = env.navigator.goals.goal[on]; h = o[on][:, HERE]; each = s.places[:, :4 * G.N_GOALS].reshape(-1, G.N_GOALS, 4)[np.arange(on.sum()), at]
         np.testing.assert_array_equal(h[:, :4], each); np.testing.assert_array_equal(h[:, 6], s.places[np.arange(on.sum()), G.FIT + at]); assert (h[:, 0] == 1).all() and set(np.unique(h[:, 4:6])) <= {0, 1}
         n += np.bincount(at, minlength=G.N_GOALS); assert (np.abs(np.hypot(h[:, 1], h[:, 2])) < 1.01).all(); paid.append(env.walk_pay.copy()); s.k = t // 10
     assert (n > 0).sum() >= G.N_GOALS - 2 and np.abs(paid).max() > .2 and np.abs(paid).max() <= 1, n
@@ -75,7 +76,7 @@ def test_who_follows_the_way_gets_there(monkeypatch):
 
 def test_a_taught_net_plays_as_before_until_it_learns():
     a, _, obs, priv = nets(); sd = a.state_dict(); w = add_nav(sd); assert ckpt_has_nav(w) and arch_from_state_dict(w)["nav"] and not ckpt_has_nav(sd)
-    b = AllenPolicy.from_checkpoint(w, obs_dim=obs, critic_priv_dim=priv).eval(); b.load_state_dict(w, strict=True); X = torch.randn(8, 6, obs); Y = X.clone(); Y[..., HERE] = 1
+    b = AllenPolicy.from_checkpoint(w, obs_dim=obs, critic_priv_dim=priv).eval(); b.load_state_dict(w, strict=True); X = torch.randn(8, 6, obs); X[..., NAV_AT - 1 - EDGE_W] = 0; Y = X.clone(); Y[..., HERE] = 1  # he is not there, as in a duel
     with torch.no_grad(): assert torch.allclose(play(a, X, 16), play(b, X, 16), atol=1e-5) and torch.equal(play(b, X, 16), play(b, Y, 16))
     L = play(b, Y, 16); L[L > -1e6].pow(2).mean().backward(); assert b.actor_enc.trunk[0].weight.grad[:, -NAV_W:].abs().max(0).values.min() > 0
     with pytest.raises(ValueError): add_nav(w)
