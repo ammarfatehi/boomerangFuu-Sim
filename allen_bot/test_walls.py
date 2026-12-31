@@ -101,6 +101,9 @@ def test_a_box_kill_pays_by_the_dashes_of_its_round(monkeypatch, key, dashes, se
     e._pace[:] = 0; got += step(s).sum(); assert (e._pace == 1).all()
     e._pace[:] = (dashes, seconds * 60 - 1); assert got == 0
     kill = np.zeros_like(s); kill[0, 0, 0] = 1; kill[0, 1, 6] = 1; x = step(kill, on); np.testing.assert_allclose(x, [.9 * share, 0], atol=2e-3); assert (e._pace == 0).all()
+    # D280: the critic reads that share and the dashes so far, in two places that are 0 otherwise, and nothing else of what it reads changes
+    e.reset(); e._pace[:] = (dashes, max(seconds * 60, 1)); x = e.privileged_obs().copy(); b, e.bias = e.bias, {}; y = e.privileged_obs(); e.bias = b
+    from allen_bot.env import PACE_SLOTS; np.testing.assert_allclose(x[:, PACE_SLOTS], [[share, min(dashes / 20, 2)]] * n, atol=2e-3); assert (y[:, PACE_SLOTS] == 0).all(); np.testing.assert_array_equal(np.delete(x, PACE_SLOTS, 1), np.delete(y, PACE_SLOTS, 1))
     with pytest.raises(ValueError, match="name a box"): AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={key: 1})
 
 

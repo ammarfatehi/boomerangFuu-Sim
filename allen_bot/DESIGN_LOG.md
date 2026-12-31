@@ -5856,3 +5856,20 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 - The piece: TIME above RIGHT by the margin = the new numbers do it; NOEDGE above RIGHT by the margin = the edges do it.
 - For tonight's flagship and Gen 1: the set of the best arm if it is 3.6 or more above RIGHT, else all five as Allen decided. ANALYSIS, not tested here: both go on from trained nets and are taught the new places at zero, so a loss from scratch need not show there.
 ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
+
+## D280 (2026-12-31): The grid bots that missed their dashes: the critic could not see what it was paid by
+**grid3 (D268), first scoring:** `boxes.py`, the average of 3M, 4M and the end, 1,200 steps x 32 duels x 2 seeds against PC_s55 and ALW_1 each.
+| bot | asked | wins (its start) | dashes a minute (its start) | box it has |
+|---|---|---|---|---|
+| SMCW2 | slash many close wall | 79 (71) | 14 (12) | dashes missed |
+| DMFW2 | direct many far wall | 68 (55) | 25 (20) | **the asked one** against PC_s55, on the line |
+| DMCW2 | direct many close wall | 76 (72) | 20 (14) | dashes missed |
+| DMCO2 | direct many close open | 67 (43) | 24 (10) | dashes just missed |
+| RFFO2 | recall few far open | 67 (46) | 40 (22) | dashes missed, the wrong way |
+| BFFO2 | bounce few far open | 64 (55) | 35 (30) | dashes missed, the wrong way |
+| MMCO2 | map many close open | 53 (24) | 35 (33) | walls missed (58%, asked under 45) |
+- **What went wrong, my mistake:** the pay of D268 weighs a kill by the dashes of its round. The critic was not told of them. A dash changes the pay of a kill that may come seconds later; lambda .95 carries that back about .6 s, the rest only comes through the critic. D242 had found this for another pay and D246 had shown the cure, which stayed in one folder and never came into the repo.
+- **ANALYSIS (likely), why the few-dash bots dash more:** what is credited at once is that dashing brings kills. In RFFO2 the kills in its box went from .10 to .28 a round while the share paid for them fell from .93 to .34: the same pay, twice the dashes.
+- **Fix:** a bot with `pace_many` or `pace_few` in its pay always has a critic that reads the share a kill would bring now and the dashes so far (`PACE_SLOTS`, two of its inputs that are 0 in a duel; a start net's weights for them begin at 0). No switch, so nobody can forget it. The net that plays gets nothing new.
+- **Test, plan `grid4`:** SMCW, DMCW, DMCO, RFFO, BFFO again: same start nets, enemies, pay, steps and seed as grid3, so the critic is the one change (the code is newer too). MMCO2 missed by its walls, which this does not touch: not repeated.
+- **Marks, set before:** the box marks of D266. The fix works if the dashes move the asked way against grid3 in at least 4 of 5, and both few-dash bots end under 25 (RFFO, BFFO). If they do not, a price per dash as in D246 is next.

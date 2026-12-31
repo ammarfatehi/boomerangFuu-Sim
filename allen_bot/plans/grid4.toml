@@ -1,0 +1,55 @@
+name  = "grid4"
+title = "Five practice bots for the last empty boxes"
+about = "The same five as in grid3, but the critic now sees the dashes they are paid by. Do they dash as much or as little as asked?"
+metas = true
+where = "laptop"
+why   = "D280, IDEAS row 165: grid3 again for the five that missed their dashes, with a critic that sees them"
+idea  = 165
+steps = 5_000_000
+test  = ["--bias", "--init"]
+score = false
+
+[pool]                              # the seven the wall bots trained against, equal time
+"past:laptop:~/src/bfu-wal/walnets/best.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SB_117.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main2.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main0.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main1.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SK_119.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/ALW_1.pt" = 1
+
+[all]
+NAV = 0
+PREFLIGHT = "warn"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]
+
+[arms.SMCW3]                      # slash, many, close, wall; from WS_pat
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WS_pat.pt"
+args = "--bias box_slash_close_wall=0.9 pace_many=1"
+title = "Slasher at walls, many dashes"
+
+[arms.DMCW3]                      # direct, many, close, wall; from WT_near
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WT_near.pt"
+args = "--bias box_direct_close_wall=0.9 pace_many=1"
+title = "Close thrower at walls, many dashes"
+
+[arms.DMCO3]                      # direct, many, close, open; from GP_walk
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/GP_walk.pt"
+args = "--bias box_direct_close_open=0.9 pace_many=1"
+title = "Close thrower in the open, many dashes"
+
+[arms.RFFO3]                      # recall, few, far, open; from RQ_few
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/RQ_few.pt"
+args = "--bias box_recall_far_open=0.9 pace_few=1"
+title = "Recall killer from afar, few dashes"
+
+[arms.BFFO3]                      # bounce, few, far, open; from WB_maze
+seeds = [1]
+INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
+args = "--bias box_bounce_far_open=0.9 pace_few=1"
+title = "Bounce thrower from afar, few dashes"
