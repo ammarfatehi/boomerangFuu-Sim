@@ -189,7 +189,7 @@ def test_the_one_who_waits_goes_when_its_owner_is_gone(tmp_path):
         if list(tmp_path.glob("train-*.json")): break
         time.sleep(0.1)
     s = subprocess.run([sys.executable, "-I", str(HERE)], env=env, capture_output=True, text=True).stdout
-    assert "waits    x" in s and ("needed" in s or "still taking its memory" in s) and "4.3 GB, about" in s
+    assert "waits    x" in s and ("needed" in s or "still taking its memory" in s) and "4.3 GB, done in about" in s
     owner.kill(); owner.wait()
     out, err = t.communicate(timeout=30)
     assert t.returncode == 1 and out.strip() == "0" and "x waits (train)" in err and not list(tmp_path.glob("train-*.json"))
@@ -201,7 +201,7 @@ def test_status_adds_up_the_work(tmp_path, monkeypatch):
     now = 10_000.0; T = [dict(kind="train", name=f"R{k}", folder=str(tmp_path), pid=k, born=0.0, t=float(k), total=n, first=False, state=s, since=now - 120) for k, n, s in ((1, 8_000_000, "run"), (2, 8_000_000, "run"), (3, 6_000_000, "wait"))]
     monkeypatch.setattr(q, "processes", dict); monkeypatch.setattr(q, "tickets", lambda ps: list(all_)); monkeypatch.setattr(q, "locked", contextlib.nullcontext); monkeypatch.setattr(q.time, "time", lambda: now); monkeypatch.setattr(q, "free_gb", lambda: (3.0, 1.0))
     all_ = T; s = q.status().splitlines()
-    assert " 50%, about 13 min left" in s[0] and "GB" not in s[0] and "since 2 min" in s[1] and "6M, 0.0 GB, about 20 min once it runs; running: R1, R2" in s[2] and s[3] == "work for about 0.5 h more (3.0 GB free)"
+    assert " 50%, 5,000/s, done in about 15 min" in s[0] and "GB" not in s[0] and "since 2 min" in s[1] and "6M, 0.0 GB, done in about 36 min; running: R1, R2" in s[2] and s[3] == "work for about 0.6 h more (3.0 GB free)"
     all_ = [{**T[2], "kind": "check"}]; assert q.status().splitlines()[-1] == "nothing trains, the next ones are being checked"
     all_ = []; assert q.status() == "nothing trains and nothing waits: the machine is free"
 
@@ -215,7 +215,25 @@ def test_off_and_free(tmp_path):
     assert "work for" in (s := subprocess.run([sys.executable, "-I", str(HERE)], env=env, capture_output=True, text=True).stdout) or "machine is free" in s
 
 
+def test_the_line_is_played_forward():
+    """two at a time; a short trial goes first, then QUEUE_FIRST, then the folder that has fewer; the last checks one after the other; a paused one never ends"""
+    x = lambda f, n, state="waits", size=6_000_000, **k: dict(folder=f, name=n, size=size, state=state, **k)
+    L = [x("a", "A1", "trains", step=3_000_000, sps=5000), x("b", "B1", "trains", size=9_000_000), x("a", "A2", asked=1), x("a", "A3", asked=2), x("c", "C1", asked=3), x("d", "TRY", size=500_000, asked=9), x("e", "E1", "last check", asked=2), x("e", "E2", "last check", asked=1), x("f", "F", "paused")]
+    q.play(L, 0.0, 5000.0)
+    e = {y["name"]: y["ends"] for y in L}
+    assert e["A1"] == 600 + 90 and e["B1"] == 1800 + 90 and e["TRY"] == 690 + 100 + 90
+    assert e["A2"] == 880 + 1200 + 90 and e["C1"] == 1890 + 1200 + 90 and e["A3"] == 2170 + 1200 + 90 and (e["E2"], e["E1"], e["F"]) == (90, 180, None)
+
+
+def test_pace_is_the_speed_now(tmp_path):
+    """not the mean since the start, which the file has, and which a halt spoils for hours"""
+    d = tmp_path / "runs/xs/R1"; d.mkdir(parents=True)
+    L = [dict(step=6000 * k, update=k, sps=3000.0, time=float(k + 900 * (k > 50))) for k in range(1, 400)]  # 900 s halted after the 50th
+    (d / "metrics.jsonl").write_text("".join(json.dumps(x) + "\n" for x in L))
+    assert q.pace(d) == (6000 * 399, 6000) and q.pace(tmp_path) == (0, 0)
+
+
 def test_progress_reads_the_last_line(tmp_path):
     d = tmp_path / "runs/xs/R1"; d.mkdir(parents=True)
     (d / "metrics.jsonl").write_text("".join(json.dumps(x) + "\n" for x in ({"step": 1, "sps": 1.0}, {"step": 2_000_000, "sps": 5000.0}, {"step": 2_000_000, "opp/win": [1]})) + '{"step": 3')
-    assert q.progress({**ticket(1), "folder": str(tmp_path)}) == (0.25, 5000.0) and q.progress({**ticket(2), "folder": str(tmp_path)}) is None
+    assert q.pace(d) == (2_000_000, 5000)

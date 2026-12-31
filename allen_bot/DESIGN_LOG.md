@@ -5751,3 +5751,12 @@ Allen: "a dashboard or just something extremely simple i can view to just track 
 - **Every plan now needs `title` and `about`** in plain words (60 and 160 characters, no log numbers or flags), or `bfu start` refuses it. **Every finished job needs `bfu result JOB good|bad|unclear "..."`**; without it the page says that nobody has written the result.
 - **Not in it:** trainings started without a plan show their name only, and leave the page when they end. After a restart of the PC it stands still until the next `bfu` command of any session.
 - **Tests:** `test_bfu_board.py`, 17.
+
+## D277 (2026-12-31): Speed and use of the machines, and one list of jobs for everything
+Allen: "show utilization and speed [...] speed per job and also speed total for like laptop and CPU [...] You might need to refactor our pipeline or something to make this work well and cleanly, so that it's like one source of truth to handle everything" (IDEAS row 183).
+- **Before:** the end of a job was worked out in three places (`trainq.py`, `bfu_there.py`, `bfu_board.py`) with three results, the state of a job in two.
+- **Now, each fact once:** `trainq.py`: whose turn it is, how fast a run is (`pace`), when each is through (`play`). `bfu_there.py report`: one machine now, with `forecast` (runs, plans, ends) and `busy` (CPU, GPU, mean of the last 3 min). `bfu_jobs.look()`: both machines, titles, answers, finished jobs, written to `~/.bfu_runs/board/state.json`. The page (`bfu_board.py`) and `bfu status` only show that. A test compares the two.
+- **Speed is that of the last two minutes.** The number in `metrics.jsonl` is the mean since the start, too low for hours after a halt.
+- **CPU of the PC is the whole PC, measured on Windows:** Linux sees only itself (40% while the PC was at 93%, checked against the counter of Hyper-V). The page names the part that is not from training.
+- **Found on the way:** a training on the laptop that `battery.sh` halted was shown as running, because only its workers were looked at.
+- Rough: memory is left out of the forecast; the first look after a long pause covers one second only.

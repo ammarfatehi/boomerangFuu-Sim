@@ -5,207 +5,22 @@
 
 One file: bfu-jobs.html in the home folder of the laptop, and ~/.bfu_runs/board/ on this PC. No server: a small process on this PC asks both machines once a minute and writes the file anew.
 Every bfu command looks whether that process lives and starts it again if not, so it comes back after a restart of the PC. If it stands still, the page itself says so in red.
-What it knows: `report` of both machines (bfu_there.py), and words.json: the title and description `bfu start` asks for, and the answers. A job is a plan; with metas = true in the plan each arm is one."""
+Here is only how it looks and the process that keeps it fresh. What it shows comes from bfu_jobs.look(), and from nowhere else."""
 from __future__ import annotations
 
 import ast
 import contextlib
 import html
-import json
 import os
 import re
-import statistics
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from bfu_jobs import WORD, alone, home, load, look, save, usage
+
 EVERY, STALE, KEEP = 60, 300, 300  # s between two looks, s until a silent process counts as gone, finished jobs that stay on the page
-SPEED = {"pc": 4500, "laptop": 6500}  # steps/s of one training while two run, until one was seen
-CHECKS, EXAM = 90, 10  # s a run needs beside its steps; rounds/s of an exam. Both rough
-SLOTS = 2
-WORD = {"good": "Worked", "bad": "Didn't work", "unclear": "Can't tell", "info": "Done"}
-
-
-def home() -> Path:
-    return Path(os.environ.get("BFU_RUNS") or Path.home() / ".bfu_runs") / "board"
-
-
-def load(f: Path) -> dict:
-    try:
-        return json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-
-
-def save(f: Path, d) -> None:
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_name(f"{f.name}.{os.getpid()}")
-    tmp.write_text(d if isinstance(d, str) else json.dumps(d, indent=1), encoding="utf-8")
-    for i in range(20):  # Windows refuses while somebody reads it
-        try:
-            return os.replace(tmp, f)
-        except PermissionError:
-            time.sleep(.05 * (i + 1))
-    tmp.unlink(missing_ok=True)
-
-
-@contextlib.contextmanager
-def alone(name: str):
-    f = home() / f"{name}.lock"
-    f.parent.mkdir(parents=True, exist_ok=True)
-    for _ in range(100):
-        try:
-            os.close(os.open(f, os.O_CREAT | os.O_EXCL))
-            break
-        except (FileExistsError, PermissionError):
-            with contextlib.suppress(OSError):
-                if time.time() - f.stat().st_mtime > 30:
-                    f.unlink()
-            time.sleep(.1)
-    try:
-        yield
-    finally:
-        with contextlib.suppress(OSError):
-            f.unlink()
-
-
-def words(job: str, **k) -> None:
-    with alone("words"):
-        w = load(home() / "words.json")
-        w[job] = {**w.get(job, {}), **k}
-        save(home() / "words.json", w)
-
-
-def planned(plan: dict) -> None:
-    """What `bfu start` knows about a plan, in the words for Allen"""
-    n = len(plan["runs"])
-    words(plan["name"], title=plan["title"], about=plan["about"], metas=plan["metas"], arms=plan["says"], size=plan["stop_at"] or plan["steps"],
-          exam=len(plan["score"]["vs"].split(",")) * plan["score"]["rounds"] * n if plan["score"] else 0)
-
-
-# ---------------------------------------------------------------------------------------------------------------- jobs
-def when(r: dict, plans: dict, now: float, speed: float) -> dict[tuple[str, str], float]:
-    """(folder, run) -> when it is through, by playing the line of trainq.py forward: two at a time, short ones first, folders take turns"""
-    out, busy, line = {}, [], []
-    for x in r["runs"]:
-        k = (x["folder"], x["name"])
-        size = plans.get(k, x["total"]) or x["total"]
-        if x["state"] == "trains":
-            if not x.get("halted"):
-                out[k] = now + max(0, size - x["step"]) / (x["sps"] or speed) + CHECKS
-                busy.append((out[k], x["folder"]))
-        elif size and x["step"] >= .98 * size:
-            out[k] = now + CHECKS  # trained, its last check is still to come
-        else:
-            line.append((size > 1_000_000, not x.get("first"), x.get("asked", now), k, size))
-    there = {k for k in out} | {x[3] for x in line}
-    line += [(True, True, now + i, k, s) for i, (k, s) in enumerate(plans.items()) if k not in there]  # a plan that is still at its trial
-    while line:
-        busy.sort()
-        at = now
-        while len(busy) >= SLOTS:
-            at = max(now, busy.pop(0)[0])
-        x = min(line, key=lambda x: (*x[:2], sum(f == x[3][0] for _, f in busy), x[2]))
-        line.remove(x)
-        out[x[3]] = at + x[4] / speed + CHECKS
-        busy.append((out[x[3]], x[3][0]))
-    return out
-
-
-def one(m: str, p: dict, r: dict, w: dict, now: float, names: list[str], arm: str = "") -> dict:
-    """A plan, or one arm of it"""
-    folder = f"bfu-{p['name']}"
-    size = p.get("stop_at") or p.get("steps") or w.get("size") or 0
-    live = {x["name"]: x for x in r["runs"] if x["folder"] == folder}
-    runs = []
-    for n in names:
-        q, x, (step, win) = p["runs"][n], live.get(n), (p.get("now") or {}).get(n) or (0, None)
-        s = q["state"]
-        if s not in ("done", "cut", "failed"):
-            step = max(step, x["step"] if x else 0)
-            s = "stopped" if not p["alive"] else "waits" if not x else ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if size and step >= .98 * size else "waits"
-        runs.append(dict(name=n, arm=q.get("arm", ""), state=s, step=size if s == "done" else step, win=win, why=q.get("why", "")))
-    has = lambda *s: any(x["state"] in s for x in runs)
-    ends, note = "", ""
-    if arm and runs and all(x["state"] in ("done", "cut", "failed") for x in runs):
-        state = "problem" if has("failed") else "done"
-        ends = "" if state == "done" else runs[0]["why"]
-    elif p["state"] == "done":
-        state = "done"
-    elif p["state"] == "failed":
-        hand = "by hand" in (p.get("say") or "")
-        state = "done" if hand and has("done") and not arm else "hidden" if hand else "problem"
-        ends = "stopped early" if hand else p.get("say") or ""
-    elif p["state"] == "checked":
-        state = "hidden"
-    elif not p["alive"]:
-        state, ends = "problem", f"it ended without a word, at: {p['state']}"
-    else:
-        state = "running" if has("trains", "last check") or p["state"] in ("trial", "scores") else "waiting"
-        note = {"trial": "a short trial first", "scores": "playing its test rounds"}.get(p["state"], "paused" if has("paused") else "")
-    return dict(id=p["name"] + (f"/{arm}" if arm else ""), machine=m, state=state, why=p.get("why") or "", ends=ends, note=note, size=size, runs=runs, at=p["at"], scores=None if arm else p.get("scores"), arms=[arm] if arm else p.get("arms") or [])
-
-
-def jobs(reports: dict, W: dict, old: dict, now: float, speeds: dict | None = None) -> dict:
-    """{id: job}. A machine that does not answer keeps its jobs as they were seen last."""
-    speeds, out = {**SPEED, **(speeds or {})}, {}
-    for m, r in reports.items():
-        if not isinstance(r, dict):
-            out.update({k: {**j, "unseen": j.get("unseen") or now} for k, j in old.items() if j["machine"] == m and j["state"] in ("running", "waiting")})
-            continue
-        new, sizes = [], {}
-        for p in r["plans"]:
-            w = W.get(p["name"], {})
-            groups = {a: [n for n, x in p["runs"].items() if x.get("arm") == a] for a in p.get("arms") or []} if w.get("metas") else {"": list(p["runs"] or {})}
-            js = [one(m, p, r, w, now, ns, a) for a, ns in groups.items() if ns or not a]
-            new += js
-            if p["alive"]:
-                sizes.update({(f"bfu-{p['name']}", x["name"]): j["size"] for j in js for x in j["runs"] if x["state"] not in ("done", "cut", "failed")})
-        ours = {f"bfu-{p['name']}" for p in r["plans"]}
-        for x in r["runs"]:  # started without a plan
-            if x["folder"] not in ours and not x["name"].startswith("TRY_") and not (x.get("halted") and now - x["since"] > 86400):
-                new.append(dict(id=f"run {x['name']}", machine=m, state="running" if x["state"] == "trains" else "waiting", why="", ends="", note="", size=x["total"], at=now, scores=None, arms=[],
-                                runs=[dict(name=x["name"], arm="", state="trains" if x["state"] == "trains" else "waits", step=x["step"], win=None, why="", folder=x["folder"])]))
-        ends = when(r, sizes, now, speeds[m])
-        for j in new:
-            if j["state"] in ("running", "waiting"):
-                f = f"bfu-{j['id'].split('/')[0]}"
-                t = [ends.get((x.get("folder") or f, x["name"])) for x in j["runs"] if x["state"] not in ("done", "cut", "failed")]
-                t = [x for x in t if x]
-                exam = W.get(j["id"], {}).get("exam", 0) / EXAM
-                j["eta"] = (max(t) if t else now) + exam if t or exam else None
-            if j["id"] not in out or out[j["id"]]["at"] < j["at"]:
-                out[j["id"]] = j
-    for k, j in old.items():  # what was finished stays, also when the machine forgets it
-        if k not in out and j["state"] == "done":
-            out[k] = j
-    for k, j in out.items():
-        if j["state"] == "done":
-            j["at"] = old[k]["at"] if k in old and old[k]["state"] == "done" else j["at"]
-            j["S"] = j.get("S") or (old.get(k) or {}).get("S")
-    return out
-
-
-def finished(J: dict, W: dict) -> dict:
-    """Answers put in: a job somebody gave an answer is done, also one without a plan"""
-    out = {}
-    for k in {*J, *(k for k, w in W.items() if w.get("verdict"))}:
-        w = W.get(k, {})
-        j = dict(J.get(k) or dict(id=k, machine="", state="done", why="", ends="", note="", size=w.get("size", 0), runs=[], at=w.get("told", 0), scores=None, arms=[]))
-        if w.get("verdict") and j["state"] in ("problem", "hidden"):
-            j["state"], j["ends"] = "done", ""
-        up = W.get(k.split("/")[0], {}) if "/" in k else {}
-        a = (up.get("arms") or {}).get(k.split("/")[-1]) or {}
-        plan, _, arm = k.partition("/")
-        j["title"] = w.get("title") or a.get("title") or (f"{up.get('title') or plan}: {arm}" if arm else k.replace("run ", ""))
-        j["about"] = w.get("about") or a.get("about") or up.get("about") or j["why"] or "Started by hand, without a description"
-        j["says"], j["verdict"], j["answer"] = w.get("arms") or {}, w.get("verdict"), w.get("answer", "")
-        if w.get("told"):
-            j["at"] = min(j["at"] or w["told"], w["told"])
-        if j["state"] != "hidden" and not w.get("hide"):
-            out[k] = j
-    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------- page
@@ -216,7 +31,7 @@ h1{font-size:22px;margin:0}h2{font-size:17px;margin:30px 0 8px}#age{color:var(--
 details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:8px 0}summary{cursor:pointer;padding:12px 14px;list-style:none}summary::-webkit-details-marker{display:none}summary:focus-visible{outline:2px solid var(--go);border-radius:10px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}@media(max-width:860px){.two{grid-template-columns:1fr}}.two>div{min-width:0}h3{font-size:14px;color:var(--dim);font-weight:500;margin:16px 0 4px}#all{font-size:18px;margin:6px 0 2px}.top{display:flex;gap:12px;justify-content:space-between;align-items:baseline}.t{font-weight:600}.r{white-space:nowrap;font-size:14px;color:var(--dim);text-align:right}.d{color:var(--dim);font-size:15px}.f{font-size:14px;color:var(--dim);margin-top:4px}
 .bar{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--go)}
-.good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}.unclear{color:var(--huh);font-weight:600}
+.use{display:grid;grid-template-columns:1.6fr 1fr 1fr 1.4fr;gap:0 16px;margin:10px 0 4px}.use b{display:block;font-size:17px;white-space:nowrap;font-variant-numeric:tabular-nums}.use .bar{margin-top:4px;height:4px}.use .s{margin-top:3px}.good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}.unclear{color:var(--huh);font-weight:600}
 .in{padding:4px 14px 14px;border-top:1px solid var(--line)}.in p{margin:10px 0}.x{overflow-x:auto}table{border-collapse:collapse;font-size:14px;margin:10px 0}td,th{padding:4px 14px 4px 0;text-align:left;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}th{color:var(--dim);font-weight:500}.s{font-size:13px;color:var(--dim)}"""
 JS = """const now=()=>Date.now()/1e3,D=document,H=t=>{const d=new Date(t*1e3),h=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toDateString()==new Date().toDateString()?h:d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+', '+h};
 const L=s=>{const m=Math.max(1,Math.round(s/60));return m<60?m+' min':m<1440?Math.floor(m/60)+' h '+(m%60?m%60+' min':''):Math.round(m/1440)+' days'};
@@ -267,6 +82,8 @@ def card(j: dict) -> str:
         right = f"<span data-eta={j['eta']:.0f}></span>" if j.get("eta") else "no time yet"
         if n > 1:
             facts.append(f"{len(done)} of {n} runs finished")
+        if j.get("speed"):
+            facts.append(f"{j['speed']:,} steps/s")
         if state == "running" and j["size"] and n:
             bar = f"<div class=bar><i style='width:{100 * sum(min(1, x['step'] / j['size']) if x['state'] not in ('cut', 'failed') else 1 for x in j['runs']) / n:.0f}%'></i></div>"
             if n == 1:
@@ -292,15 +109,22 @@ def card(j: dict) -> str:
         inside.append("<p>It has not begun yet.</p>")
     if n > 1:
         say = dict(waits="waiting", trains="training", done="finished", cut="cut early, clearly worse", failed="failed", stopped="stopped")
-        inside.append("<div class=x><table><tr><th>run</th><th></th><th>steps</th><th>practice rounds won</th></tr>" + "".join(
-            f"<tr><td>{esc(x['name'])}</td><td>{say.get(x['state'], x['state'])}</td><td>{steps(x['step']) if x['step'] else ''}</td><td>{'' if x['win'] is None else str(round(x['win'])) + '%'}</td></tr>" for x in j["runs"]) + "</table></div>")
+        inside.append("<div class=x><table><tr><th>run</th><th></th><th>steps</th><th>speed</th><th>practice rounds won</th></tr>" + "".join(
+            f"<tr><td>{esc(x['name'])}</td><td>{say.get(x['state'], x['state'])}</td><td>{steps(x['step']) if x['step'] else ''}</td><td>{f"{x['sps']:,}/s" if x.get('sps') else ''}</td><td>{'' if x['win'] is None else str(round(x['win'])) + '%'}</td></tr>" for x in j["runs"]) + "</table></div>")
     if j["why"] and j["why"] != j["about"]:
         inside.append(f"<p class=s>Notes for Claude: {esc(j['why'])}</p>")
     return (f"<details id='{esc(j['id'])}'><summary><div class=top><span class=t>{esc(j['title'])}</span><span class=r>{right}</span></div>{'' if state == 'done' else f"<div class=d>{esc(j['about'])}</div><div class=f>{esc(' · '.join(x for x in facts if x))}</div>{bar}"}</summary>"
             f"<div class=in>{''.join(inside)}{f'<p class=s>{esc(chr(183).join(f" {x} " for x in facts if x).strip())}</p>' if state == 'done' else ''}</div></details>")
 
 
-def page(J: dict, now: float, away: list[str] = ()) -> str:
+def tiles(r: dict) -> str:
+    return "<div class=use>" + "".join(f"<div><span class=f>{k}</span><b>{esc(v)}</b>" + (f"<div class=bar><i style='width:{min(100, p)}%'></i></div>" if p is not None else "") + (f"<div class=s>{esc(more)}</div>" if more else "") + "</div>"
+                                       for k, v, p, more in usage(r)) + "</div>"
+
+
+def page(S: dict) -> str:
+    """S: what bfu_jobs.look() returns"""
+    J, now = S["jobs"], S["at"]
     part = lambda s: [j for j in J.values() if j["state"] == s]
     run, wait = (sorted(part(s), key=lambda j: (j.get("eta") or 9e12, j["id"])) for s in ("running", "waiting"))
     end = lambda js: max((j["eta"] for j in js if j.get("eta")), default=0)
@@ -308,7 +132,8 @@ def page(J: dict, now: float, away: list[str] = ()) -> str:
 
     def machine(m: str, name: str) -> str:
         r, w = ([j for j in js if j["machine"] == m] for js in (run, wait))
-        off = "<p class=bad>No answer right now: asleep or offline. Below is how it was last seen.</p>" if m in away else ""
+        x = S["machines"].get(m)
+        off = tiles(x) if isinstance(x, dict) else "<p class=bad>No answer right now: asleep or offline. Below is how it was last seen.</p>"
         return (f"<div><h2>{name}</h2><div class=d>{till(end(r + w), 'Everything here is')}</div>{off}<h3>Running ({len(r)})</h3>{''.join(map(card, r)) or '<p class=d>Nothing is running.</p>'}"
                 f"<h3>Waiting in line ({len(w)})</h3>{''.join(map(card, w)) or '<p class=d>Nothing is waiting.</p>'}</div>")
     bad, done = part("problem"), sorted(part("done"), key=lambda j: -j["at"])[:KEEP]
@@ -321,38 +146,18 @@ def page(J: dict, now: float, away: list[str] = ()) -> str:
 
 # ------------------------------------------------------------------------------------------------------------- process
 def tick(bfu) -> str:
-    """One look at everything. Returns the page's path."""
-    R = bfu.ask_all("report", "30")
-    now, mem, W = time.time(), load(home() / "jobs.json"), load(home() / "words.json")
-    speeds = mem.get("speeds", {})
-    for m, r in R.items():
-        if isinstance(r, dict) and (s := [x["sps"] for x in r["runs"] if x["state"] == "trains" and x["sps"] > 500 and not x.get("halted")]):
-            speeds[m] = round(.8 * speeds.get(m, statistics.median(s)) + .2 * statistics.median(s))
-    J = jobs(R, W, mem.get("jobs", {}), now, speeds)
-    for k, w in W.items():
-        for x in w.get("files", []) if w.get("verdict") else []:
-            if x not in w.get("got", []) and isinstance(R.get(x[0]), dict):
-                with contextlib.suppress(bfu.Bad):
-                    words(k, S={**load(home() / "words.json")[k].get("S", {}), **bfu.there(x[0], "scores", x[1])}, got=[*w.get("got", []), x])
-    for j in J.values():
-        if j["state"] == "done" and j.get("scores") and not j.get("S") and isinstance(R.get(j["machine"]), dict):
-            with contextlib.suppress(bfu.Bad):
-                j["S"] = bfu.there(j["machine"], "scores", j["scores"])
-    save(home() / "jobs.json", dict(jobs=J, speeds=speeds))
-    W = load(home() / "words.json")
-    F = finished(J, W)
-    for k, j in F.items():
-        j["S"] = W.get(k, {}).get("S") or j.get("S")
-    t = page(F, now, [m for m, r in R.items() if not isinstance(r, dict)])
+    """One look at everything, written down here and on the laptop. Returns the page's path."""
+    S = look(bfu)
+    t = page(S)
     save(home() / "bfu-jobs.html", t)
-    if isinstance(R.get("laptop"), dict):
+    if isinstance(S["machines"].get("laptop"), dict):
         bfu.on("laptop", "cat > bfu-jobs.html.part && mv bfu-jobs.html.part bfu-jobs.html", t.encode(), t=30)
     return str(home() / "bfu-jobs.html")
 
 
 def loop(bfu) -> int:
     beat, me = home() / "beat.json", os.getpid()
-    code = {f: f.stat().st_mtime for f in (Path(__file__), Path(bfu.__file__), Path(bfu.__file__).with_name("bfu_there.py"))}
+    code = {f: f.stat().st_mtime for f in (Path(__file__).with_name(n) for n in ("bfu.py", "bfu_board.py", "bfu_jobs.py", "bfu_there.py", "trainq.py"))}
     save(beat, dict(pid=me, at=time.time()))
     while load(beat).get("pid") == me:  # another one took over: this one goes
         t = time.time()
@@ -411,21 +216,4 @@ def board(a, bfu) -> int:
     print(f"on the laptop: ~/bfu-jobs.html, here: {f}\n" + ("its process was not there and starts now" if new else f"its process is well, last look {time.time() - b.get('at', 0):.0f} s ago" + (f", but: {b['wrong']}" if b.get("wrong") else "")))
     if a.open:
         bfu.on("laptop", 'open -a "Google Chrome" ~/bfu-jobs.html')
-    return 0
-
-
-def result(a, bfu) -> int:
-    W, J = load(home() / "words.json"), load(home() / "jobs.json").get("jobs", {})
-    if a.job not in W and a.job not in J and not a.title:
-        raise bfu.Bad(f"no job {a.job}. There are: {', '.join(sorted({*W, *J}))}. For one that never was a plan add --title and --about")
-    if len(a.answer.split()) < 4:
-        raise bfu.Bad("the answer is one or two plain sentences: what came out, and what it means")
-    if bad := [x for x in a.score if not re.fullmatch(r"(pc|laptop):.+\.json", x)]:
-        raise bfu.Bad(f"--score {bad[0]}: say where it is, pc:~/... or laptop:~/...json")
-    k = dict(verdict=a.verdict, answer=a.answer, told=time.time())
-    if a.score:
-        k.update(files=[x.split(":", 1) for x in a.score], got=[], S={})
-    k.update({x: getattr(a, x) for x in ("title", "about") if getattr(a, x)})
-    words(a.job, **k)
-    print(f"{a.job}: {WORD[a.verdict]}. On the page within a minute")
     return 0

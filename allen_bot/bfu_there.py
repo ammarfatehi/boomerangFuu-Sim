@@ -30,6 +30,8 @@ LOOK = 60  # s between two looks at the curves of the runs
 STUCK = 300  # s without a new line of numbers before a training counts as stuck
 DAY = 86400
 PORT = 8765
+EXAM = 10  # rounds a second of an exam, about
+SPEED = 6500 if MAC else 4500  # steps/s of one training while two run, until one was seen
 LOW = 50  # % of the laptop's battery, as in battery.sh
 
 
@@ -102,14 +104,103 @@ def numbers(d: Path) -> dict | None:
     return None
 
 
-def so_far(p: dict) -> dict:
-    """{run: [steps, % of its practice rounds it wins]} of a plan"""
-    out = {}
-    for n in p.get("runs") or {}:
-        if x := numbers(SRC / f"bfu-{p.get('name')}" / "runs/xs" / n):
-            w = x.get("opp/win")
-            out[n] = [x.get("step", 0), 100 * sum(w) / len(w) if w else None]
-    return out
+def ticks() -> tuple[int, int] | None:
+    """(busy, all) ticks of all cores since the start of the machine. In WSL only what Linux does itself; on Windows everything, WSL too (compared with the counter of Hyper-V: 92.7 and 93)."""
+    import ctypes
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if os.name == "nt":
+            idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))
+            ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref, (idle, kernel, user)))
+            return kernel.value + user.value - idle.value, kernel.value + user.value  # kernel has the idle time in it
+        if MAC:
+            lib, b, n = ctypes.CDLL("/usr/lib/libSystem.B.dylib"), (ctypes.c_uint * 4)(), ctypes.c_uint(4)
+            lib.mach_host_self.restype = ctypes.c_uint
+            if lib.host_statistics(lib.mach_host_self(), 3, b, ctypes.byref(n)):
+                return None
+            return sum(b) - b[2], sum(b)  # user, system, idle, nice
+        x = [int(v) for v in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+        return sum(x) - x[3] - x[4], sum(x)
+    return None
+
+
+def gpu() -> int | None:
+    s = sh("ioreg", "-r", "-d", "1", "-c", "IOAccelerator", t=4) if MAC else sh("nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits", t=4)
+    m = re.search(r'"Device Utilization %"=(\d+)' if MAC else r"(\d+)", s)
+    return int(m.group(1)) if m else None
+
+
+def memory() -> tuple[float, float] | None:
+    """(used, all) GB"""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if not MAC:
+            t = Path("/proc/meminfo").read_text()
+            free, all_ = (int(re.search(k + r":\s+(\d+)", t).group(1)) / 1024**2 for k in ("MemAvailable", "MemTotal"))
+            return round(all_ - free, 1), round(all_, 1)
+        v = sh("vm_stat")
+        page = int(re.search(r"page size of (\d+)", v).group(1))
+        n = sum(int(re.search(k + r":\s+(\d+)", v).group(1)) for k in ("Pages active", "Pages wired down", "Pages occupied by compressor"))
+        return round(n * page / 1024**3, 1), round(int(sh("sysctl", "-n", "hw.memsize")) / 1024**3, 1)
+    return None
+
+
+def busy(f: Path, see_gpu: bool = True) -> dict:
+    """{cpu, gpu}: % in use, the mean of the last three minutes. f keeps the earlier looks; without one it takes a second."""
+    old = [x for x in load(f).get("seen", []) if 0 <= time.time() - x["at"] < 180]
+    look = lambda: dict(at=time.time(), t=ticks(), gpu=gpu() if see_gpu else None)
+    x = look()
+    old = [o for o in old if o["t"] and x["t"] and x["t"][1] > o["t"][1] and x["t"][0] >= o["t"][0]]  # not from before a restart
+    if not old or x["at"] - old[0]["at"] < 1:
+        old.append(x)
+        time.sleep(1)
+        x = look()
+    if x["at"] - old[-1]["at"] > 10 or len(old) == 1:
+        with contextlib.suppress(OSError):
+            save(f, dict(seen=[*old, x]))
+    a, b, g = old[0]["t"], x["t"], [o["gpu"] for o in [*old, x] if o["gpu"] is not None]
+    return dict(cpu=round(100 * (b[0] - a[0]) / max(1, b[1] - a[1])) if a and b else None, gpu=round(sum(g) / len(g)) if g else None)
+
+
+def forecast(q, r: dict, now: float) -> None:
+    """Where every run of every plan stands (`now` of the plan: state, step, sps, win, ends), when each run and plan is through (`ends`), and the speed of the machine.
+    Everybody who shows a job takes it from here (bfu_jobs.py)."""
+    live, line, mine = {(x["folder"], x["name"]): x for x in r["runs"]}, [], set()
+    for p in r["plans"]:
+        folder, p["now"] = f"bfu-{p['name']}", {}
+        p["size"] = p.get("stop_at") or p.get("steps") or max([x["total"] for x in r["runs"] if x["folder"] == folder], default=0)
+        for i, (n, k) in enumerate((p.get("runs") or {}).items()):
+            x, last = live.get((folder, n)), numbers(SRC / folder / "runs/xs" / n) or {}
+            step, w, size = max(last.get("step", 0), (x or {}).get("step", 0)), last.get("opp/win"), p["size"] or (x or {}).get("total", 0)
+            s = k["state"]
+            if s not in ("done", "cut", "failed"):
+                s = "stopped" if not p["alive"] else "waits" if not x else ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if size and step >= .98 * size else "waits"
+            y = dict(folder=folder, name=n, size=size, state=s, step=size if s == "done" else step, sps=x["sps"] if x and s == "trains" else 0, since=(x or {}).get("since", now), first=bool(x and x.get("first")),
+                     asked=(x or {}).get("asked", now + i), win=100 * sum(w) / len(w) if w else None, ends=None)
+            p["now"][n] = y
+            mine.add((folder, n))
+            if s in ("trains", "last check", "waits"):
+                line.append(y)
+    for k, x in live.items():
+        if k not in mine:
+            s = ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if x["total"] and x["step"] >= .98 * x["total"] else "waits"
+            line.append(dict(folder=k[0], name=k[1], size=x["total"], state=s, step=x["step"], sps=x["sps"], since=x["since"], first=x.get("first"), asked=x.get("asked", now)))
+    seen = sorted(x["sps"] for x in line if x["state"] == "trains" and x["sps"] > 500)
+    r["speed"] = sum(x["sps"] for x in line if x["state"] == "trains")
+    f = RUNS / "machine/speed.json"
+    usual = load(f).get("sps") or SPEED
+    if seen:
+        usual = round(.8 * usual + .2 * seen[len(seen) // 2])
+        with contextlib.suppress(OSError):
+            save(f, dict(sps=usual))
+    q.play(line, now, usual)
+    for y in line:
+        if x := live.get((y["folder"], y["name"])):
+            x["ends"] = y["ends"]
+    for p in r["plans"]:
+        c = p.get("score") or {}
+        p["exam"] = len(c.get("vs", "").split(",")) * c.get("rounds", 0) * len(p["now"]) / EXAM if p["alive"] else 0
+        t = [y["ends"] for y in p["now"].values() if y["ends"]]
+        p["ends"] = (max(t, default=now) + p["exam"]) if p["alive"] and (t or p["exam"]) else None
+    r["ends"] = max([x["ends"] for x in line if x["ends"]] + [p["ends"] for p in r["plans"] if p["ends"]], default=None)
 
 
 def cwd(pid: int) -> str:
@@ -152,6 +243,7 @@ def report(hours: float = 24) -> dict:
     out: dict = dict(mac=MAC, battery=battery(), empty=empty(), runs=[], ended=[], plans=[], jobs=[], look=[])
     mem, swap = q.free_gb()
     out["free_gb"] = None if mem > 900 else round(mem, 1)
+    out["use"] = {**busy(RUNS / "machine/use.json"), "memory": memory(), "cores": os.cpu_count()}
     out["disk_gb"] = round(shutil.disk_usage(HOME).free / 1e9)
     if MAC:
         out["awake"] = any(re.match(r"(\S*/)?caffeinate\b", c) for _, _, c in ps.values())
@@ -159,17 +251,20 @@ def report(hours: float = 24) -> dict:
 
     def add(name, folder, state, total=0, why="", since=now, pid=0, **more):
         d = Path(folder) / "runs/xs" / name
-        n = numbers(d)
-        r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=(n or {}).get("step", 0), sps=round((n or {}).get("sps", 0)) if state == "trains" else 0, **more)
+        step, sps = q.pace(d)
+        r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=step, sps=sps if state == "trains" else 0, **more)
         if state == "trains":
             f = d / "metrics.jsonl"
             r["quiet"] = round(now - (f.stat().st_mtime if f.exists() else since))
             stop = re.search(r"--stop-at (\d+)", ps.get(pid, (0, 0, ""))[2])
             r["total"] = min(total or 10**12, int(stop.group(1)) if stop else 10**12) % 10**12
-            r["left"] = round(max(0, r["total"] - r["step"]) / r["sps"] / 60) if r["sps"] else None
+            if r["quiet"] > STUCK:
+                r["sps"] = 0
             if tree := below(pid, ps):
                 r["gb"] = 0 if MAC else round(q.taken(pid, ps), 1)
-                r["halted"] = any(ps[p][2].startswith(q.PAUSED) for p in tree if "train_ppo" in ps[p][2])
+            r["halted"] = any(ps[p][2].startswith(q.PAUSED) for p in (pid, *tree) if p in ps and "train_ppo" in ps[p][2])
+            if r.get("halted"):
+                r["sps"] = 0
         out["runs"].append(r)
         seen.add((r["folder"], name))
 
@@ -194,13 +289,13 @@ def report(hours: float = 24) -> dict:
         if not any(r["name"] == name for r in out["runs"]):
             add(name, cwd(pid), "trains", int(m.group(1)) if (m := re.search(r"--total (\d+)", c)) else 0, since=born, pid=pid)
             if c.startswith(q.PAUSED):
-                out["runs"][-1]["halted"] = True
+                out["runs"][-1].update(halted=True, sps=0)
     alive = {m.group(1) for _, _, c in ps.values() if (m := re.search(r"xs\.sh (\S+)", c))}
     for d in SRC.glob("*/runs/xs/*/"):
         with contextlib.suppress(OSError):
             f = [x.stat().st_mtime for x in (d / "metrics.jsonl", d / "STOPPED.txt", d / "manifest.txt", d / "final.pt") if x.exists()]
-            if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name):
-                continue  # the last: moved aside by hand
+            if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name) or d.parents[2].name.startswith("bfu-test-"):
+                continue  # the last two: moved aside by hand, a folder of `bfu test`
             said = " ".join(tail(d / "STOPPED.txt", 300).split())
             early = said if re.match(r"GOOD|clearly worse", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
             ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists() or bool(early)
@@ -211,7 +306,8 @@ def report(hours: float = 24) -> dict:
         p = load(f)
         if p and now - f.stat().st_mtime < 7 * DAY:
             here = p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120
-            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at")}, "alive": here, "at": f.stat().st_mtime, "now": so_far(p)})
+            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "score")}, "alive": here, "at": f.stat().st_mtime})
+    forecast(q, out, now)
     jobs = HOME / ".bgjobs"
     for f in jobs.glob("*.pid") if jobs.is_dir() else []:
         with contextlib.suppress(OSError, ValueError):

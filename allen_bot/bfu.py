@@ -345,6 +345,12 @@ def _board():
     return bfu_board
 
 
+def _jobs():
+    sys.path.insert(0, str(HERE))
+    import bfu_jobs
+    return bfu_jobs
+
+
 def _there():
     import importlib.util
     s = importlib.util.spec_from_file_location("bfu_there", HERE / "bfu_there.py")
@@ -470,7 +476,7 @@ def start(a) -> int:
     if a.check:
         say("checked, and nothing started (--check)")
         return 0
-    _board().planned(plan)
+    _jobs().planned(plan)
     run = f"{VENV[m]}/bin/python -I allen_bot/bfu_there.py run plan.json"
     on(m, f"cd {folder} && mkdir -p out && " + (f"(setsid nohup {run} > out/plan.log 2>&1 < /dev/null &)" if m == "pc" else f"(nohup caffeinate -is {run} > out/plan.log 2>&1 < /dev/null &)") + "; sleep 1")
     say("trials first: every arm for a moment, with its exact settings")
@@ -510,21 +516,22 @@ def until_trains(plan: dict, m: str, minutes: float, say) -> int:
 
 
 # -------------------------------------------------------------------------------------------------------------- status
-def span(minutes: float) -> str:
-    return f"{minutes:.0f} min" if minutes < 100 else f"{minutes / 60:.1f} h"
+def clock(t: float) -> str:
+    return time.strftime("%H:%M" if t - time.time() < 72000 else "%a %H:%M", time.localtime(t))
 
 
 def line(x: dict) -> str:
     s = f"{x['name']} {x['state']}"
     if x["state"] == "trains":
-        s = f"{x['name']} " + ("is HALTED" if x.get("halted") else "trains") + (f", {x['step'] / 1e6:.2f} of {x['total'] / 1e6:g}M, {x['sps']:,}/s" + (f", {span(x['left'])} left" if x.get("left") is not None and not x.get("halted") else "") if x["step"] else ", loading")
-    return s + (f" ({x['why']})" if x.get("why") else "")
+        s = f"{x['name']} " + ("is HALTED" if x.get("halted") else "trains") + (f", {x['step'] / 1e6:.2f} of {x['total'] / 1e6:g}M, {x['sps']:,}/s" if x["step"] else ", loading")
+    return s + (f", done {clock(x['ends'])}" if x.get("ends") and x["total"] else "") + (f" ({x['why']})" if x.get("why") else "")
 
 
 def show(m: str, r: dict, hours: float) -> str:
     now = time.time()
     head = f"{m.upper():7s} " + ", ".join(x for x in (f"{r['free_gb']} GB free" if r["free_gb"] is not None else "", "" if not r["mac"] else "on its charger" if r["battery"] is None else f"on battery, {r['battery']}% (trainings pause at 50%)",
                                                             f"{r['disk_gb']} GB disk", f"game open in {r['game']} page{'s' * (r['game'] != 1)}" if r.get("game") else "") if x)
+    head += "\n  " + ", ".join(f"{k} {v}" + (f" ({more})" if more else "") for k, v, _, more in _jobs().usage(r)) + (f"; everything done about {clock(r['ends'])}" if r.get("ends") else "")
     out = [head] + [f"  LOOK    {x}" for x in r["look"]]
     long_ago = [x for x in r["runs"] if x.get("halted") and now - x["since"] > 86400]
     order = {"trains": 0, "is checked": 1, "waits for its check": 2, "waits": 3}
@@ -537,7 +544,7 @@ def show(m: str, r: dict, hours: float) -> str:
     for p in r["plans"]:
         if p["alive"] or now - p["at"] < hours * 3600:
             runs = p.get("runs") or {}
-            out.append(f"  plan {p['name']}: {p['state']}, {sum(x['state'] == 'done' for x in runs.values())} of {len(runs)} runs done{', ' + str(sum(x['state'] == 'cut' for x in runs.values())) + ' cut' if any(x['state'] == 'cut' for x in runs.values()) else ''}. {p.get('say') or ''}")
+            out.append(f"  plan {p['name']}: {p['state']}, {sum(x['state'] == 'done' for x in runs.values())} of {len(runs)} runs done{', ' + str(sum(x['state'] == 'cut' for x in runs.values())) + ' cut' if any(x['state'] == 'cut' for x in runs.values()) else ''}. {p.get('say') or ''}" + (f"; done about {clock(p['ends'])}" if p.get("ends") else ""))
     good = [x for x in r["ended"] if x["ok"] and not x["name"].startswith(("TRY_", "SM"))]
     if good:
         out.append(f"  finished in the last {hours:g} h: " + ", ".join(f"{x['name']} {time.strftime('%H:%M', time.localtime(x['at']))}" for x in good[-8:]) + (f" and {len(good) - 8} more" if len(good) > 8 else ""))
@@ -561,7 +568,7 @@ def ask_all(*args: str) -> dict:
 
 
 def status(a) -> int:
-    r = ask_all("report", str(a.hours))
+    r = _jobs().look(sys.modules[__name__], a.hours)["machines"]
     if a.json:
         print(json.dumps(r, indent=1))
         return 0
@@ -852,7 +859,7 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     try:
         if a.do in ("board", "result"):
-            return getattr(_board(), a.do)(a, sys.modules[__name__])
+            return (_board().board if a.do == "board" else _jobs().result)(a, sys.modules[__name__])
         try:
             _board().ensure()
         except Exception as e:  # noqa: BLE001  the page is never a reason not to train
