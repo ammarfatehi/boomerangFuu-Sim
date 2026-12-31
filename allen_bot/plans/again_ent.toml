@@ -14,7 +14,8 @@ practice = 1
 
 [all]
 LAMBDA = 0.80
-args = "--dash-right"
+OLD_INPUTS = "compared with RIGHT_7 to 9 of the plan again, trained before --body-route"
+args = "--dash-right --map-truth --dash-clock --seat-input --push-input --edge-input --true-critic"
 
 [arms.ENT10]
 seeds = [7, 8, 9]
