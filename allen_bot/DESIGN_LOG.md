@@ -5750,7 +5750,15 @@ Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the dis
 | the enemy has a shield | 44.3, 49.2, 48.9 = 47.5 | 49.3, 51.3, 51.4 = 50.7 | deaf is 3.2 better, in 3 of 3 |
 | we have one | 86.1, 87.2, 86.7 = 86.7 | 85.1, 88.5, 87.9 = 87.2 | level |
 | nobody | 65.6, 70.4, 69.9 = 68.6 | | |
-The mark was that the deaf copies lose 3 or more against a shielded enemy: missed, they do a little better. `--shield-input` stays out of the standard inputs. Whether the PRACTICE with shields helps (5 or more above BASE) waits for BASE of q_mix.
+The mark was that the deaf copies lose 3 or more against a shielded enemy: missed, they do a little better. `--shield-input` stays out of the standard inputs. The practice with shields: below.
+
+**The practice with shields, result (2026-12-31): not shown to help either, mark missed.** BASE = q_mix BASE_1 to 3 (never a shield), same rounds:
+| | BASE | SHD | SHD deaf |
+|---|---|---|---|
+| the enemy has a shield | 46.5, 48.1, 50.7 = 48.4 | 47.5 | 50.7 |
+| we have it | 87.2, 82.5, 83.1 = 84.3 | 86.7 | 87.2 |
+| nobody | 66.5, 62.5, 64.3 = 64.4 | 68.6 | not played |
+Against a shielded enemy SHD is -1.0 (its deaf copies +2.2), the mark was +5. **Limit:** not a clean pair: SHD trained 6M (averages of 4M, 5M, 6M), BASE 4M. The extra steps should favour SHD, and it still missed. For the same reason the +4.2 without shields is NOT credited to the practice. No shield rounds in the recipe.
 
 **Question 5, result (2026-12-31): told the enemy's style as an autoencoder's 3 numbers, it plays no better.** 10M, average of 8M, 9M and 10M, whole rounds won, a pair 240 (strangers), 480 (exam), 96 (known), seed 9900000. SC10 = the controls of D255 at the same age.
 | | ten strangers | exam three | the known ones |
