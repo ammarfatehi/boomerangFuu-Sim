@@ -5526,6 +5526,15 @@ Dashes .4 to 3.8 a round, so the price is .00 to .04, below the pay except again
 **Marks, against PC_s55 as for the map, 288 rounds, the average of 6M, 7M and the end:**
 1. right weapon the largest share of its kills; 2. under 25 dashes a minute over whole rounds; 3. WT_far: under half of its kills from within 4.5 units, WT_near: half or more; 4. 45% or more, draw = half;
 5. **from behind a wall: at least half of its kills by that weapon have a share of .5 or more.** (Starts: GA_pat 16%, SK_118 24%, CT_many 56%; typical 5 to 15%; Allen 5 of the 10, 4 of 5 against ALW_1.) WT_near starts above that line, so it must reach 70%, else the pay did nothing and CT_many itself is the bot for that box.
+**Result of the three (2026-12-30):**
+| bot | kills with | dashes/min | within 4.5 | from behind a wall (start) | on Maze | against PC_s55 | against ALW_1 (start) |
+|---|---|---|---|---|---|---|---|
+| WS_pat | slash 100% | 6 | 100% | 49% of 293 (16) | 50% | 90% | 61% (11) |
+| WT_far | thrown 98% | 23 | 6% | 73% of 198 (24) | 69% | 73% | 32% (18) |
+| WT_near | thrown 100% | 8 | 98% | 88% of 314 (56) | 89% | 88% | 40% (27) |
+Wins without draws. WT_far and WT_near pass every mark, WS_pat misses mark 5 by one point of a hundred (144 of 293) and is the first practice bot that beats ALW_1. Bounces 0 to 3%.
+**Against ALW_1 it looks different** (recorded apart, 115 to 198 rounds): WS_pat 75% of 127 slash kills from behind a wall; the throwers much less, WT_far 29% of 31, WT_near 37% of 38, few kills: ALW_1 does not walk into their walls, so their marks hold for PC_s55 only.
+Nine of WS_pat's, WT_far's and WT_near's wins against ALW_1 are on the laptop under Replays (picked: only wins from behind a wall).
 **A fourth, WB_maze, for the bounces (SPEC_WALLS row 5), written before its run:** starts from RQ_few, since the two throwers do not bounce. RQ_few would have earned next to nothing from `wall_far` and `wall_close` (.00 to .03 a round), so it has its own pay, `wall_bank`: a kill by its disc on the way out after a bounce (the simulator's count: a parry or another disc is a bounce too) brings half of .9, the other half by the share behind a useful wall. Pay a round: PC_s55 .06, SB_117 .09, main2 .12, main0 .07, main1 .07, SK_119 .03, ALW_1 .04; dashes 1.6 to 3.0 a round, price .02 to .03; so above the price against all but SK_119, equal there and near it for ALW_1. Counted again with other code: 476 rounds, no wrong pay; the picture and the simulator agree on 58 of 70 bounced kills. Laptop, `~/src/bfu-wal`, 8M, seed 734, else as the three.
 **Marks for WB_maze, same rounds as the others:** under 25 dashes a minute; 45% or more against PC_s55; at least 40% of all its kills by a disc on the way out that had bounced (RQ_few 22%: 70 of about 317); on Maze reported apart.
 Reported beside it: the same on Maze, rounds won against ALW_1 (GA_pat 10%, SK_118 and CT_many to be played), how many kills came off a wall. One run each, so a pass is a pass for the bot, not a proof for the pay.
