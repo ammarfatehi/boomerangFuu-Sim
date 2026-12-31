@@ -1,4 +1,6 @@
 """The ticks in Rust (`_sim_core.AllenTick`, fasttick.py) are the numpy ones to the last bit: two envs with the same seed and the same buttons, one of each, in step."""
+import os
+
 import numpy as np
 import pytest
 
@@ -7,6 +9,7 @@ from allen_bot.env import BIASES
 from allen_bot.situations import GRID2
 from allen_bot.test_fastinputs import ALL, EVENT, same
 
+os.environ.setdefault("ALLEN_WALL_BUILD", "1")  # the wall pays need their table (walltab.py)
 pytestmark = pytest.mark.skipif(not fasttick.available(), reason="_sim_core built without AllenTick, or its exp is not numpy's here")
 BASE = dict(learner_seats=1, active_players=2, oob_feats=True, path_feats=True, grid_feats=True, recall_feats=True, menu=True, true_inputs=True)
 W = dict(win=1.0, kill=.7, death=-.3, unarmed_death=-.15, parry=.1, throw_cost=-.03, w_armed=.15, w_aim=.05, w_danger=.3)

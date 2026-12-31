@@ -59,3 +59,9 @@ def test_the_env_pays_the_right_kill(monkeypatch):
     # slash; disc from 5, 6, 3.5; the disc was coming back; from 9; from 9 with a wall still between; the map; not my kill
     np.testing.assert_allclose(e._bias_pay(stats, np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, fin)[:, 0], [50, .25 * (5 + .4), 2.5, .25, 0, 2.5, 5, 0, 0], atol=1e-3)
     e._bias_pay(np.zeros_like(stats), np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, ~fin); assert not e.sand.ring.any()  # a new round starts from nothing
+
+
+def test_a_missing_table_stops_the_run(monkeypatch, tmp_path):
+    monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); monkeypatch.delenv("ALLEN_WALL_BUILD", raising=False); i, a, e = _room(BORDER); w = type("w", (), dict(seg_a=a, seg_dir=e / 10, seg_len=np.full(4, 10.0)))
+    with pytest.raises(SystemExit, match="not there yet"): W.WallTable([i], [i["wh"]], [w])
+    monkeypatch.setenv("ALLEN_WALL_BUILD", "1"); t = W.WallTable([i], [i["wh"]], [w]); monkeypatch.delenv("ALLEN_WALL_BUILD"); assert np.array_equal(W.WallTable([i], [i["wh"]], [w]).T[0], t.T[0])  # built once, then read

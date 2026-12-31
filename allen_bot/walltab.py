@@ -81,6 +81,8 @@ class WallTable:
             a, e = np.asarray(w.seg_a), np.asarray(w.seg_dir) * np.asarray(w.seg_len)[:, None]; i = dict(wh=[float(x) for x in wh], center=[float(x) for x in mi["center"]], solid_walls=mi.get("solid_walls") or [], lethal_hazards=mi.get("lethal_hazards") or [])
             h = hashlib.sha1(json.dumps(i, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode()); h.update(a.tobytes() + e.tobytes() + Path(__file__).read_bytes().replace(b"\r\n", b"\n")); f = root / f"wall_{h.hexdigest()}.npy"
             if not f.exists():
+                if os.environ.get("ALLEN_WALL_BUILD") != "1":  # never in a worker: on the CPU it takes many minutes, six at a time
+                    raise SystemExit("the table of walls for one of these maps is not there yet: run  ALLEN_WALL_BUILD=1 python -m allen_bot.walltab  once, with the same ALLEN_ARENAS")
                 t = build(i, a, e); root.mkdir(parents=True, exist_ok=True)
                 with tempfile.NamedTemporaryFile(dir=root, suffix=".tmp", delete=False) as g: np.save(g, t)
                 os.replace(g.name, f)
@@ -140,5 +142,5 @@ class Sandwich:
 if __name__ == "__main__":
     import time
     from allen_bot.env import AllenVecEnv
-    t = time.time(); env = AllenVecEnv(num_envs=2, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2); T = WallTable(env.arena_infos, env.arena_wh, env.arena_walls)
+    os.environ["ALLEN_WALL_BUILD"] = "1"; t = time.time(); env = AllenVecEnv(num_envs=2, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2); T = WallTable(env.arena_infos, env.arena_wh, env.arena_walls)
     print("built or read in %.0f s," % (time.time() - t), [x.shape for x in T.T], "%.0f MB" % (sum(x.nbytes for x in T.T) / 1e6))
