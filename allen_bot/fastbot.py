@@ -100,6 +100,11 @@ class Fast:
             fastinputs.attach(b.fe, b.rec, live)
             if "actor_enc.edge_input" in b.w:
                 live.fast.edge(live)  # now, and not during the first decision
+            if live.fast is not None and getattr(b._zonenav, "ways", None) is not None:  # Speed 22: the same for the arrow and the navigator
+                bare = b._zonenav.ways.no_pots(live)
+                b._zonenav.ways.rust(live)
+                if b.goals_on and b._goals.body:
+                    b._goals.t[0]._rust(bare)
         self.maps = self.seen.get(key)
         if self.maps is None and b._mapgrid is not None and isinstance(b._zonenav, fastfeat.FastZoneNav):
             self.maps = fastfeat.make(b._mapgrid, b._zonenav), b._zonenav  # the first knows the second only weakly

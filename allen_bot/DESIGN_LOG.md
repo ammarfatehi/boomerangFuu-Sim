@@ -6279,3 +6279,12 @@ Allen: "If the bot devolves into a different form of playstyle, but it ends up p
 **For the close calls, before their rounds:** the four new seeds alone count, same 5 points.
 **Close calls, result (seeds 51 to 54):** RFFO3 60.9 (92 52 39) against RE_many 55.2 and ST_far 52.8: 5.7 above, in as RMFO; ST_far, RE_many, ST_pat, SA_117 out. DMCW3 64.9 against WT_near 60.8: 4.1, not enough, WT_near stays.
 **The empty box recall few far open (D281):** RFFO4 on these seeds: 68% against PC_s55, 21 dashes, 37% close, 52.8 over the three. It fits, in as RFFO.
+
+## Speed 22 (2026-12-31): the arrow that never leads into a corner, and the navigator, in compiled code (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** `--body-route` (D272) is a standard input since today, and router nets have the navigator with steps as wide as his body as well. Both ran in numpy: with them a game step of 256 players took 2 and 4 times as long as without.
+Most of it was one question asked thousands of times, "can his body walk there in a straight line", five or 25 lines at once although the first is free nearly always, and a new search over the whole map for every quarter of a unit the enemy moves.
+1. **`sim_core/src/allen_ways.rs`**: `Ways.clear`, `_disc` with `_goal`, `_next`; `Routes.stand`, `meet`, `first`, `sides` (cover, clear shot, the three ways away from him); `dashahead.reach`. Lines are looked at one after the other, the best first, until one is free.
+2. **A search is kept per cell, not per place** (the way to a place is the least of the ways to the 3 or 4 cells from which he reaches it), as numbers of straight and slanted steps, so that no sum depends on the order. The distance tables lie in memory with the goal first: the 25 cells around him are next to each other.
+3. The tables of the navigator (`Routes`, body=True) are made with it too: a worker of a router training was busy with them for 30 to 40 s at its start, now 6.
+**The same results:** the numpy code stays as it was and is what Rust has to say, to the bit (`test_fastways.py`: all 6 maps and crate_yard, gates in their places and on the way between them, pots whole and broken, places in the water and off the map, the area that stays). `ALLEN_FAST_WAYS=0` runs numpy.
+The match bot uses it wherever it uses our compiled inputs; a bot with an older build runs numpy, with the same numbers.

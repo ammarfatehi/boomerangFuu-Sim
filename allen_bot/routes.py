@@ -83,7 +83,7 @@ class Routes:
         self.S = np.stack([self._sight(g) for g in ok])
         self.fits = self._body_sight(ok[:, at[:, 0], at[:, 1]]) if body else self.S
         jumps = np.full((n, DIRS), -1) if walk_only else self._jumps(mi, base, x0, y0, walls, moving, crate)  # landing cell or -1
-        self.D = self._dist(at, ok, pen, jumps, go)
+        self.D = np.ascontiguousarray(self._dist(at, ok, pen, jumps, go))
         self._steps(gap, pen, jumps)
         near = np.where(self.ok[:, None], np.linalg.norm(self._grid_xy()[None, :, None] - self.cells[None, None], axis=-1), np.inf)
         self.of = near.argmin(-1)  # (C, grid cells) -> nearest cell he can stand on
@@ -174,6 +174,17 @@ class Routes:
         S[:, np.arange(self.n), np.arange(self.n)] = True
         return S
 
+    def _rust(self, live):
+        """Speed 22: `stand`, `meet` and `first` in Rust (allen_ways.rs) for a LiveMap that is asked there too -> (AllenSteps, AllenWays, AllenPath), else None: the numpy code, which is what it has to say"""
+        w = self._ways.rust(live)
+        if w is None:
+            return None
+        if not hasattr(self, "_core"):
+            from allen_bot.rustcore import core
+            self._around(np.zeros((1, 2), np.float32)); mean = np.where(np.arange(256)[:, None] >> np.arange(8) & 1, np.float32(CRATE_COST / 2.5), np.float32(0)).mean(-1)
+            self._core = core().AllenSteps(tuple(self.org.tolist()), self.shape, *(np.ascontiguousarray(x) for x in (self.cells, self.ok, self.D, self.S, self.way, self.kind, self._win, self.of, self.pic > 0, self.in_crate)), mean.tolist())
+        return self._core, w, live.fast.core
+
     def _around(self, p):
         """The 25 cells around places p (K, 2): numbers (K, 25), n = there is none"""
         if not hasattr(self, "_win"):
@@ -202,12 +213,16 @@ class Routes:
 
     def stand(self, c, live, rows, me):
         """D272: (K,) the cell he stands in: the nearest one his body can walk straight to; and the lines looked at, for `first`. live: LiveMap with every pot broken"""
+        f = self._rust(live)
+        if f: i, *lines = f[0].stand(f[1], f[2], np.ascontiguousarray(c, np.int64), np.ascontiguousarray(rows, np.int64), np.ascontiguousarray(me, np.float32)); return i, tuple(lines)
         k = self._around(me); q = np.minimum(k, self.n - 1); s = np.where((k < self.n) & self.ok[c[:, None], q], np.linalg.norm(self.cells[q] - me[:, None], axis=-1), np.inf)
         lines = np.zeros(k.shape, bool), np.zeros(k.shape, bool); b, _ = self._best(s[..., None].astype(np.float32), live, rows, me, q, lines)
         return np.where(b[:, 0] >= 0, q[np.arange(len(me)), b[:, 0]], self.cell(c, me)), lines
 
     def meet(self, c, i, live, rows, q, reach):
         """D272: (K,) the cell to walk to from cell i for a thing at q (K, 2): the nearest by walking from which he is within reach of it, or can walk straight on until he is; else as before"""
+        f = self._rust(live)
+        if f: return f[0].meet(f[1], f[2], np.ascontiguousarray(c, np.int64), np.ascontiguousarray(i, np.int64), np.ascontiguousarray(rows, np.int64), np.ascontiguousarray(q, np.float32), reach)
         k = self._around(q); z = np.minimum(k, self.n - 1); far = np.linalg.norm(self.cells[z] - q[:, None], axis=-1); own = np.where((k < self.n) & self.ok[c[:, None], z], self.D[c[:, None], i[:, None], z], np.inf)
         s = np.where(far <= reach, own + far, np.inf); out = np.where(np.isfinite(s.min(1)), z[np.arange(len(q)), s.argmin(1)], -1); r = np.nonzero(out < 0)[0]
         if len(r):
@@ -215,19 +230,31 @@ class Routes:
             s = s[r]; out[r] = np.where(np.isfinite(s.min(1)), z[r, s.argmin(1)], self.cell(c[r], q[r]))
         return out
 
+    def sides(self, c, i, f, live, me, foe, chosen, calm, reach):
+        """The places that depend on where he (cell f, at foe) stands -> cells (K, 5) and is there one (K, 5): cover, a clear shot, away from him, away to the left and to the right (Goals.refresh has the numpy code), None: ask there"""
+        r = self._rust(live) if me.dtype == foe.dtype == np.float32 else None
+        return r and r[0].sides(*(np.ascontiguousarray(x, np.int64) for x in (c, i, f)), np.ascontiguousarray(me), np.ascontiguousarray(foe), np.ascontiguousarray(chosen, np.int64), np.ascontiguousarray(calm, bool), reach)
+
     def first(self, c, i, live, rows, me, to, on, lines):
         """D272: from where he stands, me (K, 2) in cell i, to the cells to (K, G), where on (K, G) -> the next point (K, G, 2), its kind, how far it is in all. As _steps, but every step is one his body
         can take from here: what is left gets shorter by each step he takes, so he never sticks. A jump only from where it holds; else to the middle of his cell first."""
+        f = self._rust(live)
+        if f:
+            p, kind, cost, far = f[0].first(f[1], f[2], *(np.ascontiguousarray(x, np.int64) for x in (c, i, rows)), np.ascontiguousarray(me, np.float32), np.ascontiguousarray(to, np.int64), np.ascontiguousarray(on, bool), *lines)
+            return self._jump_first(c, i, live, rows, me, to, on, p, kind, cost, far)
         n, K, G = self.n, *to.shape; C, I = c[:, None], i[:, None]; k = self._around(me); z = np.minimum(k, n - 1); d = np.linalg.norm(self.cells[z] - me[:, None], axis=-1)
         D = np.where(((k < n) & self.ok[C, z])[..., None], self.D[c[:, None, None], z[..., None], to[:, None]], np.inf)
         s = (0.98 * d + self._through(me, z)).astype(np.float32)[..., None] + D; s[(d < 0.02)[..., None] & (D > 0)] = np.inf; s = np.where(on[:, None], s, np.inf).astype(np.float32)
         b, cost = self._best(s, live, rows, me, z, lines); p = self.cells[np.where(b >= 0, np.take_along_axis(z, np.maximum(b, 0), 1), self.way[C, I, to])].copy(); kind = self.kind[C, I, to].copy()
-        cost = np.where(b >= 0, cost, self.D[C, I, to]); r, g = np.nonzero((kind == JUMP) & on)
+        return self._jump_first(c, i, live, rows, me, to, on, p, kind, np.where(b >= 0, cost, self.D[C, I, to]), self.D[C, I, to])
+
+    def _jump_first(self, c, i, live, rows, me, to, on, p, kind, cost, far):
+        """The jumps of `first`"""
+        r, g = np.nonzero((kind == JUMP) & on)
         if len(r):
             land = self.cells[self.way[c[r], i[r], to[r, g]]]; y = (np.linalg.norm(self.cells[i[r]] - me[r], axis=-1) < 0.25) | self._holds(live, rows[r], me[r], land)
             p[r, g] = np.where(y[:, None], land, self.cells[i[r]]); kind[r[~y], g[~y]] = WALK_
-        cost = np.where(kind == WALK_, cost, self.D[C, I, to])
-        return p, kind, cost
+        return p, kind, np.where(kind == WALK_, cost, far)
 
     def _through(self, p, z):
         """What the crates cost on the straight lines from p (K, 2) to the cells z (K, 25): in body mode a crate costs by the length walked in its cells, in the tables too: so what is left only shrinks as he walks"""

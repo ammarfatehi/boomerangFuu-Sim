@@ -12,7 +12,7 @@ const NONE: f32 = 6.0; // pushes.NONE
 const LOOKS: usize = 15; // dashahead
 const CHUNK: usize = 5;
 const REACH: f32 = 4.0; // edges
-const DASH_BOX: f32 = 8.0; // SAFE_AT looks 6.8 far, a dash of 15 ticks goes 5.7; then the body, .5
+pub(crate) const DASH_BOX: f32 = 8.0; // SAFE_AT looks 6.8 far, a dash of 15 ticks goes 5.7; then the body, .5
 const FLY_BOX: f32 = 7.5; // half a unit, 6 on, the body
 
 #[inline]
@@ -77,7 +77,7 @@ pub struct AllenEdge {
 
 impl AllenEdge {
     /// dashahead._slide -> (where he meets it, way until then, direction after, way after)
-    fn slide(w: &Walls, row: usize, p: V2, u: V2, far: f32) -> (V2, f32, V2, f32) {
+    pub(crate) fn slide(w: &Walls, row: usize, p: V2, u: V2, far: f32) -> (V2, f32, V2, f32) {
         let h = w.cast(row, p, u, far, 0.5);
         if !h.hit {
             return (add(p, mul(u, far)), far, u, 0.0);

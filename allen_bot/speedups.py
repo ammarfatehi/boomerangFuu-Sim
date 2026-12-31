@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-LEVEL = 21  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
+LEVEL = 22  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
 HERE = Path(__file__).resolve().parent
 
 
@@ -40,8 +40,10 @@ def check(rust: bool = False) -> None:
                          "Bring the folder up to date with allen_bot/pcsync.sh or macsync.sh (ALLEN_OLD_CODE=1: train on it on purpose).")
     if rust:
         from allen_bot import fastnet, fastpath
-        if not (fastpath.available() and fastnet.available()):
-            raise SystemExit(f"SLOW SIMULATOR, training not started: fast paths {fastpath.available()}, fast nets {fastnet.available()}. "
+        from allen_bot.rustcore import core
+        ways = hasattr(core(), "AllenWays")  # Speed 22
+        if not (fastpath.available() and fastnet.available() and ways):
+            raise SystemExit(f"SLOW SIMULATOR, training not started: fast paths {fastpath.available()}, fast nets {fastnet.available()}, fast ways {ways}. "
                              "Build it (pcsync.sh NAME sim) or copy bfu_sim/_sim_core*.so from a folder that has it (ALLEN_OLD_CODE=1: train like this on purpose).")
 
 
