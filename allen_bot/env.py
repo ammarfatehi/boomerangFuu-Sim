@@ -49,7 +49,8 @@ SLASH_CD_S = 0.66
 # D156: pay per kill by disc / by slash, per parry, throw, dash, slash, and per second closer than BIAS_NEAR / further than BIAS_FAR;
 # combo (D157): per kill by disc of an enemy that was stunned when it hit;
 # back_kill (D157): per kill by our own disc on its way back to us; stun (D208): each time the enemy gets stunned, by whatever
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *CLOSE, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
@@ -169,6 +170,7 @@ class AllenVecEnv:
         self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
         self._stun0 = np.zeros((num_envs, self.active_players - learner_seats), bool)
         self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
+        self._apart = np.full((num_envs, learner_seats), 99.0, np.float32)  # how far away the nearest enemy was one tick ago, for CLOSE
         self.grid = bool(self.bias.pop("grid", 0))  # D211: every key is a term of situations.py
         if self.grid and not hasattr(VecSimCore, "get_tick_extra"):
             raise RuntimeError("--bias grid=1 needs the simulator of this branch (get_tick_extra, D214): build it")
@@ -733,11 +735,17 @@ class AllenVecEnv:
             hit = (stats[:, L:self.active_players, 5] > 0) & self._was_stunned[:, L:self.active_players]
             add("combo", killed & hit.any(1)[:, None])
             self._was_stunned = np.where(live[:, None], obs2[:, :, 11] > 0.5, self._was_stunned)
-        if "back_kill" in b:
-            add("back_kill", killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None] & self._was_back)
+        if "back_kill" in b or set(CLOSE) & set(b):
+            hit, near = killed & (stats[:, L:self.active_players, 5] > 0).any(1)[:, None], np.clip((6.0 - self._apart) / 2.5, 0.0, 1.0)
+            for k, x in (("back_kill", hit & self._was_back), ("back_close", hit * self._was_back * near), ("out_close", hit * ~self._was_back * near)):
+                if k in b:
+                    add(k, x)
             d = obs2[:, :L, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(self.N, L, N_DISC, V2_DISC_W)
             back = ((d[..., 6] > 0.5) & (d[..., 7] > 0.5) & (d[..., 9] > 0.5)).any(-1)
             self._was_back = np.where(live[:, None], back, self._was_back)
+            if set(CLOSE) & set(b):
+                pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
+                self._apart = np.where(live[:, None], np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1), self._apart)
         for k, col in (("parry", 8), ("throw", 12), ("dash", 13), ("slash", 14)):
             if k in b:
                 add(k, stats[:, :L, col] * alive_now)
