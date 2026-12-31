@@ -6450,6 +6450,25 @@ As ALN (50.0 and 56.0 at 3M), but ALN came back to 66 and 63 by 20M and flagship
 
 **Not the cause: time wasted on weak bots** (asked by the main session after D287). `--pool-live` did its work: from 20M on, the 10 enemies it beats in 80% or more had 6% of the time, the 22 it beats in less than 65% had 46%; time and wins go together with r = -.75 (0 to 3M) to -.95. In the first 3M two thirds of the time went to 44 bots that beat it: there it learned them, and lost the three outside bots.
 
+**First look at the cure (written down only, no mark was set; `bfu-bigbatch/out/cure.json`, 240 rounds a pair, seed 9900000):**
+| half of the time for the practice bots | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| SMALL at 3M, mean of 3 | 71 | 58 | 49 | 59.3 |
+| SMALL at 5M (58.3, 66.2, 60.6) | 77 | 64 | 45 | 61.7 |
+| BIG at 5M (60.3, 63.6, 61.3) | 78 | 57 | 50 | 61.7 |
+| flagship 1 at 3M (6% of the time) | 50 | 51 | 49 | 49.8 |
+
+So with half of the time it falls to about 60 and not to 50. Not all of that has to be the practice share: SMALL is the normal size, and it has the navigator and --body-route, which flagship 1 had not. And it still falls: the start net PC_s55 has 71.6 (picked by this exam), the same recipe without a league 67.9.
+BIG and SMALL are level here, while on the eight league bots BIG is 8.6 lower. The marks were set on the eight, so BIG stays out.
+Checked on the way: `+right` in a name changes nothing for our own nets (SMALL_1 with and without it: 720 of 720 rounds the same), so the scores of flagship 1, made without it, stand.
+
+**Flagship from scratch, plan `flag_new`, marks before the run** (exam = Ammar, Chiraag, Self-play A, 480 rounds each, never trained on, at 20M and at 40M): 384 games, 4x net, 40M steps from nothing, half of the time for the practice bots.
+- Healthy: 64.3 or more at 40M, that is not clearly under 67.9 (the same recipe without a league, not picked). Then flagship 2 can be talked about.
+- The same illness: 57.3 or less, not clearly above the 53.7 of flagship 1. Then the fall was not the switch from seven enemies to eighty, and not the practice share.
+- Between: better, not healthy.
+- 20M against 40M: 3.6 or more apart, or the second half is not needed.
+**What it cannot say:** one run. Runs from nothing scatter by 5.5 points and up to 9.6 (D284), so a result near a mark is no answer. And it differs from flagship 1 in three things at once (start, practice share, navigator): it says whether the flagship is healthy, not which of them did it.
+
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
 1. `goals.kept` now keeps both kinds. The name of the file is a sum over the map and every file that takes part (with body: routes, nav, ways, livemap, zonenav, mapgrid, physics), so changed code never reads old tables.
