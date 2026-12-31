@@ -6174,3 +6174,21 @@ Allen: "we should be using the autorouter navigator" (IDEAS row 171). D278 left 
 - ED 2.9 or more under NO: it stays out, and row 171 is answered with no for this navigator.
 - Between: no gain shown. Then the price counts, about 2 ms more per decision (D272), and it is Allen's call.
 **What it cannot say:** whether it helps a net that goes on from ALW_1 (a router cannot be put into a finished net), or after 40M steps.
+
+## D285 (2026-12-31): The auto router taught again, from many bots
+Allen: "Shall we keep the auto router off policy and just train it a lot more?", then "Yeah do it. Let's help it generalize with a lot of bot data" (IDEAS row 187).
+
+**Why again, and why not only more of the same.** `own_1.pt` (D187) learned from 34,000 moments of one weak net that was locked 86% of the time (D195), against five enemies, with a value counted for the dead (D275). More of the same did little: rating +.038 with a quarter of them, +.045 with all.
+**What is new.**
+- **Who walks:** NT_7, NT_8, NL_7, NL_8 of D267, each at 2, 4 and 6M: healthy nets that do go where they are sent, and a router has to lead a bot from its first steps on. How much of a full walk they make towards a random place: NT .32 to .36, NL .38 to .41. ED .18 and .24, and not at all "away", so ED and ES stay out.
+- **Against whom:** 64 enemies: 58 of our league and six practice bots. Before: five.
+- They get the standard inputs first (`standard.taught`), so the router learns to read them, and the corrected navigator (D272).
+- Six places a moment instead of all 13, always his own choice, the enemy and his disc: twice the moments for the same time. `placerec.py`; the rating as before: what he earned in 2 s and the value his own judge gives the end; dead is 0.
+**Kept away from it:** the eight bots of `router4`'s score, and eight others for the checks below (WS_pat, MMCO, DMFW, RE_many, GP_walk, RW_81, WB_maze, C3). NT_9 and NL_9 walk only in the checks. The tournament bots are refused by the recorder.
+
+**Marks, before any data.**
+1. **On recordings** (NT_9 and NL_9 at 3 and 6M against the eight others, all places tried): its best place is rated +.03 or more over the bot's own choice, clear of 0, and above `own_1` and "the enemy, or its own disc" (ED) on the same moments, clear of 0.
+2. **Does the crowd help?** The same number of moments from 8 enemies instead of 64, and a quarter and half of all: tells whether more enemies or more moments do it. No mark, it decides what to record next.
+3. **Real rounds:** put into NT_9 and NL_9 in place of their own router, 1,280 rounds each way against the eight others: 2 points or more over ED, clear of 0. `own_1` plays along.
+4. **Only if 3 passes: the real question**, from scratch as `router4` (6M, seeds 7 to 11, same score) with the new router against ED and NO of `router4`: 2.9 or more over ED, the same margin as there.
+If 1 or 3 fails, no training is spent on it.
