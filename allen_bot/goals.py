@@ -83,7 +83,7 @@ class Goals:
         self.jump[:], self.lever[:], self.crate[:] = False, -1, False
         if self.body:
             from allen_bot.ways import PICKUP, REACH as MEET, Ways
-            live = Ways.no_pots(walls); me = me.astype(np.float32)  # pots are to be slashed: the flag says when
+            live = Ways.no_pots(walls); me = me.astype(np.float32); self.then = live, []  # pots are to be slashed: the flag says when. then: for pay()
         for a in np.unique(ai):
             t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); (i, lines) = t.stand(c, live, m, me[m]) if self.body else (t.cell(c, me[m]), None); f = t.cell(c, foe[m]); j = np.arange(len(m))
             own, his, see = t.D[c, i], t.D[c, f], t.S[c, f]
@@ -112,7 +112,7 @@ class Goals:
                 to[:, SPOT + k], o[:, SPOT + k] = s, ~sudden[m]
             d = own[j[:, None], to]; o &= np.isfinite(d); o[:, CENTER] = True  # so there is always one
             at_[m] = t.cells[to]; at_[m, ENEMY], at_[m, DISC] = foe[m], disc[m]
-            if self.body: p, kind, d = t.first(c, i, live, m, me[m], to, o, lines)
+            if self.body: p, kind, d = t.first(c, i, live, m, me[m], to, o, lines); self.then[1].append((t, c, m, to))
             else: p = t.cells[t.way[c[:, None], i[:, None], to]].copy(); kind = t.kind[c[:, None], i[:, None], to]
             self.jump[m] = (kind == JUMP) & o; here = np.full(len(m), -1)
             for s in range(len(t.levers)):
@@ -161,7 +161,14 @@ class Goals:
         The route is that of the place he was shown: the move was chosen together with the new place, so it could not know it yet."""
         i = np.arange(self.M); p = self.next[i, self.seen]
         d = np.linalg.norm(self.me - p, axis=-1) - np.linalg.norm(now - p, axis=-1)
-        d = np.clip(d / WALK, -1.0, 1.0); g = np.maximum(self.seen, 0)
+        g = np.maximum(self.seen, 0)
+        if self.body:  # how much shorter all of the way there is, not only the line to the next point: with that, to and fro around a corner was paid without end (D272). Before a jump or at a lever: the line
+            live, groups = self.then; now = now.astype(np.float32); real = (self.seen >= 0) & ~self.jump[i, g] & (self.lever[i, g] < 0)
+            for t, c, m, to in groups:
+                k = np.nonzero(real[m])[0]; r = m[k]
+                if len(k):
+                    at, lines = t.stand(c[k], live, r, now[r]); z = to[k, self.seen[r]][:, None]; left = t.first(c[k], at, live, r, now[r], z, np.ones(z.shape, bool), lines)[2][:, 0]; y = np.isfinite(left); d[r[y]] = (self.dist[r, self.seen[r]] - left)[y]
+        d = np.clip(d / WALK, -1.0, 1.0)
         if sw is not None:  # the lever or crate the way needed: worth a full walk
             lv = self.lever[i, g]; hit = (lv >= 0) & (sw[i, np.maximum(lv, 0)] > self.sw[i, np.maximum(lv, 0)] + 1e-3)
             d = np.where(hit | self.crate[i, g] & (pb.sum(1) > self.pb.sum(1)), 1.0, d)

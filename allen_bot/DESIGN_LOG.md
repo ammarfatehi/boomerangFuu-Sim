@@ -5711,6 +5711,11 @@ Allen: "yes close the gap to 0%" (IDEAS row 180), after D270 had shown that who 
 
 **What it costs.** For 512 players (processor time, on moments far apart): the arrow 14 ms more per decision, the navigator 57 instead of 23. In a match .5 ms and about 2 ms more per decision (numpy, PC busy): a bot with a router is then at 5.6 on Maze and 9.4 on Pinball, where it was at 7.1 already; the limit we set ourselves is 5. A quick look at a picture before each line was tried: the same answers, no faster, taken out.
 
+**The walking pay** (asked for by the main session). Pushing at a wall pays nothing, before and now. But two things were paid that should not be:
+- On Maze 6 of 400 who followed the old navigator to the letter stood in a corner, and trembling there earned them half of what a steady walk earns. Gone, because nobody sticks.
+- A step around a corner and back again was paid: the pay was how much closer he came to the next point, and the next point changes on the way. In 105 of 2,354 places (six maps, the best of 16 directions) that gave more than .1 of a full walk per decision, without end, in 14 more than .4.
+With the switch the pay is now how much shorter all of the way that is left became, so there and back is zero: 13 and 1 of 2,341 places, and who walks the way he is shown still gets .98. Before a jump or at a lever it is the line as before. About 4 to 5 ms more per decision for 400 players on the laptop. Whether any of our nets used this leak was not looked at.
+
 **Not shown yet:** that a bot wins more with it. Until then it is not among the standard inputs.
 
 ## D273 (2026-12-31): Six open questions, five tests
