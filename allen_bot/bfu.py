@@ -72,8 +72,8 @@ HELP = {
   [score]                             # may be left out: then the usual exam (ammar, chiraag, ian, 480 rounds, the mean of the last 3 nets). score = false: none
   vs = "ammar,chiraag,ian"
 
-It checks the machine (reachable, charger, memory), makes the folder with exactly your last commit, copies the nets, shows what differs between the arms, trains every arm for a moment and
-looks whether it trained what was asked, then starts all runs in the line of the machine. The laptop is kept awake, and halts while its charger is out. At the end it plays the exam.
+It checks the machine (reachable, battery), makes the folder with exactly your last commit, copies the nets, shows what differs between the arms, trains every arm for a moment and
+looks whether it trained what was asked, then starts all runs in the line of the machine. The laptop is kept awake, and pauses at 50% battery until its charger is back. At the end it plays the exam.
 --check: everything up to the start, and stops there. Put plans into allen_bot/plans/ and commit them: they are the record of a run. The same plan again goes on where it broke off.
 Run it in the background (it can take 15 minutes until a run has its turn). Exit 0: trains. 1: not started, and why. 3: all fine but still waiting in line.""",
     "wait": """bfu wait PLAN [--minutes 600]      exit 0: done, 1: something is wrong (it says what), 3: the time is over. Start it in the background and do something else.""",
@@ -302,8 +302,10 @@ def start(a) -> int:
     except Bad:
         pass
     r = there(m, "report")
-    if not r["charger"]:
-        raise Bad(f"the laptop runs on its battery ({r.get('battery')}%): plug it in first")
+    if r["empty"]:
+        raise Bad(f"the laptop is without its charger, at {r['battery']}%: it trains only above 50%")
+    if r["battery"] is not None:
+        say(f"note: the laptop is without its charger, at {r['battery']}%. At 50% it pauses until the charger is back; full load takes about 1% in 1.3 min")
     local = {k: k.split(":", 1)[-1] if k.startswith(("past:", m + ":")) else k for x in plan["runs"].values() for k in [*x["pool"], str(x["env"].get("INIT", ""))]}
     paths = {q for q in (re.sub(rf"^{m}:", "", q) for q in local.values()) if re.match(r"(~|/).*\.(pt|npz)$", q)}
     if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo '{q}'" for q in sorted(paths)))).split()):
@@ -419,7 +421,7 @@ def line(x: dict) -> str:
 
 def show(m: str, r: dict, hours: float) -> str:
     now = time.time()
-    head = f"{m.upper():7s} " + ", ".join(x for x in (f"{r['free_gb']} GB free" if r["free_gb"] is not None else "", "" if not r["mac"] else "on its charger" if r["charger"] else f"ON BATTERY {r.get('battery')}%",
+    head = f"{m.upper():7s} " + ", ".join(x for x in (f"{r['free_gb']} GB free" if r["free_gb"] is not None else "", "" if not r["mac"] else "on its charger" if r["battery"] is None else f"on battery, {r['battery']}% (trainings pause at 50%)",
                                                             f"{r['disk_gb']} GB disk", f"game open in {r['game']} page{'s' * (r['game'] != 1)}" if r.get("game") else "") if x)
     out = [head] + [f"  LOOK    {x}" for x in r["look"]]
     long_ago = [x for x in r["runs"] if x.get("halted") and now - x["since"] > 86400]
@@ -437,10 +439,10 @@ def show(m: str, r: dict, hours: float) -> str:
     good = [x for x in r["ended"] if x["ok"] and not x["name"].startswith(("TRY_", "SM"))]
     if good:
         out.append(f"  finished in the last {hours:g} h: " + ", ".join(f"{x['name']} {time.strftime('%H:%M', time.localtime(x['at']))}" for x in good[-8:]) + (f" and {len(good) - 8} more" if len(good) > 8 else ""))
-    if bad := [x for x in good if x["check"]]:
-        out.append("  their checks say: " + " / ".join(f"{x['name']}: {x['check']}" for x in bad[-3:]))
+    if bad := [x for x in good if x["check"] and now - x["at"] < 4 * 3600]:
+        out.append("  their checks say: " + " / ".join(f"{x['name']}: {re.sub(r'/[^ :]*/', '', x['check'])[:100]}" for x in bad[-3:]))
     if jobs := [j for j in r["jobs"] if j["rc"] not in ("0", "runs")]:
-        out.append("  jobs that ended badly: " + "; ".join(f"{j['name']} ({'no exit code' if j['rc'] == 'gone' else 'exit ' + j['rc']}) {j['last'][:90]}" for j in sorted(jobs, key=lambda j: j["at"])[-4:]))
+        out.append("  jobs that ended badly: " + ", ".join(f"{j['name']} ({'no exit code' if j['rc'] == 'gone' else 'exit ' + j['rc']} {time.strftime('%H:%M', time.localtime(j['at']))})" for j in sorted(jobs, key=lambda j: j["at"])[-5:]))
     return "\n".join(out)
 
 
@@ -483,7 +485,7 @@ def wait(a) -> int:
             print(f"WRONG: {a.plan}: " + (p["say"] if p["state"] == "failed" else f"its runner is gone, it was at: {p['state']}, {p['say']}"))
             return 1
         stuck = [x for x in p["look"] if any(n in x for n in p["runs"])]
-        if stuck and not any("BATTERY" in x for x in stuck):  # out of its charger it halts and goes on by itself
+        if stuck:
             print("LOOK: " + "; ".join(stuck))
             return 1
         time.sleep(20)
@@ -654,6 +656,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--character", default="carrot")
     p.add_argument("--no-open", action="store_true")
     p.add_argument("--no-pause", action="store_true")
+    p.add_argument("--no-register", action="store_true", help="only try the bot")
     p.add_argument("--done", action="store_true")
     p = sub.add_parser("log")
     p.add_argument("title")

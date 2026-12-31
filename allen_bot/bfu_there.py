@@ -28,6 +28,7 @@ VENV = SRC / "bfu-train/.venv" if MAC else HOME / ".venvs/bfu"
 STUCK = 300  # s without a new line of numbers before a training counts as stuck
 DAY = 86400
 PORT = 8765
+LOW = 50  # % of the laptop's battery, as in battery.sh
 
 
 def queue():
@@ -51,8 +52,15 @@ def sh(*cmd: str, t: float = 8) -> str:
         return ""
 
 
-def on_charger() -> bool:
-    return not MAC or "AC Power" in sh("pmset", "-g", "batt")
+def battery() -> int | None:
+    """How full, or None on a charger and on a machine without a battery. Training goes on without the charger down to LOW (Allen, 2026-12-30); xs.sh pauses there by itself (battery.sh)."""
+    b = sh("pmset", "-g", "batt") if MAC else ""
+    return int(m.group(1)) if b and "AC Power" not in b and (m := re.search(r"(\d+)%", b)) else None
+
+
+def empty() -> bool:
+    b = battery()
+    return b is not None and b <= LOW
 
 
 def save(f: Path, d: dict) -> None:
@@ -124,13 +132,11 @@ def report(hours: float = 24) -> dict:
     ps = q.processes()
     with q.locked():
         tickets = q.tickets(ps)
-    out: dict = dict(mac=MAC, charger=on_charger(), runs=[], ended=[], plans=[], jobs=[], look=[])
+    out: dict = dict(mac=MAC, battery=battery(), empty=empty(), runs=[], ended=[], plans=[], jobs=[], look=[])
     mem, swap = q.free_gb()
     out["free_gb"] = None if mem > 900 else round(mem, 1)
     out["disk_gb"] = round(shutil.disk_usage(HOME).free / 1e9)
     if MAC:
-        b = sh("pmset", "-g", "batt")
-        out["battery"] = int(m.group(1)) if (m := re.search(r"(\d+)%", b)) else None
         out["awake"] = any(re.match(r"(\S*/)?caffeinate\b", c) for _, _, c in ps.values())
     seen = set()
 
@@ -210,8 +216,8 @@ def trouble(r: dict) -> list[str]:
     """What somebody has to look at, worst first"""
     out, now = [], time.time()
     go = [x for x in r["runs"] if x["state"] == "trains" and not x.get("halted")]
-    if go and not r["charger"]:
-        out.append(f"ON BATTERY ({r.get('battery')}%) while {', '.join(x['name'] for x in go)} {'train' if len(go) > 1 else 'trains'}")
+    if go and r["empty"]:
+        out.append(f"the battery is at {r['battery']}% and {', '.join(x['name'] for x in go)} still {'train' if len(go) > 1 else 'trains'}: older folders do not pause by themselves")
     if go and r["mac"] and not r.get("awake"):
         out.append("no keep-awake command runs: the laptop falls asleep when nobody uses it")
     for x in go:
@@ -319,7 +325,7 @@ def apart(a: dict, b: dict) -> list[str]:
 
 class Runner:
     def __init__(self, plan: dict) -> None:
-        self.p, self.f, self.halted = plan, RUNS / f"{plan['name']}.json", False
+        self.p, self.f = plan, RUNS / f"{plan['name']}.json"
         q = queue()
         self.s = {**{k: plan.get(k) for k in ("name", "why", "commit", "arms", "differs", "steps", "stop_at", "score")}, "folder": os.getcwd(), "pid": os.getpid(), "born": q.processes()[os.getpid()][1],
                   "state": "begins", "say": "", "runs": {n: dict(arm=r["arm"], seed=r["seed"], state="planned") for n, r in plan["runs"].items()}, "scores": None}
@@ -342,26 +348,10 @@ class Runner:
         with open(f"out/{name}.log", "w") as log:
             return subprocess.Popen(["bash", "allen_bot/xs.sh", name, str(total)], env={**surroundings(run), **more}, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
 
-    def charger(self) -> None:
-        """The laptop trains only on its charger: halted while it is out"""
-        ac = on_charger()
-        if ac == self.halted:
-            q = queue()
-            ps, played = q.processes(), load(RUNS / "paused").get("pids", [])
-            for p in reversed(below(os.getpid(), ps)):
-                if ac and p in played:
-                    continue  # somebody plays: `resume` lets it go on
-                with contextlib.suppress(OSError):
-                    os.kill(p, signal.SIGCONT if ac else signal.SIGSTOP)
-            self.halted = not ac
-            self.tell(say="the charger is back, goes on" if ac else "halted: the charger is out")
-
     def all_of(self, jobs: dict[str, subprocess.Popen], done) -> None:
         left = dict(jobs)
         while left:
             time.sleep(3)
-            if MAC:
-                self.charger()
             for n, p in list(left.items()):
                 if p.poll() is not None:
                     del left[n]
@@ -401,8 +391,6 @@ class Runner:
         return ""
 
     def run(self) -> int:
-        if not on_charger():
-            return self.fail("the laptop is not on its charger")
         want = asked(self.p)
         if x := [f"{n}: " + ("not here: " + ", ".join(w["missing"]) if w["missing"] else w["error"]) for n, w in want.items() if w["missing"] or w["error"]]:
             return self.fail("; ".join(x))
@@ -458,7 +446,9 @@ class Runner:
                 break
             time.sleep(10)
         with open(f"out/score_{self.p['name']}.log", "w") as log:
-            jobs: dict = {"score": subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)}
+            jobs = {"score": subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)}
+        if MAC:
+            subprocess.Popen(["bash", "allen_bot/battery.sh", "watch", str(jobs["score"].pid)], stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         rc = []
         self.all_of(jobs, lambda n, r: rc.append(r))
         if rc[0] or not out.exists():
@@ -505,7 +495,10 @@ def resume(minutes: float = 0) -> int:
             return 0  # somebody else let them go on
         if players():
             last = time.time()
+            pause()  # also what began in the meantime
         time.sleep(10)
+    while empty():  # its battery.sh believes it is halted already
+        time.sleep(30)
     pids = load(RUNS / "paused").get("pids", [])
     for p in pids:
         with contextlib.suppress(OSError):

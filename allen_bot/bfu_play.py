@@ -1,0 +1,229 @@
+"""`bfu play NET`: Allen plays against a net a few minutes after asking for it (TOOLS.md). Two halves in this file:
+
+  play()                       on the PC: finds the net, brings it and the bot's code to the machine with the game, halts the trainings there, opens Chrome
+  python bfu_play.py seat J    on the machine with the game, in the game's folder: makes the bot out of net and code, tries it in real rounds, puts it at the top of the list of bots
+
+The bot gets a package name of its own (alw_1_3f2a9c_bot): two bots whose package is called allen_bot load each other's code (2026-12-28)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+GAME = {"laptop": "~/src/bfu-play", "pc": "C:/Users/Allen/src/bfu-bots"}
+URL = "http://localhost:8765/?mode=playtest"
+SLOW = 8.0  # ms a decision takes at the median; the game gives 16.7 to both players and itself
+LIST = r"""
+for f in ~/src/*/nets/x/NAME.pt ~/src/*/nets/NAME.pt ~/src/*/nets/*/NAME.pt ~/src/*/runs/xs/NAME/final.pt; do [ -f "$f" ] && echo "$( (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f") | cut -c1-12) $(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f") $f"; done | sort -u
+"""
+
+
+def find(name: str, B) -> tuple[str, str]:
+    """(machine, path) of the net called so. Averaged nets (nets/) come before the last one of a run (runs/)."""
+    if m := B.NET.fullmatch(name):
+        return m.group(1), m.group(2)
+    if not re.fullmatch(r"[A-Za-z0-9_]+", name):
+        raise B.Bad(f"{name}: the name of a run (ALW_1), or a file with its machine in front (pc:~/src/bfu-res/nets/x/ALW_1.pt)")
+    got, off = [], []
+    for m in B.MACHINES:
+        try:
+            got += [(m, *x.split(" ", 2)) for x in B.text(B.on(m, LIST.replace("NAME", name))).splitlines() if x.count(" ") >= 2]
+        except B.Bad as e:
+            off.append(str(e))
+    if not got:
+        raise B.Bad(f"no net called {name} on the pc or the laptop" + (f" ({'; '.join(off)})" if off else ""))
+    best = [x for x in got if "/nets/" in x[3]] or got
+    if len({x[1] for x in best}) > 1:
+        raise B.Bad(f"different nets are called {name}, say which one:\n" + "\n".join(f"  {m}:{f}   {time.strftime('%b %d %H:%M', time.localtime(int(t)))}" for m, _, t, f in sorted(best, key=lambda x: -int(x[2]))))
+    return best[0][0], best[0][3]
+
+
+def play(a, B) -> int:
+    m, t0 = a.on, time.time()
+    say = lambda s: print(f"{time.time() - t0:4.0f} s  {s}", flush=True)
+    if a.done:
+        n = B.there(m, "resume")
+        print(f"the trainings on the {m} go on ({n} processes)" if n else f"nothing was halted for a game on the {m}")
+        return 0
+    if not a.net:
+        raise B.Bad("which net? bfu play ALW_1")
+    if dirty := B.git("status", "--porcelain", "-uno", "--", "allen_bot"):
+        raise B.Bad(f"commit first, the bot gets the code of the last commit:\n{dirty}")
+    src, path = find(a.net, B)
+    label = a.name or (path.split("/")[-2] if path.endswith("/final.pt") else Path(path).stem)
+    key = re.sub(r"[^a-z0-9_]", "_", label.lower())
+    data = B.fetch(src, path)
+    say(f"{label}: {src}:{path}, {len(data) / 1e6:.1f} MB")
+    code = subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "HEAD", "allen_bot"], cwd=B.ROOT, capture_output=True, check=True).stdout
+    job = dict(id=key, label=label, net=f"~/.bfu/seat/{key}.pt", code="~/.bfu/seat/code.tar", character=a.character, commit=B.git("rev-parse", "--short", "HEAD"), source=f"{src}:{path}", register=not a.no_register)
+    me = Path(__file__).read_bytes()
+    if m == "pc":
+        d = Path.home() / ".bfu/seat"
+        d.mkdir(parents=True, exist_ok=True)
+        for n, b in ((f"{key}.pt", data), ("code.tar", code), ("bfu_play.py", me)):
+            (d / n).write_bytes(b)
+        r = subprocess.run([f"{GAME[m]}/.venv/Scripts/python.exe", "-W", "ignore", str(d / "bfu_play.py"), "seat", json.dumps(job)], cwd=GAME[m], capture_output=True, timeout=400, env={**os.environ, "PYTHONPATH": GAME[m], "OMP_NUM_THREADS": "1"})
+    else:
+        for n, b in ((f"{key}.pt", data), ("code.tar", code), ("bfu_play.py", me)):
+            B.put(m, f"~/.bfu/seat/{n}", b)
+        r = B.on(m, f"cd {GAME[m]} && source {B.VENV[m]}/bin/activate && PYTHONPATH=. OMP_NUM_THREADS=1 python -W ignore ~/.bfu/seat/bfu_play.py seat {B.shlex.quote(json.dumps(job))}", t=400)
+    try:
+        x = json.loads(B.text(r).strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise B.Bad(f"the bot does not play:\n{(B.text(r) + r.stderr.decode(errors='replace')).strip()[-700:]}") from None
+    say(f"tried in {x['rounds']} rounds against a simple bot: won {x['won']}, {x['ms']} ms a decision (99 of 100 under {x['ms99']})")
+    if x["problems"]:
+        raise B.Bad("the bot plays wrongly, not put into the list: " + "; ".join(x["problems"]))
+    if x["ms"] > SLOW:
+        say("SLOW: the game may stutter with it")
+    if not job["register"]:
+        return 0
+    say(f"in the list of bots as \"{x['name']}\", at the top")
+    server(m, B, say)
+    if x["name"] not in json.dumps(json.loads(web(m, "api/bots", B)), ensure_ascii=False):
+        raise B.Bad("the game runs, but does not list the bot")
+    if not a.no_pause:
+        halt(m, B, say)
+    if not a.no_open:
+        if m == "laptop":
+            B.on(m, f"open -a 'Google Chrome' '{URL}'")
+        else:
+            subprocess.run(["cmd", "/c", "start", "chrome", URL], check=False)
+        say(f"Chrome is open on the {m}")
+    print(f"READY: {URL} on the {m}, opponent \"{x['name']}\"" + (" (choose it, should an older one be shown)" if x["others"] else "") + ("" if a.no_pause else ". The trainings go on 10 minutes after the game was last open, or with: bfu play --done" + (f" --on {m}" if m != "laptop" else "")))
+    return 0
+
+
+def web(m: str, what: str, B) -> str:
+    if m == "laptop":
+        return B.text(B.on(m, f"curl -s -m 5 http://localhost:8765/{what}")) or "{}"
+    r = subprocess.run(["curl", "-s", "-m", "5", f"http://localhost:8765/{what}"], capture_output=True)
+    return r.stdout.decode(errors="replace") or "{}"
+
+
+def server(m: str, B, say) -> None:
+    if "ok" in web(m, "health", B):
+        return
+    if m == "laptop":
+        B.on(m, f"cd {GAME[m]} && source {B.VENV[m]}/bin/activate && export BFU_VISUALS=$PWD/art/game_assets/visuals && (nohup python scripts/playtest_server.py --port 8765 >> out.log 2>&1 < /dev/null &)")
+    else:
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        subprocess.Popen([f"{GAME[m]}/.venv/Scripts/python.exe", "scripts/playtest_server.py", "--port", "8765"], cwd=GAME[m], creationflags=flags, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(20):
+        time.sleep(1)
+        if "ok" in web(m, "health", B):
+            return say("started the game's server")
+    raise B.Bad(f"the game's server does not start on the {m}")
+
+
+def halt(m: str, B, say) -> None:
+    """The trainings of that machine stop while the game is open. What was halted before stays so."""
+    for f in ("bfu_there.py", "trainq.py"):
+        B.put(m, f"~/.bfu_runs/bin/{f}", (B.HERE / f).read_bytes().replace(b"\r\n", b"\n"))
+    n = B.there(m, "pause")
+    if not n:
+        return say("nothing trains there")
+    say(f"halted the trainings ({n} processes)")
+    # the game of the PC runs in Windows, where WSL cannot see who has it open: there the watch is kept by Windows
+    if m == "laptop":
+        B.on(m, f"cd ~ && (nohup {B.VENV[m]}/bin/python -I ~/.bfu_runs/bin/bfu_there.py resume 10 > ~/.bfu_runs/resume.log 2>&1 < /dev/null &)")
+    else:
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "watch"], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def watch(minutes: float = 10) -> int:
+    """On Windows: lets the trainings in WSL go on once nobody has had the game open for that long"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import bfu as B
+    last = time.time()
+    while time.time() - last < minutes * 60:
+        time.sleep(15)
+        o = subprocess.run(["netstat", "-n", "-p", "TCP"], capture_output=True, text=True).stdout + subprocess.run(["netstat", "-n", "-p", "TCPv6"], capture_output=True, text=True).stdout
+        if re.search(r"^\s*TCP\s+\S+:8765\s+\S+\s+ESTABLISHED", o, re.M):
+            last = time.time()
+    print(B.there("pc", "resume"))
+    return 0
+
+
+# ------------------------------------------------------------------------------------------------- where the game runs
+def seat(j: dict) -> dict:
+    home, key = Path.home() / ".bfu", j["id"]
+    tag = hashlib.sha256(Path(os.path.expanduser(j["net"])).read_bytes() + j["commit"].encode()).hexdigest()[:6]
+    pack, out = f"{key}_{tag}_bot", home / f"bots_{key}"  # with the tag, a running game does not go on with the code of an older try
+    tmp = home / "seat" / f"new_{key}"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    with tarfile.open(os.path.expanduser(j["code"])) as t:
+        t.extractall(tmp, filter="data")
+    # the bot's code under its own name; tests, notes and tools stay out
+    new = tmp / pack
+    shutil.copytree(tmp / "allen_bot", new, ignore=shutil.ignore_patterns("test_*", "*.md", "*.sh", "boost", "plans", "bfu*.py"))
+    (new / "__init__.py").touch()
+    for f in new.rglob("*.py"):
+        s = f.read_text(encoding="utf-8")
+        f.write_text(re.sub(r"\ballen_bot\b", pack, s), encoding="utf-8", newline="\n")
+    npz = home / "models" / f"{key}.npz"
+    npz.parent.mkdir(exist_ok=True)
+    sys.path[:0] = [str(tmp), os.getcwd()]
+    from allen_bot.submission_v2 import export
+    part = npz.with_name(f"{key}.part.npz")
+    export(os.path.expanduser(j["net"]), str(part))
+    e = dict(id=key, character=j["character"], name=f"Allen: {j['label']}", spec=f"{out.as_posix()}/{pack}/submission_v2.py:AllenBotV2", path=out.as_posix(), kwargs=dict(weights_path=npz.as_posix(), greedy=False),
+             note=f"{j['source']}, code {j['commit']}, bfu play {time.strftime('%Y-%m-%d')}")
+    # tried where it was built, before anything the game uses is replaced
+    trial = {**e, "spec": f"{new.as_posix()}/submission_v2.py:AllenBotV2", "path": tmp.as_posix(), "kwargs": dict(weights_path=part.as_posix(), greedy=False)}
+    reg = tmp / "bots.json"
+    reg.write_text(json.dumps({"bots": [trial]}), encoding="utf-8")
+    r = subprocess.run([sys.executable, "-W", "ignore", __file__, "rounds", key], env={**os.environ, "BFU_BOTS": str(reg)}, capture_output=True, text=True, timeout=200)
+    try:
+        x = json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise SystemExit((r.stdout + r.stderr)[-900:]) from None
+    f = home / "bots.json"
+    d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"bots": []}
+    x.update(name=e["name"], others=any(b["id"] != key for b in d["bots"]))
+    if j["register"] and not x["problems"]:
+        os.replace(part, npz)
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(exist_ok=True)
+        shutil.move(str(new), str(out / pack))
+        if f.exists():
+            shutil.copy(f, home / "bots.json.bak-bfu")
+        d["bots"] = [e, *(b for b in d["bots"] if b["id"] != key)]
+        f.with_suffix(".part").write_text(json.dumps(d, indent=1), encoding="utf-8")
+        os.replace(f.with_suffix(".part"), f)
+    part.unlink(missing_ok=True)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return x
+
+
+def rounds(key: str) -> dict:
+    """The bot in real rounds, as the game loads it, both seats, against the built-in chaser"""
+    sys.path.insert(0, os.getcwd())
+    from scripts.check_bot import Spy
+    from tournament.backends import SimBackend
+    from training.agents import load_agent
+    spy, be, won, n = Spy(load_agent(f"reg:{key}")), SimBackend(record_replays=False), 0, 0
+    for i, arena in enumerate(("rooms", "maze", "enclosed", "temple")):
+        for me in (0, 1):
+            seats = [spy, load_agent("bot:chaser")] if me == 0 else [load_agent("bot:chaser"), spy]
+            res = be.play_round(seats, arena, 700 + 10 * i + me)
+            won += res.winner_seat == me
+            n += 1
+    t = sorted(spy.times)
+    # the game never opens a bot's folder by the name allen_bot: two bots would share it
+    odd = [f"it loaded {m}" for m in sys.modules if m.split(".")[0] == "allen_bot"][:1]
+    return dict(rounds=n, won=won, ms=round(t[len(t) // 2], 1), ms99=round(t[int(len(t) * .99)], 1), problems=spy.problems[:3] + odd + (["it never moved"] if not spy.acts else []))
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "watch":
+        sys.exit(watch())
+    print(json.dumps(seat(json.loads(sys.argv[2])) if sys.argv[1] == "seat" else rounds(sys.argv[2])))

@@ -202,6 +202,8 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     if pid not in ps:
         return 0
     t0 = time.time()
+    if args and "--stop-at" in args[:-1]:  # it ends there, whatever its schedule says
+        total = min(total or 10**12, int(args[args.index("--stop-at") + 1]))
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
     if kind == "train":
         args = args or own_args()
