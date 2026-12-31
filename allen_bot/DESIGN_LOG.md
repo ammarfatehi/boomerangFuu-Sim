@@ -5742,3 +5742,26 @@ Retraining them one by one fills no box. Proposed, not decided: leave the seven 
 | 7 | how much it tries at random (`--ent`, .003) | chosen in D92 because a throw BUTTON flickered; the menu has no buttons |
 Second row, only if time is left: past selves (D142: +.071 and -.063), death at -1 with rounds played out (D114, D220 only apart), random starts (D208), aim lock at 6M (D197), normalisation from scratch (D116), gamma (D98).
 **Broken but settled since, no retest:** training as player 1 only, wrong inputs of D148, league scores from one seat, rounds ended early, box bots that farmed dashes, everything before D83.
+
+## D275 (2026-12-31): The seven ideas of D274 tested again, with practice bots that dash right
+**Allen (2026-12-31), to the list of D274, to repairing the practice bots, to a second exam and to leaving seven bots out of Gen 1:** "yes. all of these."
+
+**The repair** (`dashright.py`, one code for training and exam): a scripted bot or old button net that presses the dash together with a new direction turns first and dashes one tick later, as the menu nets do. Training: `--dash-right`. Exam: a name with `+right` (`ammar+right,chiraag+right,ian+right`), the **second exam**. The first exam stays: those are the bots as submitted. Nobody trains on either.
+**Runs.** All from scratch, 6M of a 20M schedule, lambda .80, five standard inputs, **with `--dash-right`**, seeds 7, 8, 9, laptop. RIGHT is the control of the others; IN_7 to _9 (D273) is the control of RIGHT.
+| arm | what is different |
+|---|---|
+| RIGHT | only the repaired practice bots (against IN) |
+| HOLD | `--hold` |
+| STUN | `--fight-inputs`; my own stun clock moves to another place, the seat has the old one |
+| ENT1, ENT10 | `--ent` .001 and .01 instead of .003 |
+| ROUTER | auto router taught again: `rewind.py` repaired, recorded with a healthy net |
+| SAFE | an input that says "a throw now is safe", only if the count below allows it |
+| PULL, FREE | from PC_s55, 8M, 80% practice and 20% SA_117 to 119, with and without `--pull-to init`, three new seeds each, PC |
+
+**Score:** practice (the six of D273, repaired), first exam and second exam, 240 rounds a pair, seed 9900000.
+**Marks, before any run.** The number is the mean of practice and first exam as in D273, three against three, judge margin 3.6.
+1. RIGHT: in for good if the second exam is above IN by the margin and the first is not more than 2 below. If it is level, it goes in all the same as the truer game, and is called "no gain".
+2. HOLD, STUN, ENT1, ENT10, ROUTER: above RIGHT by the margin = goes into the recipe, after three more seeds confirm it (five arms at once: one of them wins by luck more easily). Between -3.6 and +3.6 = cannot tell. Below = out for good.
+3. SAFE, count first (healthy net, no training): moments with the enemy unarmed, within 3.2, a clear line and my aim working. The input is built if a throw then kills 70% or more AND such moments in which the net does not throw come .1 a round or more often. Else out, with the count as the reason.
+4. PULL: first exam above FREE by the margin, and not more than 10 below it against SA_117 to 119.
+5. ROUTER, before it trains: on recordings it never saw, +.03 or more over the bot's own choice, clear of 0 (the bar of D187). Below it nothing is trained.

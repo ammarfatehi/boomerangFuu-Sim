@@ -19,6 +19,8 @@ import os
 
 import numpy as np
 
+from allen_bot.dashright import DashRight
+
 from bfu_sim._sim_core import VecSimCore
 from training.map_info import build_map_info
 from allen_bot.events import ONCE, RATES, Events
@@ -132,6 +134,7 @@ class AllenVecEnv:
         bias: dict | None = None,  # D156: extra pay that gives a PRACTICE opponent its own style (BIASES); never for our own net
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
+        dash_right: bool = False,  # D275: scripted enemies and old button nets turn before they dash (dashright.py)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
         disc_way: bool = False,  # D270: the direction to my own disc is the way to walk there (discway.py)
         edge_input: bool = False,  # D264: where each dash lands and how near a drop it comes (edges.py)
@@ -194,6 +197,7 @@ class AllenVecEnv:
         if not self.grid and set(self.bias) - set(BIASES):
             raise ValueError(f"unknown bias {sorted(set(self.bias) - set(BIASES))}; there are {', '.join(BIASES)}")
         self.N, self.L = num_envs, learner_seats
+        self.dash_right = DashRight(num_envs, 6) if dash_right else None
         self._paid: dict[str, np.ndarray] = {}  # per kind of bias: what it brought in this round
         self.look = None
         if "look" in self.bias:  # pay learned from clips (clipreward.py)
@@ -218,7 +222,7 @@ class AllenVecEnv:
             if self.grid:
                 self.events.t0 = self.combat_delay_s
         self.num_agents = num_envs * learner_seats
-        self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=fight_inputs) if self.use_features else None
+        self.fe = FeatureExtractor(num_agents=self.num_agents, frame_skip=frame_skip, oob=oob_feats, fix=true_inputs, ready=ready_inputs, kill=kill_input, fight=(2 if seat_input else 1) if fight_inputs else 0) if self.use_features else None
         self.seat_input, self.dash_clock = bool(seat_input), bool(dash_clock)
         self.shield_input, self.shield_prob = bool(shield_input), float(shield_prob)
         if self.shield_input and (not true_inputs or ready_inputs):
@@ -237,8 +241,8 @@ class AllenVecEnv:
             raise ValueError("push_input needs true_inputs, the menu and the zone inputs, and sits in the place of a ready input")
         if self.dash_clock and not true_inputs:
             raise ValueError("dash_clock goes with true_inputs")
-        if self.seat_input and (not true_inputs or fight_inputs):
-            raise ValueError("seat_input needs true_inputs and sits in the place of a fight input")
+        if self.seat_input and (not true_inputs or fight_inputs and kill_input):
+            raise ValueError("seat_input needs true_inputs; with it a fight input moves to the place of the kill input")
         if true_inputs and (not self.use_features or memory or reverse > 0):
             raise ValueError("true_inputs needs the feature inputs, and does not go with memory or reverse starts")
         self.live = None
@@ -451,6 +455,8 @@ class AllenVecEnv:
 
     # ------------------------------------------------------------------
     def _draw_opponents(self, e: int) -> None:
+        if self.dash_right is not None:
+            self.dash_right.reset(e)
         self._draw_members(e)
         if self.style_bank is not None:
             s = self.opp_seats[0]
@@ -920,6 +926,14 @@ class AllenVecEnv:
             self.mick.act_into(acts, held)
         if self._late is not None:
             acts = self._slow_opponents(acts)
+        if self.dash_right is not None:  # D275
+            late = is_aim | self.mick.mask if self.mick is not None else is_aim.copy()
+            if self.is_snap.any():  # nets from before the menu
+                late |= self.is_snap & np.array([not getattr(n, "menu", False) for n in self.pool.nets])[self.snap_idx]
+            late &= self.seat_alive
+            if held is not None:
+                late[held] = False
+            self.dash_right.apply(acts, late)
         bt = self.bot_types.copy()
         bt[:, :L] = 0
         bt[is_aim | self.is_snap] = 0

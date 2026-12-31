@@ -216,3 +216,30 @@ def test_a_bot_that_reads_other_inputs_is_refused(tmp_path, monkeypatch):
         def act(self, o): return np.zeros(5, np.float32)
     real = field_eval._make; monkeypatch.setattr(field_eval, "_make", lambda spec, *a: Old() if spec == "old" else real(spec, *a))
     with pytest.raises(SystemExit, match="another version"): Q.Table({"net": ("net", npz, False), "old": ("bot", "old")}, 1)._bot("old", 1)
+
+
+def test_a_bot_that_dashes_right(tmp_path):
+    """D275: NAME+right is the same bot behind dashright.py, next to the plain one, and plays the rounds the tournament harness plays with it."""
+    from allen_bot import field_eval
+    from allen_bot.dashright import DashRight
+    from tournament.backends import SimBackend
+    who, mine, vs = Q.players(["mick"], ["juker+right", "juker"], "none", str(tmp_path))
+    assert vs == ["juker+right", "juker"] and who["juker+right"] == who["juker"] and "juker" in who
+    assert "juker" not in Q.players(["mick"], ["juker+right"], "none", str(tmp_path))[0]
+
+    class First:
+        def __init__(self, b): self.b, self.d = b, DashRight(1)
+        def __getattr__(self, k): return getattr(self.__dict__["b"], k)
+        def reset(self, *a, **k): self.d.reset(0); return self.b.reset(*a, **k)
+        def act(self, *x, **k):
+            a = np.array(self.b.act(*x, **k), np.float32)[None]
+            self.d.apply(a, np.ones(1, bool)); return a[0]
+    jobs = [("mick", v, k, 9700000 + 7 * k) for k in range(12) for v in vs]
+    fast = {(j[1], j[2]): (w, t) for j, w, _, t in Q.exam(who, jobs, 2)}
+    be, right = SimBackend(record_replays=False), 0
+    for _, v, k, seed in jobs:
+        a, b = field_eval._make("mick", seed, False), field_eval._make("juker", seed + 101, False)
+        b = First(b) if v.endswith("+right") else b
+        r = be.play_round([a, b] if k % 2 == 0 else [b, a], Q.MAPS[(k // 2) % 6], seed)
+        right += (r.winner_seat, r.ticks) == fast[v, k]
+    assert right == len(jobs)
