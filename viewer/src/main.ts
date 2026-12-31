@@ -10,6 +10,7 @@ import {
   type FrameSnapshot,
   type ReplayData,
   type SimEvent,
+  setSlotCharacters,
   slotLook } from './types';
 
 interface FeedItem {
@@ -475,6 +476,7 @@ class SpectatorApp {
   }
 
   private setReplay(data: ReplayData, toastMsg: string): void {
+    setSlotCharacters(data.characters ?? null);
     this.replay = data;
     this.frameIdx = 0;
     this.frameAccumulator = 0;

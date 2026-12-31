@@ -327,6 +327,8 @@ export interface ReplayData {
   frames: FrameSnapshot[];
   winner_id: number | null;
   duration_ticks: number;
+  /** Who the players look like, catalog ids by slot ("coffee", "carrot"); without it slot i is character i. */
+  characters?: string[];
 }
 
 export interface CharacterTheme {
