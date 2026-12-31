@@ -6189,3 +6189,19 @@ Allen: "teach our bot different play styles so it can generalize to multiple dif
 1. *Did the pay do its work?* Number of ways = e to the entropy of the kill shares (1: only one way, 5: all alike), counted by `boxes.py` against PC_s55, SA_119, CR_many, RW_49. Mean .5 or more above P13.
 2. *Does it win more?* Eight kinds of our league that none of them trains against, 240 rounds each. 2.9 points or more above P13 (luck between two fives): the theory holds and the pay goes into the recipe. 2.9 or more under: it hurts. Between: no gain shown.
 **If it fails, where to look:** mark 1 fails: he does not try the rare ways (count the tries a round, not the kills). Mark 1 passes and 2 fails: which enemies he now loses to, and whether the new ways are used where the old one does not work or in place of it.
+
+**Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).
+
+## Speed 20 (2026-12-31): the last check plays Mick compiled, and an opponent that was far over its bar is not measured again (Allen: "Yeah skip ok")
+**What took the time:** at 09:16 43 checks waited on the PC while its trainings ran without a break: a finished net waited 20 to 40 minutes for its last check. One run's checks on the old code (`G1_MFCO_1`): 6 minutes for the opponents, 2 min 40 s for 400 rounds against Mick, then the 48 rounds of the real harness and the training side. The 400 rounds (`quickexam.py`) still used the Python Mick, which was two thirds of their time; training has had a compiled one since D136.
+| 200 rounds, 2 processes, both at the same moment | Python bot | compiled |
+|---|---|---|
+| laptop, `MFCW` against Mick | 51.0 s | 15.4 s |
+| laptop, `WT_far` against Juker | 163.4 s | 42.5 s |
+| laptop, the whole last check (400 rounds) | 115 s | 78 s |
+| PC beside Gen 1's trainings, one after the other: `MFCW` against Mick, 100 rounds | 44.4 s | 13.5 s |
+| PC, `WT_far` against Juker, 60 rounds | 133.6 s | 17.9 s |
+1. **Mick and Juker compiled in the exam** (`quickexam.Table.rust`), all their seats in one call, as in training. So also in `mickcheese`, `field_eval` and scoring. `ALLEN_RUST_BOTS=0` brings the Python ones back.
+2. **An opponent net that was 20 times over its bar with this code against another start net, and never under it in any run, is not measured again** (`preflight.CLEAR`). This one drops a check, so it was Allen's to decide. Played through on the 12 arms of Gen 1 measured so far, in 300 orders: over half of the opponents are skipped, two thirds once some runs are in; of those skipped 1 in 186 would have failed against that start net. Ten times, the first idea, would have missed 1 in 55. Mick, Juker and the other scripts are measured every time, and new code starts from nothing.
+**The same?** 1: yes, to the tick: winners and lengths of all rounds above, and every line of the last check. The 48 rounds of the harness still play the Python Mick, so a mistake in the compiled one would show there. `test_quickexam.py` (compiled against Python, and both against the harness), `test_preflight.py`.
+**Seen, not changed:** "training = real match" before a run has not stopped one in 96 tries on the PC (one failed at first and passed the second time); the one after a run failed 3 of 190.

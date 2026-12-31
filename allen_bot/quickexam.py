@@ -5,7 +5,8 @@ mick, juker, and any of our own nets by path, so nets can also play each other. 
 
 The rounds are those of the tournament harness (`SimBackend.play_round`): same maps, seats, start positions, rules and dice, and a round goes on for 1.45 s after the last death,
 so two bots can still both die. The harness plays one match after the other and our bot thinks for one row at a time in numpy, which was two thirds of an exam. Here a process plays
-many matches in lock-step: the inputs of all our seats come from the Rust code training uses, in one call, and every net answers for all its seats at once. The submitted bots run
+many matches in lock-step: the inputs of all our seats come from the Rust code training uses, in one call, and every net answers for all its seats at once. Mick and Juker are the compiled ones of
+training, all their seats in one call as well (ALLEN_RUST_BOTS=0: the Python ones). The submitted bots run
 as they are, one object a match, and are now most of what is left. A process takes the rounds of one pairing after the other, so that its matches side by side are played by
 the same two nets and each net answers for many rows at once: mixed, every opponent had one row, and scoring against 48 nets cost three times as much. Everything is loaded once and shared by forked processes. The net's answers differ from the match bot's in the last
 digits (1e-5 in a logit), so once in a great while a move, and with it the round, may fall differently; --exact plays the match bot's own net (`test_quickexam.py`)."""
@@ -25,6 +26,7 @@ import math
 import pickle
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -34,6 +36,7 @@ MAPS = ["rooms", "maze", "enclosed", "square", "temple", "pinball"]
 SLOTS = 64  # matches side by side in one process
 LONE = 16  # of them with a bot that plays alone: each needs an object of its own (17 MB for some), and gains nothing from company
 CAP = 5400  # ticks, as SimBackend
+RUST_KINDS = "mick", "juker"  # bots with a compiled copy (sim_core/src/allen_mick.rs)
 F32 = np.float32
 
 
@@ -314,7 +317,7 @@ class Seats:
 
 # ---------------------------------------------------------------------------------------------------------------- the matches
 class Slot:
-    __slots__ = ("job", "env", "obs", "map", "seats", "alive", "ticks", "last_death", "cause", "winner", "bots", "rows", "halls")
+    __slots__ = ("job", "env", "obs", "map", "seats", "alive", "ticks", "last_death", "cause", "winner", "bots", "rows", "halls", "rust")
 
 
 class Table:
@@ -329,7 +332,17 @@ class Table:
         self.all: Seats | None = None  # the seats our nets play from
         self.old: Seats | None = None  # and those from before the menu, which see less
         self.shelf: dict[str, list] = {}  # bots whose match is over, for the next one
+        self.compiled = {k for k, v in who.items() if v[0] == "bot" and v[1] in RUST_KINDS}  # Speed 20: Mick and Juker as in training, all their seats in one call
+        self.rust = self._rust() if self.compiled else None
+        if self.rust is None:
+            self.compiled = set()
         self.first: dict[str, object] = {}  # of every bot the first object that was made
+
+    def _rust(self):
+        """Their compiled copy, or None (ALLEN_RUST_BOTS=0, or it cannot be used: mick_pool says why)"""
+        from allen_bot.mick_pool import rust_bots
+        fast = self.world.routes()
+        return rust_bots(SimpleNamespace(N=self.n, fast=fast, zonenav=self.world.nav, arena_infos=self.world.info, arena_walls=self.world.walls), unasked="1")
 
     def _net(self, name: str) -> Net | None:
         """None: this one plays alone, one row at a time."""
@@ -364,7 +377,7 @@ class Table:
         return bank.draw((bank.at[foe] + (len(bank.v) // 2 if other else 0)) % len(bank.v), np.random.default_rng([seed, 255]))
 
     def alone(self, job) -> bool:
-        return any(self._net(x) is None for x in job[:2])
+        return any(x not in self.compiled and self._net(x) is None for x in job[:2])
 
     def _bot(self, name: str, seed: int):
         from allen_bot import field_eval
@@ -386,7 +399,7 @@ class Table:
     def warm(self, jobs: list) -> None:
         """Before the processes part: our nets' inputs, and each submitted bot made and shown the maps."""
         for name in dict.fromkeys(x for j in jobs for x in j[:2]):
-            if self._net(name) is None:
+            if name not in self.compiled and self._net(name) is None:
                 bot = self._bot(name, 1)
                 for a in range(len(MAPS)):
                     self.world.tell(bot, 1, a)
@@ -400,10 +413,14 @@ class Table:
         if self.right is not None:
             self.right.reset(i)
         s.env, s.obs = self.world.start(s.map, seed, [] if self.shield is None else [k % 2 if self.shield == "me" else 1 - k % 2])
-        s.bots, s.rows, s.halls = [None, None], [None, None], [None, None]
+        s.bots, s.rows, s.halls, s.rust = [None, None], [None, None], [None, None], [False, False]
         rng = np.random.default_rng(seed + 17)
         for seat, name in enumerate(s.seats):
             dice, own = int(rng.integers(0, 2**31 - 1)), seed if seat == k % 2 else seed + 101
+            if name in self.compiled:
+                self.rust.new_round(i, seat, self.who[name][1], s.map)
+                s.rust[seat] = True
+                continue
             q = self._net(name)
             if q is None:
                 bot = s.bots[seat] = self._bot(name, own)
@@ -429,7 +446,7 @@ class Table:
         G = self.world.maps()
         while True:
             if t % 2 == 0 and more:  # our bots decide every second tick of a match: all matches begin on an even one
-                lone = sum(s is not None and s.rows.count(None) > 0 for s in slots)
+                lone = sum(s is not None and s.bots != [None, None] for s in slots)
                 for i in range(n):
                     if slots[i] is not None:
                         continue
@@ -463,6 +480,12 @@ class Table:
                 if t % 2 == 0:
                     hall.decide(row, ai[i], obs[i, seat], mw[i], sw[i], pb[i], None if self.shield is None else np.array([slots[j].env._sim.get_shields() for j in i]))
                 act[i, seat] = hall.seq[t % 2, row]
+            if self.rust is not None:
+                on = np.zeros((n, NUM_PLAYERS), bool)
+                for i in busy:
+                    on[i, :2] = [r and a for r, a in zip(slots[i].rust, slots[i].alive)]
+                if on.any():
+                    self.rust.act_into(self.world.routes(), obs, on, mw, pb, act)
             for i, w in zip(busy, want):
                 if not w:
                     continue
@@ -495,7 +518,7 @@ class Table:
                 for seat in (0, 1):
                     if s.bots[seat] is not None:
                         self.shelf.setdefault(s.seats[seat], []).append(s.bots[seat])
-                    else:
+                    elif not s.rust[seat]:
                         s.halls[seat].free.append(s.rows[seat])
                 slots[i] = None
             t += 1
@@ -627,7 +650,8 @@ def exam(who: dict, jobs: list, procs: int = 1, slots: int = SLOTS, exact: bool 
     """jobs: (a, b, k, seed) -> [(job, winner's seat or None, cause of death per seat, ticks)], in the order of the jobs"""
     from multiprocessing import get_context
     procs = max(1, min(procs, len(jobs)))
-    if all("bot" in (who[a][0], who[b][0]) for a, b, *_ in jobs):
+    lone = {k for k, v in who.items() if v[0] == "bot" and not (v[1] in RUST_KINDS and os.environ.get("ALLEN_RUST_BOTS", "1") == "1")}
+    if all(lone & {a, b} for a, b, *_ in jobs):
         slots = min(slots, LONE)
     t = Table(who, max(2, min(slots, math.ceil(len(jobs) / procs))), exact, shield)
     t.styles = styles

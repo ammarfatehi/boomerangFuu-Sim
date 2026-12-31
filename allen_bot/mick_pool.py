@@ -103,9 +103,9 @@ def _source_sha256() -> list[str]:
     return [hashlib.sha256((here / f).read_bytes().replace(b"\r\n", b"\n")).hexdigest() for f in ("mickbot.py", "juker.py")]
 
 
-def rust_bots(env):
-    """-> `_sim_core.AllenMick` for this env, or None (Python bots): not asked for, or not usable (says why, once)."""
-    if os.environ.get("ALLEN_RUST_BOTS", "0") != "1":
+def rust_bots(env, unasked: str = "0"):
+    """-> `_sim_core.AllenMick` for this env, or None (Python bots): not asked for, or not usable (says why, once). unasked: what counts without ALLEN_RUST_BOTS"""
+    if os.environ.get("ALLEN_RUST_BOTS", unasked) != "1":
         return None
     try:
         from bfu_sim import _sim_core

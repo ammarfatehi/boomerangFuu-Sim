@@ -81,6 +81,15 @@ def judge_opponent(spec: str, m: dict) -> list[str]:
     return [f"{spec}: {k} {val[k]:.2f}, needs at least {lo:g}" for k, lo in ROLES[r] if not val[k] >= lo]
 
 
+CLEAR = 20  # a net this many times over its bar as an opponent of one run, and never under it in any, is not measured again (Allen, 2026-12-31: "Yeah skip ok")
+
+
+def times_over(spec: str, m: dict) -> float:
+    """How many times over its bar; with several bars the lowest counts. Under 1 = it fails."""
+    val = {**m, "throws+slashes": m["throws"] + m["slashes"]}
+    return min(val[k] / lo for k, lo in ROLES[role_of(spec)])
+
+
 MEASURE = 450, 32  # decisions, matches of each opponent
 SIDE = 20  # opponents that one process measures side by side, about
 
@@ -331,11 +340,11 @@ def keep_book(book: Path, d: dict) -> None:
     tmp = book.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(dict(list(d.items())[-2000:]))); tmp.replace(book)
 
 
-def gate_key(net: str, arenas: str) -> str:
-    """Changes whenever something that could make training differ from the real match changes."""
+def gate_key(net: str | None, arenas: str) -> str:
+    """Changes whenever something that could make training differ from the real match changes. net None: the same for every net under test"""
     h = hashlib.md5(arenas.encode())
     files = [f for f in sorted(HERE.glob("*.py")) if not f.name.startswith("test_") and f.name not in ("preflight.py", "train_ppo.py")]
-    files += [f for x in ("so", "pyd") for f in sorted((HERE.parent / "bfu_sim").glob(f"_sim_core*.{x}"))] + sorted((HERE.parent / "tournament").glob("*.py")) + [Path(net)]
+    files += [f for x in ("so", "pyd") for f in sorted((HERE.parent / "bfu_sim").glob(f"_sim_core*.{x}"))] + sorted((HERE.parent / "tournament").glob("*.py")) + ([Path(net)] if net else [])
     files += sorted((HERE.parent / "data").glob("**/*.json")) + sorted((HERE.parent / "bfu_sim").glob("*.py")) + sorted((HERE.parent / "training").glob("*.py")) + sorted(HERE.glob("*.npz"))
     h.update(repr(sorted((k, v) for k, v in os.environ.items() if k.startswith("ALLEN_") and k not in NOT_THE_GAME)).encode())
     for f in files:
@@ -415,15 +424,23 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
         book, code = measured_file(), gate_key(net, arenas)  # Speed 10: the arms of a plan share the net and the opponents, and the seeds are fixed: the same rounds again
         old = json.loads(book.read_text()) if book.exists() else {}
         keys = {s: opponent_key(code, s) for s in known}
-        todo = [s for s in known if keys[s] not in old]
+        ever = gate_key(None, arenas)
+        ever = {s: "ever " + opponent_key(ever, s) for s in known}  # what it did against all nets so far: times over its bar, the best and the worst
+        far = {s: e for s in known if keys[s] not in old and role_of(s) == "net" and (e := old.get(ever[s])) and e["best"] >= CLEAR and e["worst"] >= 1}
+        todo = [s for s in known if keys[s] not in old and s not in far]
         if todo:
             some = shares(todo, max(1, procs))
             with crew(*CHECKS).Pool(min(max(1, procs), len(some))) as P:
                 fresh = {keys[m["spec"]]: m for ms in P.imap(measure_opponents, [(x, net, *MEASURE) for x in some], chunksize=1) for m in ms}
             old.update(fresh)
             now = json.loads(book.read_text()) if book.exists() else {}  # another check may have written meanwhile
+            for s in todo:
+                x, e = times_over(s, fresh[keys[s]]), now.pop(ever[s], None)  # to the end of the book: what is used stays in it
+                fresh[ever[s]] = {"best": max(x, e["best"]) if e else x, "worst": min(x, e["worst"]) if e else x, "nets": (e["nets"] if e else 0) + 1}
             keep_book(book, {**now, **fresh})
-        for s in known:
+        for s, e in far.items():
+            say(f"ok   opponent {s}: not measured again: with this code {e['best']:.0f} times over its bar against another net, and never under it ({e['nets']} nets)")
+        for s in [x for x in known if x not in far]:
             m = {**old[keys[s]], "spec": s}
             b = judge_opponent(s, m)
             bad += b
