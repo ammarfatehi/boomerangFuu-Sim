@@ -533,7 +533,7 @@ def table(S: dict[str, dict], arms: dict[str, list[str]]) -> str:
     """S: "NET vs OPPONENT" -> win, rounds, first. The first arm is what the others are compared with."""
     nets: dict[str, dict[str, dict]] = {}
     for k, v in S.items():
-        n, o = k.split(" vs ", 1)
+        n, o = k.replace("Self-play A", "Ian").split(" vs ", 1)  # what Ian's bot calls itself
         nets.setdefault(n, {})[o] = v
     want = [n for ns in arms.values() for n in ns]
     if miss := [n for n in want if n not in nets]:

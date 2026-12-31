@@ -520,7 +520,9 @@ def main(a: list[str]) -> int:
             r.fail(f"the runner itself broke: {type(e).__name__}: {e}")
             raise
     elif a[0] == "scores":
-        print(json.dumps(scores(a[1])))
+        if not (s := scores(a[1])):
+            raise SystemExit(f"{a[1]} is not there, or has no scores of quickexam in it")
+        print(json.dumps(s))
     elif a[0] == "pause":
         print(len(pause()))
     elif a[0] == "resume":
