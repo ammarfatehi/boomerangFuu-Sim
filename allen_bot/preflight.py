@@ -81,6 +81,9 @@ def judge_opponent(spec: str, m: dict) -> list[str]:
     return [f"{spec}: {k} {val[k]:.2f}, needs at least {lo:g}" for k, lo in ROLES[r] if not val[k] >= lo]
 
 
+MEASURE = 450, 32  # decisions, matches side by side
+
+
 def measure_opponent(a) -> dict:
     """The opponent against `net` in the training env: throws, slashes and dashes per minute alive, share of time its button pulls a disc."""
     spec, net, steps, N = a
@@ -88,6 +91,8 @@ def measure_opponent(a) -> dict:
     torch.set_num_threads(1); torch.manual_seed(3); torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.recall import RecallTracker
     env, p = _duel(net, spec, N)
+    from allen_bot.fastnet import attach_all
+    attach_all(env, p)  # Speed 10: as in training
     tr, c = RecallTracker(N, 1 / 60), dict(throws=0, slashes=0, dashes=0, recalling=0, alive=0)
     was, wh = np.zeros((N, 2), bool), np.full((N, 2), 32, np.float32)
 
@@ -284,6 +289,25 @@ def gates_file() -> Path:
     return Path(os.environ.get("ALLEN_GATES_FILE") or Path.home() / ".bfu_gates.json")
 
 
+def measured_file() -> Path:
+    """What the opponents did against a net, for all folders of this machine."""
+    return Path(str(gates_file()) + ".opponents")
+
+
+def opponent_key(code: str, spec: str) -> str:
+    """code: gate_key, that is all the code, the maps and the net under test. And the opponent: its file, not its name, and how it plays."""
+    from allen_bot.snapshot import bare
+    f = Path(bare(spec))
+    h = hashlib.md5(code.encode())
+    h.update(HERE.joinpath("preflight.py").read_bytes())  # not in gate_key; here it holds the measuring itself
+    h.update(spec.replace(str(f), "").encode()); h.update(f.read_bytes() if f.suffix == ".pt" and f.exists() else str(f).encode())
+    return h.hexdigest()
+
+
+def keep_book(book: Path, d: dict) -> None:
+    tmp = book.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(dict(list(d.items())[-2000:]))); tmp.replace(book)
+
+
 def gate_key(net: str, arenas: str) -> str:
     """Changes whenever something that could make training differ from the real match changes."""
     h = hashlib.md5(arenas.encode())
@@ -296,7 +320,7 @@ def gate_key(net: str, arenas: str) -> str:
     return h.hexdigest()
 
 
-NOT_THE_GAME = {"ALLEN_QUEUE", "ALLEN_QUEUE_DIR", "ALLEN_QUEUE_SLOTS", "ALLEN_QUEUE_GB", "ALLEN_GATES_FILE", "ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
+NOT_THE_GAME = {"ALLEN_QUEUE", "ALLEN_QUEUE_DIR", "ALLEN_QUEUE_SLOTS", "ALLEN_QUEUE_GB", "ALLEN_GATES_FILE", "ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_CORES", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--disc-way": "disc_way", "--shield-input": "shield_input", "--push-input": "push_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
 WITH_MENU = ("--stick-lock", "--no-slash", "--hold", "--push-input")  # of these, the ones a net without the menu refuses
@@ -365,12 +389,22 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
     known = [s for s in dict.fromkeys(c["pool"]) if role_of(s)]
     bad += [judge_opponent(s, {})[0] for s in dict.fromkeys(c["pool"]) if not role_of(s)]
     if not bad:
-        with get_context("spawn").Pool(max(1, min(procs, len(known)))) as P:
-            for m in P.imap(measure_opponent, [(s, net, 450, 32) for s in known], chunksize=1):
-                b = judge_opponent(m["spec"], m)
-                bad += b
-                say(f"{'FAIL' if b else 'ok  '} opponent {m['spec']}: per minute {m['throws']:.1f} throws, {m['slashes']:.1f} slashes, {m['dashes']:.1f} dashes; "
-                    f"recalling {m['recalling']:.0%} of the time; {m['rounds']} rounds")
+        book, code = measured_file(), gate_key(net, arenas)  # Speed 10: the arms of a plan share the net and the opponents, and the seeds are fixed: the same rounds again
+        old = json.loads(book.read_text()) if book.exists() else {}
+        keys = {s: opponent_key(code, s) for s in known}
+        todo = [s for s in known if keys[s] not in old]
+        if todo:
+            with get_context("spawn").Pool(max(1, min(procs, len(todo)))) as P:
+                fresh = {keys[s]: m for s, m in zip(todo, P.imap(measure_opponent, [(s, net, *MEASURE) for s in todo], chunksize=1))}
+            old.update(fresh)
+            now = json.loads(book.read_text()) if book.exists() else {}  # another check may have written meanwhile
+            keep_book(book, {**now, **fresh})
+        for s in known:
+            m = {**old[keys[s]], "spec": s}
+            b = judge_opponent(s, m)
+            bad += b
+            say(f"{'FAIL' if b else 'ok  '} opponent {s}: per minute {m['throws']:.1f} throws, {m['slashes']:.1f} slashes, {m['dashes']:.1f} dashes; "
+                f"recalling {m['recalling']:.0%} of the time; {m['rounds']} rounds" + ("" if s in todo else " (measured before with this code and net)"))
         if not c["init"]:
             import torch
             sd, odd = dressed(torch.load(net, map_location="cpu", weights_only=True), train_args)

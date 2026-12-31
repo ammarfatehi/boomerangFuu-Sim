@@ -57,6 +57,8 @@ def _train_side(args):
     # A fixed number of games per env: "the first N games to finish" would over-count short games.
     quota = math.ceil(episodes / envs)
     done, infos, steps, hold = np.zeros(envs, int), [], 0, MoveHold(envs, pa.hold, pa.menu)
+    from allen_bot.fastnet import attach_all
+    attach_all(env, pa)  # Speed 10: the nets run as they do in training
     run = Runner(pa, envs, holds=True)
     with torch.no_grad():
         while done.min() < quota and steps < 400000:

@@ -30,9 +30,11 @@ def _worker(conn, kw: dict, seed: int) -> None:
     torch.set_num_threads(nt)
     torch.distributions.Distribution.set_default_validate_args(False)
     from allen_bot.cardplay import let_go, trim
+    from allen_bot.cores import first
     from allen_bot.env import AllenVecEnv
     from allen_bot.fastnet import attach
 
+    first()  # Speed 10
     env = AllenVecEnv(seed=seed, **kw)
     deltas: dict[int, list[float]] = {}
     pool = None
