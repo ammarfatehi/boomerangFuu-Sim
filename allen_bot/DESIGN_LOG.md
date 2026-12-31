@@ -5958,6 +5958,18 @@ Scored with the quick exam of Speed 15: 480 of 480 rounds the same as with the o
 - For tonight's flagship and Gen 1: the set of the best arm if it is 3.6 or more above RIGHT, else all five as Allen decided. ANALYSIS, not tested here: both go on from trained nets and are taught the new places at zero, so a loss from scratch need not show there.
 ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 
+**Result (2026-12-31, 07:18 on the laptop).** Three seeds each, 6M, 240 rounds a pair, practice bots dash right:
+| | practice | exam | second exam | mean of practice and exam |
+|---|---|---|---|---|
+| NONE, no standard input | 91.4 | 63.7 | 43.7 | **77.5** (77.4, 75.5, 79.7) |
+| TIME, only the repaired numbers | 91.4 | 62.5 | 45.7 | **76.9** (77.1, 74.5, 79.1) |
+| NOEDGE, all but the edges | 91.3 | 60.8 | 44.4 | **76.1** (74.8, 76.5, 76.9) |
+| RIGHT, all five | 88.4 | 60.1 | 44.7 | **74.3** (75.0, 75.5, 72.4) |
+| IN, all five, practice bots that dash wrong | 83.3 | 57.4 | 42.2 | **70.3** (65.2, 72.3, 73.5) |
+- **By the marks: not shown.** NONE is 3.2 above RIGHT, the mark was 3.6; NOEDGE 1.8 and TIME 2.6 above it. No arm passes, so **all five stay in tonight's flagship and in Gen 1**, as written before the runs.
+- **Read with care, not one of the marks:** the same comparison was made twice (L80 against IN 4.3, NONE against RIGHT 3.2), both the same way, and the more new numbers a bot gets, the lower it ends. ANALYSIS, medium confidence: from scratch and at 6M they cost 2 to 4 points; the repaired numbers cost nothing. Not known: whether that is only slower learning (20M would show it), and whether a net that goes on from an older one loses anything.
+- **RIGHT against IN (mark 1 of D275):** first exam 2.7 above, second exam 2.5 above, both inside the margin: "no gain shown", the repaired dash stays as the truer game. Practice is 5.1 above, but RIGHT has trained against just these repaired bots.
+
 ## D280 (2026-12-31): The grid bots that missed their dashes: the critic could not see what it was paid by
 **grid3 (D268), first scoring:** `boxes.py`, the average of 3M, 4M and the end, 1,200 steps x 32 duels x 2 seeds against PC_s55 and ALW_1 each.
 | bot | asked | wins (its start) | dashes a minute (its start) | box it has |

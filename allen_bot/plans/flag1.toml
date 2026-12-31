@@ -10,6 +10,7 @@ cut   = false
 league = 1
 
 [all]
+QUEUE_FIRST = 1                     # Allen: the flagship comes before Gen 1
 INIT = "laptop:~/src/bfu-cf/nets/PC_s55w.pt"
 NAV = 0                             # as ALW_1 and ALN_1
 LAMBDA = 0.95
