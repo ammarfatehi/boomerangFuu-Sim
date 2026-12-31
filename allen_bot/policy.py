@@ -55,6 +55,7 @@ from allen_bot.features import (
 from allen_bot.memory import MEM_W, split_memory
 from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.stylein import STYLE_W, mix_heads, style_of
+from allen_bot.edges import EDGE_W, edges_of
 from allen_bot.menu import CHARGE_I, GROUPS, MENU_NVEC, N_MOVES, two_step, walked_on, AIM_W, REL_W, aim_inputs, block, holding, keep_or_stop, ckpt_has_menu, ckpt_has_rel, rel_inputs
 from allen_bot.recall import DASH_W, GOAL_W, REC_DISC, REC_ME, REC_OPP, REC_W, SEER_W, split_rec
 from allen_bot.privileged import (
@@ -288,6 +289,11 @@ def ckpt_has_push(sd: dict) -> bool:
     return "actor_enc.push_input" in sd
 
 
+def ckpt_has_edge(sd: dict) -> bool:
+    """D264: is it told where each dash lands and how near a drop it comes (edges.py)?"""
+    return "actor_enc.edge_input" in sd
+
+
 def ckpt_has_shield(sd: dict) -> bool:
     """D240: is it told who has a shield (features.put_shield)?"""
     return "actor_enc.shield_input" in sd
@@ -316,7 +322,7 @@ def ckpt_has_kill(sd: dict) -> bool:
 
 def _own_inputs(sd: dict) -> int:
     """How many of the inputs of the actor's trunk are made in the actor itself."""
-    return REL_W * ckpt_has_rel(sd) + AIM_W * ("actor_enc.aim_lock" in sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd) + STYLE_W * ("actor_enc.style_gate.weight" in sd)
+    return REL_W * ckpt_has_rel(sd) + AIM_W * ("actor_enc.aim_lock" in sd) + DASH_W * ckpt_has_dash(sd) + GOAL_W * ckpt_has_goals(sd) + SEER_W * ("actor_enc.seer.b0" in sd) + STYLE_W * ("actor_enc.style_gate.weight" in sd) + EDGE_W * ckpt_has_edge(sd)
 
 
 def ckpt_has_path(sd_or_path) -> bool:
@@ -374,6 +380,7 @@ def arch_from_state_dict(sd: dict, prefix: str = "actor_enc.") -> dict:
         "clock": prefix + "dash_clock" in sd,
         "shield": prefix + "shield_input" in sd,
         "push": prefix + "push_input" in sd,
+        "edge": prefix + "edge_input" in sd,
         "map": prefix + "map_truth" in sd,
         "dash": prefix + "dash_ahead" in sd,
         "goals": prefix + "goals" in sd,
@@ -631,6 +638,8 @@ class ObsV2Encoder(EntityTrunk):
             x = torch.cat([x, self.seer(obs)], dim=-1)
         if hasattr(self, "style_gate"):  # D255
             x = torch.cat([x, style_of(obs)], dim=-1)
+        if hasattr(self, "edge_input"):  # D264
+            x = torch.cat([x, edges_of(obs)], dim=-1)
         return self.trunk(x) if self.res is None else self.res(self.trunk(x))
 
 
@@ -749,14 +758,14 @@ class AllenPolicy(nn.Module):
     def __init__(self, hidden: int = HIDDEN, obs_dim: int = TOTAL_FEAT_DIM, critic_priv_dim: int = 0,
                  emb: int = EMB, self_w: int = SELF_W, depth: int = DEPTH, critic_grid: str = DEFAULT_CRITIC_GRID,
                  oracle_actor: bool = False, attn: int = 0, label: bool = False, norm: bool = False, toggle: bool = False,
-                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False, clock: bool = False, shield: bool = False, map: bool = False, style: int = 0, walks: bool = False, push: bool = False):
+                 menu: bool = False, rel: bool = False, true: bool = False, ready: bool = False, kill: bool = False, scale: bool = False, fight: bool = False, lstm: int = 0, keep: bool = False, no_slash: bool = False, two_step: bool = False, dash: bool = False, goals: bool = False, seer: int = 0, lock: bool = False, aim: bool = False, router: bool = False, router_lstm: int = 0, res: int = 0, seat: bool = False, clock: bool = False, shield: bool = False, map: bool = False, style: int = 0, walks: bool = False, push: bool = False, edge: bool = False):
         super().__init__()
         self.oracle_actor = bool(oracle_actor)
         self.critic_grid = critic_grid
         self.hidden_size = hidden
         self.obs_dim = obs_dim
         self.critic_priv_dim = int(critic_priv_dim)
-        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat), "clock": bool(clock), "shield": bool(shield), "map": bool(map), "style": int(style), "walks": bool(walks), "push": bool(push)}
+        self.arch = {"two_step": bool(two_step), "no_slash": bool(no_slash), "hidden": hidden, "emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn), "label": bool(label), "norm": bool(norm), "toggle": bool(toggle), "menu": bool(menu), "rel": bool(rel), "true": bool(true), "ready": bool(ready), "kill": bool(kill), "scale": bool(scale), "fight": bool(fight), "lstm": int(lstm), "keep": bool(keep), "dash": bool(dash), "goals": bool(goals), "router": bool(router), "router_lstm": int(router_lstm), "seer": int(seer), "lock": bool(lock), "aim": bool(aim), "res": int(res), "seat": bool(seat), "clock": bool(clock), "shield": bool(shield), "map": bool(map), "style": int(style), "walks": bool(walks), "push": bool(push), "edge": bool(edge)}
         ak = {"emb": emb, "self_w": self_w, "depth": depth, "attn": int(attn)}
         # D88 experiment only: an actor that also sees the critic's hidden state. It can't be deployed; it bounds what
         # better state (or memory) could ever buy.
@@ -941,6 +950,15 @@ class AllenPolicy(nn.Module):
                 self.actor_enc.trunk[0].weight[:, t.in_features:] = 0
             self.critic_enc.add_label(self_w, STYLE_W)
             torch.set_rng_state(rng)
+        if edge:  # D264, actor only, last in the trunk; the weights start at 0
+            if not (true and menu) or router or scale or oracle_actor:
+                raise ValueError("--edge-input needs --true-inputs and --menu and does not go with --own-router, --input-scales or an oracle actor")
+            rng = torch.get_rng_state(); t = self.actor_enc.trunk[0]; new = layer(t.in_features + EDGE_W, t.out_features)
+            with torch.no_grad():
+                new.weight[:, :t.in_features], new.weight[:, t.in_features:] = t.weight, 0
+                new.bias.copy_(t.bias)
+            new.__class__ = t.__class__; self.actor_enc.trunk[0] = new
+            self.actor_enc.register_buffer("edge_input", torch.tensor(1.0)); torch.set_rng_state(rng)
         self._sync_options()
 
     @classmethod

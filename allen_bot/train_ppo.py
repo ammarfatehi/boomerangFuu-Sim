@@ -639,6 +639,7 @@ def main() -> None:
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
+    ap.add_argument("--edge-input", action="store_true", help="D264, with --true-inputs --menu: where each of the 8 dashes lands and how near a drop it comes (--init: widen.py edge)")
     ap.add_argument("--push-input", action="store_true", help="D262, with --true-inputs --menu: who is thrown into water or over the border if we clash (--init: widen.py push)")
     ap.add_argument("--shield-input", action="store_true", help="D240, with --true-inputs: who has a shield (--init: widen.py shield). Needs --shield-rounds, or it would always say no")
     ap.add_argument("--shield-rounds", type=float, default=0.0, help="D240: share of the rounds in which one of the players, drawn at random, starts with a shield")
@@ -821,6 +822,7 @@ def main() -> None:
         true_critic=args.true_critic,
         shield_input=args.shield_input,
         push_input=args.push_input,
+        edge_input=args.edge_input,
         shield_prob=args.shield_rounds,
         dash_ahead=args.dash_ahead,
         goals=args.goals,
@@ -924,6 +926,11 @@ def main() -> None:
     if args.push_input and (args.no_history or not (args.true_inputs and args.menu)):
         raise SystemExit("--push-input needs --true-inputs and --menu and does not go with --no-history")
     arch["push"] = args.push_input
+    if args.init and bool(arch.get("edge")) != args.edge_input:
+        raise SystemExit("--edge-input: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt edge)")
+    if args.edge_input and (args.no_history or not (args.true_inputs and args.menu)):
+        raise SystemExit("--edge-input needs --true-inputs and --menu and does not go with --no-history")
+    arch["edge"] = args.edge_input
     if args.init and bool(arch.get("dash")) != args.dash_ahead:
         raise SystemExit("--dash-ahead: the --init net was trained the other way")
     arch["dash"] = args.dash_ahead
