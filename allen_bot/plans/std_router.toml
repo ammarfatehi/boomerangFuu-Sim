@@ -1,0 +1,23 @@
+name  = "std_router"
+where = "laptop"
+why   = "D269: do the standard inputs work in a bot with an auto router, one that learns along and one taught before? Minutes, no result about strength"
+steps = 300_000
+trial = 0
+test  = ["--map-truth", "--dash-clock", "--seat-input", "--push-input", "--edge-input", "--true-critic", "--init", "--shaping-anneal", "--goals", "--own-router", "--seer", "--router-lstm", "--router-from", "--gae-lambda"]
+score = false
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+PREFLIGHT = "warn"
+args = "--pool-live"
+
+[arms.ROUTER]
+seeds = [1]
+args = "--goals --own-router --seer /Users/alljiang/bfu-play/nets/seer_a.pt --router-lstm 64"
+
+[arms.ROUTED]
+seeds = [1]
+args = "--goals --own-router --seer /Users/alljiang/bfu-play/nets/seer_a.pt --router-from /Users/alljiang/src/bfu-rp/out/pf/own_1.pt"

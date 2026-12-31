@@ -24,11 +24,3 @@ seeds = [1]
 [arms.TAUGHT]
 seeds = [1]
 INIT = "laptop:~/.bfu/league/GP_far.pt"
-
-[arms.ROUTER]
-seeds = [1]
-args = "--goals --own-router --seer /Users/alljiang/bfu-play/nets/seer_a.pt --router-lstm 64"
-
-[arms.ROUTED]
-seeds = [1]
-args = "--goals --own-router --seer /Users/alljiang/bfu-play/nets/seer_a.pt --router-from /Users/alljiang/src/bfu-rp/out/pf/own_1.pt"
