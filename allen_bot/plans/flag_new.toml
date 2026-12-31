@@ -1,0 +1,23 @@
+name  = "flag_new"
+where = "laptop"
+title = "Flagship from scratch"
+about = "The big bot again, but from nothing: 40M steps against every bot we have except the tournament bots."
+why   = "Allen, 2026-12-31: 'Should we try training another flagship one from scratch?' Flagship 1 lost its skill against strangers; one from nothing never switches from seven enemies to eighty, and it gets the practice share that flagship 1 lacked (D218, D288)"
+idea  = 195
+steps = 40_000_000
+cut   = false
+
+[pool]
+league = 1
+
+[all]                               # waits for nav_in (the navigator's input) and batch (ENVS, MB)
+QUEUE_FIRST = 1
+NAV  = 0                            # the navigator pays for the way
+args = "--lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.NEW]
+seeds = [1]
