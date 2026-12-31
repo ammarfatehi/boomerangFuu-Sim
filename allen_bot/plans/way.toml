@@ -1,0 +1,29 @@
+name  = "way"
+where = "pc"
+why   = "D270, IDEAS row 177: the boomerang's direction shows the way to walk, not the straight line; from ALW_1, against the same training without it"
+idea  = 177
+steps = 5_000_000
+test  = ["--init", "--disc-way"]
+
+[pool]
+practice = 1                        # the seven usual practice bots
+"past:laptop:~/src/bfu-cf/nets/a44/all/PC_s55.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main0.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SK_119.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/best.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/ALW_1.pt" = 1
+"past:pc:~/src/bfu-like/new/nets/WT_near.pt" = 1
+"past:pc:~/src/bfu-like/new/nets/WB_maze.pt" = 1
+
+[all]                               # the big net, and the inputs every bot gets from now on
+ENT = 0.003                         # as ALW_1 was trained
+args = "--lstm 384 --map-truth --edge-input"
+
+[arms.W0]                           # ALW_1 + map truth, hazards, edges
+seeds = [1, 2, 3]
+INIT = "pc:~/src/bfu-hid/way/W0.pt"
+
+[arms.W1]                           # the same, and the way to its own boomerang
+seeds = [1, 2, 3]
+INIT = "pc:~/src/bfu-hid/way/W1.pt"
+args = "--disc-way"

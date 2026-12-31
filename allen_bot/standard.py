@@ -3,7 +3,7 @@ This list is the only place that says which. xs.sh, the one door to a training, 
    python -m allen_bot.standard FOLDER ARGS...   -> the arguments, one a line; what was done goes to stderr. Exit 1: this training cannot have them, and it does not start.
 A new input that proved true and harmless: one line in INPUTS, and the test of it in test_standard.py runs by itself. Until this file, D239 and D243 had decided "goes into the next net", and no recipe ever said so.
 Going around it: OLD_INPUTS="why" in the plan (a control against a net without them). Without a reason it is refused.
-Not in the list: --shield-input (needs training rounds with shields, D240), the router's places (D267 decides), --ready-inputs, --kill-input, --fight-inputs (no gain, and they sit in the same places), --dash-ahead (--edge-input says it better)."""
+Not in the list: --shield-input (needs training rounds with shields, D240), the router's places (D267 decides), --disc-way (D270 decides), --ready-inputs, --kill-input, --fight-inputs (no gain, and they sit in the same places), --dash-ahead (--edge-input says it better)."""
 import sys
 from pathlib import Path
 

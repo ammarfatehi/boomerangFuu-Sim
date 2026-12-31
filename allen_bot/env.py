@@ -30,6 +30,7 @@ from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.maptruth import RAYS, MapTruth, floor_infos, put_edge
 from allen_bot.pushes import free_border, put_push
 from allen_bot.edges import put_edges
+from allen_bot.discway import put_way
 from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277, put_seat, put_shield
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
@@ -132,6 +133,7 @@ class AllenVecEnv:
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
+        disc_way: bool = False,  # D270: the direction to my own disc is the way to walk there (discway.py)
         edge_input: bool = False,  # D264: where each dash lands and how near a drop it comes (edges.py)
         push_input: bool = False,  # D262: who is thrown into water or over the border if we clash (pushes.py)
         shield_input: bool = False,  # D240: who has a shield (features.put_shield)
@@ -226,7 +228,9 @@ class AllenVecEnv:
             raise ValueError("map_truth goes with true_inputs, the zone and map inputs and obs v2")
         if self.true_critic and not (hasattr(VecSimCore, "get_sd_start") and obs_version == 2):
             raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_sd_start, D243): build it")
-        self.push_input, self.edge_input = bool(push_input), bool(edge_input)
+        self.push_input, self.edge_input, self.disc_way = bool(push_input), bool(edge_input), bool(disc_way)
+        if self.disc_way and not (true_inputs and path_feats):
+            raise ValueError("disc_way needs true_inputs and path_feats (the routes)")
         if self.edge_input and (not (true_inputs and menu and oob_feats) or self.active_players > 4):
             raise ValueError("edge_input needs true_inputs, the menu and the zone inputs, and sits in an enemy slot that is empty up to 4 players")
         if self.push_input and (not (true_inputs and menu and oob_feats) or ready_inputs):
@@ -573,6 +577,8 @@ class AllenVecEnv:
             dash_clock=np.ones(len(raw), bool) if self.dash_clock else None,
             true_clocks=np.ones(len(raw), bool) if self.map_truth else None,
         )
+        if self.disc_way:
+            put_way(self._feat_obs, raw, self.zonenav, ai_rep, walls, w_idx, wh_rep, c_rep, pb, mw, self.alive.reshape(-1))
         if self.seat_input:
             put_seat(self._feat_obs, raw, self.alive.reshape(-1), np.repeat(self.seat_flip, self.L))
         if self.push_input:

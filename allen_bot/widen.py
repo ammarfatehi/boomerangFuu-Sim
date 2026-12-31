@@ -122,6 +122,9 @@ if __name__ == "__main__":
     if sys.argv[3] == "map":  # OUT.pt IN.pt map: the same weights, from now on with the map as it really ends (D243). It plays a little differently at open borders until it has learned them
         src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.map_truth" not in src
         torch.save(src | {"actor_enc.map_truth": torch.tensor(1.0)}, sys.argv[1]); print("sees where the map ends:", sys.argv[1]); sys.exit()
+    if sys.argv[3] == "way":  # OUT.pt IN.pt way: the same weights, from now on the direction to its own disc is the way to walk there (D270). It plays differently from the start wherever a wall or water is between
+        src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.disc_way" not in src
+        torch.save(src | {"actor_enc.disc_way": torch.tensor(1.0)}, sys.argv[1]); print("shown the way to its disc:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "clock":  # OUT.pt IN.pt clock: the same weights, from now on with the repaired dash clocks (D239)
         src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.dash_clock" not in src
         torch.save(src | {"actor_enc.dash_clock": torch.tensor(1.0)}, sys.argv[1]); print("repaired dash clocks:", sys.argv[1]); sys.exit()

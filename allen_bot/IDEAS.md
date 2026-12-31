@@ -62,7 +62,7 @@ Read up to: 2026-12-31T07:22
 | 49 | Recall for a while, "keep holding or stop" | out | D168 | .628 against .616; worth another look with more varied opponents |
 | 50 | Recall when the enemy is in between, or both are far away | open | D167 | right in about 1 of 8 moments, he picks it in 1%; see whether row 12 brings it. D189: he never picks it, and the rewinder lets go too early to see it: hold it until the disc is back, up to 1.5 s |
 | 51 | 6% of possible recalls are blocked by the menu | open | D166 | find the cause |
-| 52 | Unarmed: go to the boomerang | open | D166 | was parked as a place of the auto router (row 1), which the best bot does not have; next: row 171 |
+| 52 | Unarmed: go to the boomerang | open | D166, D270 | was parked as a place of the auto router (row 1); Allen said yes on Dec 30, as row 177: the boomerang's own direction shows the way to walk; and the main bot with the auto router: row 171 |
 | 53 | Shots off a wall, finer aim, where a throw would pass | out | D110 | aim is not what we lack |
 | 54 | "If I slash now it kills, unless he reacts within X seconds" | out | D151 | level |
 | 55 | "Can slash now", "can throw now" | out | D151 | level, tested together with row 54 |
@@ -187,3 +187,4 @@ Read up to: 2026-12-31T07:22
 | 174 | "in the very final end when training my submission, I would basically combine all of these generations and into a huge, massive league and just train the final submission bot against all these guys" (07:00) | open | - | next: after the generations of row 173; without the tournament bots |
 | 175 | "every single bot we train from now on needs to have these unified inputs. [...] refactor code or something to make this, like, standard" (07:05) | open | - | next: the speed session builds it (standard.py, trial std_try on the laptop); the grid runs of D268 wait for it |
 | 176 | "we might have to make a script to move these bots quickly" (to the game on the laptop) (06:25) | open | - | built: `bfu add`, used for RW_46, Edge bot, Ian, Chiraag and Ammar; next: the session that built it gives the number of its log entry |
+| 177 | "the second arrow would just always point towards the boomerang, whether it's on the ground or in the air", then: "we should remove this straight line direction, and it should instead just point to the way to walk" (Quality session) | running | D270 | built and tested; `--disc-way`: no new input, the numbers that say where the own disc lies show the way to walk there; then ALW_1 trained on with it against the same training without it |
