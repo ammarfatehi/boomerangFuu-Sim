@@ -5367,3 +5367,24 @@ Counted with the averaged nets, 55 pairings and about 2,300 rounds, no tick paid
 - **Different from the runs before:** without --foresee. It reads "I kill" off a pay of .5 or more, so with kill .1 it answered no for plain kills in GA, GO, GC, GP, RE and RQ (a side question at weight .05; what it cost them was not measured). ST_far and ST_pat had kill 1.0.
 - Correction to the plan: 55 pairings were about 2,400 rounds.
 **Map now:** 8 covered, 3 weak only, 3 missing (all three: kills by the map), 2 not possible. Nets kept: `bfu-like/new/nets/CR_many.pt`, `CT_many.pt`.
+
+## D258 (2026-12-30): are there enough map kills to learn from? A count, no training (row 145; Allen: "yeah run the count")
+**Allen's questions:** can a bot tell which way to push someone into the nearest hazard, and how far it is; a wall in between; out of the map and out of the zone.
+**Count** (`mapcount.py`, laptop, Rooms and Square, half as the game's second player; how he died by the game's own flags just before: falling / outside the border / neither = crushed by a gate / sudden death). Ten starts x six opponents, 50 s a match, 7,185 rounds; then the three best again for 183 s a match, 6,049 rounds, since slow pairs finished few rounds:
+
+| start | falls and edges: pay a round at .9 | Rooms, Square | share of its kills | its own falls a round | kills by the zone a round |
+|---|---|---|---|---|---|
+| RW_42 | .138 | .13, .15 | 23% of 1,606 | .06 (kills that way .15) | .02 |
+| SB_117 | .115 | .14, .09 | 25% of 661 | .14 (.13) | .11 |
+| PC_s55 | .062 | .11, .01 | 25% of 643 | .05 (.07) | .06 |
+
+- RW_42 by opponent: GP_far .19, main2 .16, main0 .15, SB_117 .15, PC_s55 .10, main1 .08. Style pays that worked brought .12 to .57 a round at the start (D250, D256), so this is at the low end of that, not near zero. KC_s5: .033 in the short count, no start.
+- 557 of the 696 credited falls and edges had a clash within 2.5 s before: it is the push of D174. RW_42 pushes 2.5 times as often as it falls, SB_117 as often.
+- In the long count nearly all falls and edges are credited to the other one (696 of 699), so the pay sees them.
+
+**Three things I had told Allen were wrong:**
+- "About .02 a round, .04 on Rooms and Square": from recordings against PC_s55 only, over all maps, 30 s a game.
+- "No zone deaths in 6,200 kills": those recordings end at 30 s, sudden death comes at 45 s. In the long count the zone makes 343 of 2,910 kills (12%).
+- "All 29 map deaths of PC_s55 on Maze came from staying outside": 6 did, 23 were neither outside nor (Maze has no water) a fall, so crushed by a gate. `STAT_HAZARD_DEATHS` counts squished too.
+
+**For a run:** the pay `sunk` also pays for deaths in sudden death; a bot could wait for the zone. Pay falls and edges only (new term). `--dash-ahead`'s "water behind him" (D175) stops at a wall and is 1 beyond 4 units (checked), but does not know the border or the zone: add that as two numbers of its own, since outside he has 3 s to come back.
