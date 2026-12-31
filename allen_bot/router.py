@@ -13,6 +13,7 @@ from allen_bot.edges import EDGE_W
 from allen_bot.goals import N_GOALS, block, spread
 
 AHEAD, NEAR, LAM = 96, 90, 0.99  # decisions (30 a second)
+SHARP = 200.0  # how a rating becomes odds (taught)
 
 
 class Router(nn.Module):
@@ -54,7 +55,7 @@ def near_the_end(event: torch.Tensor, fresh: torch.Tensor, near: int = NEAR) -> 
     return out
 
 
-def taught(router: Router, path: str, sharp: float = 200.0, unheard: tuple = ()) -> None:
+def taught(router: Router, path: str, sharp: float = SHARP, unheard: tuple = ()) -> None:
     """D187: puts in a router that learned from rated places (routerfit.py, kind own). It says ratings, the game draws from odds: a place rated .01
     better gets e^2 times the odds, so the best one nearly always wins, as in the rounds that were tested. No training afterwards.
     unheard: places of the first layer where the net it goes into hears more than the router did when it was taught (D269): their weights become 0."""

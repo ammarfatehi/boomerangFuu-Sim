@@ -77,7 +77,11 @@ class FastNet:
         if BLAS and hasattr(AllenNet, "blas") and self.core.blas(BLAS):
             self.most = 1 << 30
         self.mem = p.lstm if not router else p.actor_enc.router.lstm
-        self.router = FastNet(p, router=True) if p.router and not router else None
+        self.router = self.rule = None
+        if p.router and not router:
+            r = p.actor_enc.router
+            if r.lstm or bool(r.head.weight.any()): self.router = FastNet(p, router=True)
+            else: self.rule = r.head.bias.detach().clone()  # D283: a fixed rule says the same whatever it sees: nobody has to ask the net
 
     def run(self, obs: torch.Tensor, state: torch.Tensor | None = None, said: torch.Tensor | None = None) -> tuple[list[torch.Tensor], torch.Tensor | None]:
         """What the heads say, before the rules of the menu; and the new memory. With a router its places come after the heads. said: the prediction net's answer, if it is there already"""
@@ -86,7 +90,8 @@ class FastNet:
             out, s = self._run(obs, state[..., :self.mem], said)
             place, r = self.router._run(obs, state[..., self.mem:] if self.router.mem else None, said)
             return out + place, s if r is None else torch.cat([s, r], -1)
-        return self._run(obs, state, said)
+        out, s = self._run(obs, state, said)
+        return (out if self.rule is None else out + [self.rule.expand(len(obs), -1)]), s
 
     def _run(self, obs, state, said):
         from allen_bot.menu import _torch_atan2, aim_inputs, rel_inputs_np

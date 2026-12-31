@@ -6174,3 +6174,14 @@ Allen: "we should be using the autorouter navigator" (IDEAS row 171). D278 left 
 - ED 2.9 or more under NO: it stays out, and row 171 is answered with no for this navigator.
 - Between: no gain shown. Then the price counts, about 2 ms more per decision (D272), and it is Allen's call.
 **What it cannot say:** whether it helps a net that goes on from ALW_1 (a router cannot be put into a finished net), or after 40M steps.
+
+## D283 (2026-12-31): A router put into a finished net (widen.py router), for flagship 2
+Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give flagship 2 the router".
+**Built.** `python -m allen_bot.widen OUT.pt IN.pt router enemy_or_disc.pt`: a finished net with an LSTM gets the auto router of D278 (the enemy, or its own disc when it has none). It is shown the places, the way there and where the router sends it; the weights of all that start at 0, in the actor and in the critic. So it plays and values as before, move for move, until training finds a use for the arrow (`test_widen.py`, in torch and in Rust, with and without the standard inputs, the prediction net, the two-step menu and residual blocks).
+- Training: `INIT` = that net, `NAV = 0`, `--goals --own-router`, no `--router-from`: the net brings its router, and it stays as it is.
+- Only a fixed rule can be put in. A router that looks at its inputs is refused: it was taught on the inputs of another net.
+- Without the prediction net (`--seer`) that NT and ED also had: it is another change, and nobody asked for it.
+- A fixed rule says the same whatever it sees, so the workers do not ask its net any more (`fastnet.py`).
+**Trial before flagship 2, plan `rt_add` (PC):** PC_s55 with the router, 4M, practice bots, seeds 1 to 3, exactly as BASE of q_mix but for the router, its walking pay in place of w_nav, and the corrected arrow (level in D272). Same eleven opponents, 240 rounds each; BASE has 40.7.
+**Mark, before the runs:** Allen has decided that flagship 2 gets the router, so this is a guard, not a choice: if it ends below BASE by more than the margin (about 3.5), Allen is told before flagship 2 starts. Else flagship 2 starts with it.
+**What it cannot say:** whether the router helps after 40M steps, or a big net. `router4` (D282) asks the question from scratch with five seeds.

@@ -968,8 +968,12 @@ def main() -> None:
     if args.goals and env.cfg.w_nav > 0:
         raise SystemExit("--goals: set w_nav=0. Pay for closing in on the enemy teaches the auto router to choose nothing else (D177)")
     arch["goals"] = args.goals
-    if (args.own_router or args.router_lstm) and args.init or args.router_lstm and not args.own_router:
-        raise SystemExit("--own-router does not go with --init, --router-lstm needs --own-router")
+    if args.init and (bool(arch.get("router")) != args.own_router or arch.get("router_lstm", 0) != (args.router_lstm or 0)):
+        raise SystemExit("--own-router / --router-lstm: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt router RULE.pt)")
+    if args.init and args.router_from:
+        raise SystemExit("--router-from does not go with --init: the --init net brings its own router, and it stays as it is (D283)")
+    if args.router_lstm and not args.own_router:
+        raise SystemExit("--router-lstm needs --own-router")
     if args.router_from and (not args.own_router or args.router_lstm):
         raise SystemExit("--router-from needs --own-router and goes without --router-lstm")
     arch["router"], arch["router_lstm"] = args.own_router, args.router_lstm
@@ -1207,6 +1211,8 @@ def main() -> None:
     if args.router_from:
         from allen_bot.router import taught
         taught(policy.actor_enc.router, args.router_from, unheard=new_places); print(f"auto router: taught by rated places, fixed ({args.router_from})", flush=True)
+    elif args.own_router and args.init:  # D283: widen.py put it in, or it was taught or trained before
+        policy.actor_enc.router.requires_grad_(False); print("auto router: that of the --init net, fixed", flush=True)
     elif args.own_router:
         from allen_bot.router import Coach
         coach = Coach(policy.actor_enc.router, T, args.gamma, args.goal_ent)
