@@ -59,7 +59,9 @@ def free_gb() -> tuple[float, float]:
 def lets_go(args: list[str]) -> bool:
     """Whether the workers of this folder's code drop their opponents' weights (cardplay.let_go) in such a run. This file is also copied into older folders, so it looks at the code beside it."""
     f = Path(__file__).with_name("cardplay.py")
-    return f.exists() and "def let_go(" in f.read_text(encoding="utf-8") and os.environ.get("ALLEN_CARD_PLAY", "1") != "0" and not {"--overlap", "--rewind", "--own-router", "--router-from", "--oracle-actor", "--no-rollout-workers"} & set(args)
+    code = f.read_text(encoding="utf-8") if f.exists() else ""
+    never = {"--overlap", "--rewind", "--oracle-actor", "--no-rollout-workers"} | (set() if "def played(" in code else {"--own-router", "--router-from"})  # Speed 13
+    return "def let_go(" in code and os.environ.get("ALLEN_CARD_PLAY", "1") != "0" and not never & set(args)
 
 
 def shares() -> bool:

@@ -12,11 +12,28 @@ from allen_bot.edges import EDGE_W
 from allen_bot.pushes import PUSH_AT
 from allen_bot.widen import add_edge, add_push
 
-KINDS = {"recipe": {}, "blocks": dict(res=2), "greedy": {}, "falls": {}}
+KINDS = {"recipe": {}, "blocks": dict(res=2), "greedy": {}, "falls": {}, "told": dict(seer=64), "router": dict(keep=False, goals=True, router=True, seer=64), "router_all": dict(keep=False, goals=True, dash=True, router=True, router_lstm=32, seer=64, res=1)}
+
+
+def with_places(folder, kind: str, seed: int) -> str:
+    """Nets with inputs beside the usual ones and an auto router of their own (Speed 13), as test_fastnet makes them"""
+    from allen_bot.policy import AllenPolicy
+    from allen_bot.recall import DASH_W, GOAL_W
+    from allen_bot.test_quickexam import FULL, RECIPE
+    kw = {**RECIPE, **KINDS[kind]}
+    torch.manual_seed(seed)
+    p = AllenPolicy(obs_dim=FULL + DASH_W * kw.get("dash", False) + GOAL_W * kw.get("goals", False), **kw).eval(); e = p.actor_enc; r = e.router if p.router else None
+    with torch.no_grad():
+        e.core.out.weight.normal_(std=.1), e.seer.sd.fill_(1.0)
+        for m, s in ((e.seer.w0, .1), (e.seer.w1, .1), (e.seer.w2, .1), *((h.weight, .3) for h in p.actor_heads), *([(r.head.weight, .3)] if r else []), *([(r.core.out.weight, .1)] if r and r.lstm else []), *((b.b.weight, .05) for b in e.res or [])):
+            m.normal_(std=s)
+    path = str(folder / f"{kind}.pt")
+    torch.save(p.state_dict(), path)
+    return path
 
 
 def make(folder, kind: str, seed: int) -> str:
-    pt = save(folder, kind, seed, **KINDS[kind])
+    pt = with_places(folder, kind, seed) if "seer" in KINDS[kind] else save(folder, kind, seed, **KINDS[kind])
     if kind == "falls":  # told about falling, and it matters to it
         sd = add_edge(add_push(torch.load(pt, weights_only=True)))
         torch.manual_seed(seed)
@@ -58,7 +75,7 @@ def rounds(tmp_path_factory):
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_same_inputs_answers_and_buttons(kind, rounds, tmp_path, monkeypatch):
     new, old = bots(make(tmp_path, kind, 9), monkeypatch, kind == "greedy")
-    assert new.fast.net is not None
+    assert new.fast.net is not None and (new.fast.router is not None) == ("router" in kind)
     seen = {}
     acts = {k: bottest.replay(b, rounds, seen.setdefault(k, [])) for k, b in (("new", new), ("old", old))}
     x, y = ([np.stack([s[i] for s in seen[k]]) for i in (0, 1)] for k in ("new", "old"))

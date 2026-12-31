@@ -79,12 +79,25 @@ class Told(nn.Module):
 
     @torch.no_grad()
     def forward(self, obs):
-        x = ((obs[:, COLS_T.to(obs.device)] - self.mu) / self.sd).clamp(-8, 8)
+        x = ((obs[:, cols_on(obs.device)] - self.mu) / self.sd).clamp(-8, 8)
         x = F.linear(F.gelu(F.linear(F.gelu(F.linear(x, self.w0, self.b0)), self.w1, self.b1)), self.w2, self.b2)
         return torch.cat([x[:, :N_YES].sigmoid(), x[:, N_YES:N_YES + N_XY].clamp(-4, 4), x[:, N_YES + N_XY:].sigmoid()], 1)
 
 
 COLS_T = torch.from_numpy(COLS)
+_ON: dict = {}
+
+
+def cols_on(device) -> torch.Tensor:
+    """COLS there, sent once: a copy at every call makes the processor wait for the card"""
+    if device.type == "cpu":
+        return COLS_T
+    if device not in _ON:
+        there = COLS_T.to(device)
+        if device.type == "cuda" and torch.cuda.is_current_stream_capturing():
+            return there  # memory of a recording: not ours to keep
+        _ON[device] = there
+    return _ON[device]
 
 
 def places(inputs) -> list[int]:

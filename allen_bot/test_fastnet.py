@@ -7,14 +7,20 @@ import torch
 
 from allen_bot import fastnet
 from allen_bot import features as F
+from allen_bot.edges import EDGE_W
+from allen_bot.goals import N_GOALS
 from allen_bot.policy import AllenPolicy
-from allen_bot.recall import REC_W
+from allen_bot.recall import DASH_W, GOAL_W, REC_W
 
 pytestmark = pytest.mark.skipif(not fastnet.available(), reason="simulator without AllenNet")
 FULL, OLD = F.TOTAL_FEAT_DIM_PATH + REC_W, F.TOTAL_FEAT_DIM_PATH
 KINDS = {"recipe": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128)), "aim": (FULL, dict(menu=True, rel=True, true=True, lock=True, aim=True, lstm=128)),
          "res": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128, res=2)), "res_wide": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128, hidden=768, res=1)),
-         "two_step": (FULL, dict(menu=True, rel=True, lock=True, two_step=True, keep=True, lstm=128)), "old": (OLD, {}), "wide": (OLD, dict(hidden=512, emb=128, self_w=256, depth=3))}
+         "two_step": (FULL, dict(menu=True, rel=True, lock=True, two_step=True, keep=True, lstm=128)), "old": (OLD, {}), "wide": (OLD, dict(hidden=512, emb=128, self_w=256, depth=3)),
+         "dash": (FULL + DASH_W, dict(menu=True, rel=True, true=True, lock=True, dash=True, lstm=128)), "seer": (FULL, dict(menu=True, rel=True, true=True, lock=True, seer=64, lstm=128)),
+         "places": (FULL + GOAL_W, dict(menu=True, rel=True, true=True, lock=True, goals=True, lstm=128, res=1)),
+         "router": (FULL + GOAL_W, dict(menu=True, rel=True, true=True, lock=True, goals=True, lstm=128, router=True, seer=64, edge=True)),  # as plan router3 trains them
+         "router_all": (FULL + DASH_W + GOAL_W, dict(menu=True, rel=True, true=True, lock=True, goals=True, dash=True, lstm=128, router=True, router_lstm=32, seer=64, hidden=384, edge=True))}
 
 
 @pytest.fixture(autouse=True)
@@ -30,6 +36,19 @@ def net(kind: str, seed: int = 0):
         torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)  # starts at zero otherwise, and the LSTM would not be tested
     for r in p.actor_enc.res or []:
         torch.nn.init.normal_(r.b.weight, std=0.05), torch.nn.init.normal_(r.norm.weight, 1.0, 0.2), torch.nn.init.normal_(r.norm.bias, std=0.2)
+    e = p.actor_enc
+    if hasattr(e, "seer"):
+        with torch.no_grad():
+            e.seer.sd.fill_(1.0)
+            for k in ("w0", "w1", "w2"):
+                getattr(e.seer, k).normal_(0, 0.1)
+    if hasattr(e, "edge_input"):
+        for t in (e.trunk[0], *([e.router.enc.trunk[0]] if p.router else [])):
+            torch.nn.init.normal_(t.weight[:, -EDGE_W:], std=0.05)
+    if p.router:
+        torch.nn.init.normal_(e.router.head.weight, std=0.2)
+        if e.router.lstm:
+            torch.nn.init.normal_(e.router.core.out.weight, std=0.1)
     return p
 
 
@@ -41,6 +60,8 @@ def rows(n: int, d: int, seed: int = 0, filled: float = 0.2) -> torch.Tensor:
         x[:, F.OPP_SLICE_START + k * F.OPP_FEAT_DIM + 4] = g.random(n) < (0.8, 0.5, 0.2, 0.0, 0.1)[k]  # nobody there, a gap, all of them
     for k in range(12):
         x[:, F.DISC_SLICE_START + k * F.DISC_FEAT_DIM + 6] = g.random(n) < 0.3
+    if d > FULL + DASH_W:  # the places that there are: the first always
+        x[:, -GOAL_W:][:, 0:4 * N_GOALS:4] = np.where(np.arange(N_GOALS) == 0, 1, g.random((n, N_GOALS)) < 0.6)
     return torch.from_numpy(x)
 
 
@@ -57,7 +78,7 @@ def both(p, x, s=None):
 @pytest.mark.parametrize("n", [1, 5, 6, 7, 64])
 def test_same_answers_as_torch(kind, n):
     p = net(kind, n)
-    s = torch.randn(2, n, 128) if p.lstm else None
+    s = torch.randn(2, n, p.mem_w) if p.lstm else None
     for seed in range(3):
         x = rows(n, KINDS[kind][0], seed)
         (a, sa), (b, sb) = both(p, x, s)
@@ -67,6 +88,23 @@ def test_same_answers_as_torch(kind, n):
         if p.lstm:
             assert (sa - sb).abs().max() < (1e-5 if kind == "res_wide" else 5e-6)  # longer sums round more: 768 wide without blocks is at 4.8e-6 already
             s = sa  # and on from there
+
+
+def test_who_looks_inside_or_loads_weights_gets_torch():
+    """Speed 13: every measuring script starts with the net in Rust. Six of them read the last hidden layer through a hook"""
+    p, x, s, seen = net("recipe", 1), rows(4, FULL, 1), torch.zeros(2, 4, 128), []
+    fastnet.attach(p)
+    with torch.no_grad():
+        a = p.step(x, s)[0]
+        h = p.actor_heads[0].register_forward_hook(lambda m, i, o: seen.append(i[0]))
+        b = p.step(x, s)[0]
+        assert len(seen) == 1 and p.fast is not None and (a[0] - b[0])[b[0] > -1e6].abs().max() < 1e-4
+        h.remove()
+        p.step(x, s)
+        assert len(seen) == 1
+        q = net("recipe", 2)
+        p.load_state_dict(q.state_dict())
+        assert p.fast is None and torch.equal(p.step(x, s)[0][0], q.step(x, s)[0][0])
 
 
 @pytest.mark.parametrize("filled", [0.0, 0.003, 0.05, 0.6, 1.0])

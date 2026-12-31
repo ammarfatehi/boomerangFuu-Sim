@@ -26,7 +26,7 @@ import torch
 import torch.nn as nn
 
 from allen_bot import speedups
-from allen_bot.cardplay import plays as card_plays, widths
+from allen_bot.cardplay import plays as card_plays
 from allen_bot.graphed import Later, Steps, Taped, fused, set_lr, wanted
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, PACE, PACE_SLOTS, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
@@ -195,7 +195,7 @@ def ppo_update(
     early_stopped = False
     if steps is not None:
         assert critic_extra_epochs == 0 and not critic_only and rnn is not None
-        steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp, b_teach, b_decided)
+        steps.load(b_obs, b_priv, b_actions, b_logprobs, b_logprobs if b_logp_now is None else b_logp_now, b_advantages, b_returns, b_temp, b_teach, b_decided, goals)
 
     def critic_step(idx) -> torch.Tensor:
         """uses privileged state when enabled"""
@@ -233,6 +233,9 @@ def ppo_update(
             if steps is not None:
                 if (cut := next(stretches, None)) is not None:
                     got = steps.actor(cut)
+                    if goals is not None:
+                        g_ents.append(got[-1])
+                        got = got[:-1]
                     if b_teach is not None:
                         teach_kls.append(got[-1])
                         got = got[:-1]
@@ -1173,7 +1176,7 @@ def main() -> None:
         from allen_bot.lstm import Replay
         rnn = Replay(policy, T, args.lstm_context, args.foresee, args.foresee_more)
     steps = None  # the learning step recorded on the card (graphed.py), where this run does nothing it cannot record
-    plain = (rnn is not None and roll_mode and b_priv is not None and b_press is None and not args.goals and not args.rewind
+    plain = (rnn is not None and roll_mode and b_priv is not None and b_press is None and not args.rewind
               and args.critic_extra_epochs == 0 and args.critic_warmup_updates == 0 and args.route_bc == 0 and rehearse is None and teachers is None)
     graphs = wanted(device) and plain
     print("learning step:", "recorded on the card" if graphs else "job by job", flush=True)
@@ -1183,7 +1186,8 @@ def main() -> None:
         def _score(nobs, npriv, alive):
             o, p = b_obs.reshape(T * B, -1), b_priv.reshape(T * B, -1)
             b_vals.copy_(torch.cat([policy.get_value(o[i:i + 16384], priv=p[i:i + 16384]) for i in range(0, T * B, 16384)]).view(T, B))
-            return compute_masked_gae(b_rews, b_vals, b_terms, b_masks, policy.get_value(nobs, priv=npriv) * alive, gamma=args.gamma, gae_lambda=args.gae_lambda)
+            nval = policy.get_value(nobs, priv=npriv) * alive
+            return *compute_masked_gae(b_rews, b_vals, b_terms, b_masks, nval, gamma=args.gamma, gae_lambda=args.gae_lambda), nval
         score = Taped(_score)
     rated, rated_stats = None, {}
     if args.overlap:
@@ -1382,7 +1386,7 @@ def main() -> None:
                                 fc = more_facts(fc, roll["obs"][:T], roll["act"][..., 0])
                         kept = getattr(getattr(env, "card", None), "enc", None)  # the card played it: trunk outputs and logits are still there
                         rnn.add(b_obs, roll["fresh"], torch.from_numpy(roll["state"][..., :policy.lstm]).to(device), fc, kept)
-                        _played = rnn.behaviour() if kept is None else env.card.said.reshape(T * B, -1).split(widths(policy), -1)
+                        _played = rnn.behaviour() if kept is None else env.card.played()
                         _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in _played]  # D199: at the temperature it was drawn with
                         _lp.copy_(joint_logp_entropy(_dd, _fa, _fd)[0])
                         if args.overlap:
@@ -1442,7 +1446,7 @@ def main() -> None:
                 )
                 alive_t = torch.as_tensor(env.current_alive(), dtype=torch.float32, device=device)
                 if score:
-                    b_adv, b_ret = score(next_obs_t, next_priv_t, alive_t)
+                    b_adv, b_ret, next_val = score(next_obs_t, next_priv_t, alive_t)
                 else:
                     next_val = policy.get_value(next_obs_t, priv=next_priv_t) * alive_t
 
@@ -1501,7 +1505,7 @@ def main() -> None:
             policy.train()
             if graphs and steps is None and Steps.fits(rnn):
                 steps = Steps(policy, actor_opt, critic_opt, rnn, clip_coef=args.clip_coef, ent_coef=args.ent, max_grad_norm=args.max_grad_norm,
-                              button_ent=1.0 if args.ent_buttons is None else args.ent_buttons / args.ent, pull=old_self.coef if old_self is not None else 0.0)
+                              button_ent=1.0 if args.ent_buttons is None else args.ent_buttons / args.ent, pull=old_self.coef if old_self is not None else 0.0, places=goal_in[3] if goal_in is not None else None)
             upd_stats = ppo_update(
                 policy,
                 actor_opt,

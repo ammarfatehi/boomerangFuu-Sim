@@ -2,7 +2,7 @@
 
 Why (2026-12-28, RTX 3080): an update was 7,500 jobs of 2 microseconds, 80 ms of work for the card, and 460 ms because one Python thread hands them out one by one.
 What: the first time a step of some size comes it runs as always, the second time it is recorded, from then on replayed. The same mathematics on the same rows in the
-same order; Adam counts its steps on the card (capturable), so the last bits differ. What the recording cannot do (--goals, --rewind, --teach, ...)
+same order; Adam counts its steps on the card (capturable), so the last bits differ. What the recording cannot do (--rewind, --teach, ...)
 and every other device goes the old way in train_ppo.ppo_update. ALLEN_GRAPHS=0 = the old way always.
 """
 from __future__ import annotations
@@ -92,8 +92,9 @@ class Later:
 class Steps:
     """The two kinds of steps of an update, on buffers that never move."""
 
-    def __init__(self, policy, actor_opt, critic_opt, rnn, *, clip_coef: float, ent_coef: float, max_grad_norm: float, button_ent: float, pull: float = 0.0):
+    def __init__(self, policy, actor_opt, critic_opt, rnn, *, clip_coef: float, ent_coef: float, max_grad_norm: float, button_ent: float, pull: float = 0.0, places: float | None = None):
         self.pull = pull  # D249: weight of staying near an older net
+        self.places = places  # D177, --goals: how many times ent_coef for the choice of the place; None = no places
         self.p, self.ao, self.co, self.rnn = policy, actor_opt, critic_opt, rnn
         self.clip, self.ent, self.norm, self.button_ent = clip_coef, ent_coef, max_grad_norm, button_ent
         self.fix: dict[str, torch.Tensor] = {}
@@ -119,14 +120,16 @@ class Steps:
         return self.fix[name]
 
     @torch.no_grad()
-    def load(self, obs, priv, act, logp, now, adv, ret, temp, old=None, free=None) -> None:
-        """What this update learns from, (T, B, ...) each; temp may be None. old: teachers.OldSelf.targets, with a pull. free: False where a walk was under way (--move-hold)."""
-        assert (old is not None) == (self.pull > 0)
+    def load(self, obs, priv, act, logp, now, adv, ret, temp, old=None, free=None, goals=None) -> None:
+        """What this update learns from, (T, B, ...) each; temp may be None. old: teachers.OldSelf.targets, with a pull. free: False where a walk was under way (--move-hold).
+        goals: with places, as ppo_update has them."""
+        assert (old is not None) == (self.pull > 0) and (goals is not None) == (self.places is not None)
+        g_logp, g_walk = (goals[0], goals[1] * goals[2]) if goals is not None else (None, None)
         flat = lambda x: x.reshape((-1,) + tuple(x.shape[2:]))
         had = "temp" in self.fix
         if had != (temp is not None):
             self.fix.pop("temp", None), self.done.clear()
-        for k, v in dict(obs=obs, priv=priv, act=act, logp=logp, now=now, adv=adv, ret=ret, temp=temp, old=old, free=free).items():
+        for k, v in dict(obs=obs, priv=priv, act=act, logp=logp, now=now, adv=adv, ret=ret, temp=temp, old=old, free=free, g_logp=g_logp, g_walk=g_walk).items():
             if v is not None:
                 self._put(k, flat(v))
         r, me, T = self.replay, self.rnn, self.rnn.T
@@ -178,7 +181,7 @@ class Steps:
         return loss.detach()
 
     def actor(self, cut: dict[str, torch.Tensor]) -> torch.Tensor:
-        """One step on a batch of `Replay.prepare` -> (policy loss, entropy, KL, share clipped, the questions of foresee.py ..., with a pull its KL)."""
+        """One step on a batch of `Replay.prepare` -> (policy loss, entropy, KL, share clipped, the questions of foresee.py ..., with a pull its KL, with places their entropy)."""
         return self._run("actor", self._actor, cut)
 
     def _actor(self, **cut):
@@ -189,7 +192,8 @@ class Steps:
         said = logits = r.logits(cut)
         if "temp" in f:
             logits = [lg / f["temp"][rows][:, None] for lg in logits]
-        logp, entropy = joint_logp_entropy([torch.distributions.Categorical(logits=lg) for lg in logits], f["act"][rows], f["free"][rows] if "free" in f else None, self.button_ent)
+        dists = [torch.distributions.Categorical(logits=lg) for lg in logits]
+        logp, entropy = joint_logp_entropy(dists, f["act"][rows], f["free"][rows] if "free" in f else None, self.button_ent)
         ratio = (logp - f["logp"][rows]).exp()
         with torch.no_grad():
             moved = logp - f["now"][rows]
@@ -199,6 +203,13 @@ class Steps:
         adv = (adv - adv.mean()) / (adv.std() + 1e-8)
         pg = torch.max(-adv * ratio, -adv * torch.clamp(ratio, 1.0 - self.clip, 1.0 + self.clip)).mean()
         ent = entropy.mean()
+        if self.places is not None:  # the moves are paid for the walk too, the place only by kills and deaths; the same lines as in ppo_update
+            from allen_bot.goals import spread
+            place = dists[1].log_prob(f["act"][rows][:, 1]) - f["g_logp"][rows]
+            clip = lambda lr, a: torch.max(-a * lr.exp(), -a * torch.clamp(lr.exp(), 1.0 - self.clip, 1.0 + self.clip))
+            g_ent = spread(dists[1].logits, f["obs"][rows]).mean()
+            pg = clip(logp - f["logp"][rows] - place, adv + f["g_walk"][rows]).mean() + clip(place, adv).mean()
+            ent = dists[0].entropy().mean() + g_ent * self.places
         loss = pg - self.ent * ent
         if self.pull:  # worked out here and not earlier: the gradients add up in the order of ppo_update, else the last bits differ
             from allen_bot.teachers import teach_kl
@@ -216,5 +227,6 @@ class Steps:
         out = torch.stack([pg, ent, kl, clipped]).detach()
         out = out if r.aux is None else torch.cat([out, r.aux.detach()])
         out = torch.cat([out, away.detach()[None]]) if self.pull else out
+        out = torch.cat([out, g_ent.detach()[None]]) if self.places is not None else out
         r.aux = None  # it holds on to the backward pass, and a recording may not start while one is alive
         return out

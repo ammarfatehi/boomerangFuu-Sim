@@ -20,12 +20,15 @@ os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # read when the car
 T, B, W = 16, 48, 16
 
 
-def play(seed, n, overlap, temp, recorded, pull=0.0, hold=False, style=0):
-    """n updates on made-up rollouts -> the policy, its optimizer, the numbers of every update, Steps."""
+def play(seed, n, overlap, temp, recorded, pull=0.0, hold=False, style=0, places=None, walk=1.0):
+    """n updates on made-up rollouts -> the policy, its optimizer, the numbers of every update, Steps. places: "own" = a place is chosen by the net (--goals), "router" = by a net of its own; walk: the pay for going there."""
+    from allen_bot.goals import CHOOSE, N_GOALS
+    from allen_bot.recall import GOAL_W
     torch.distributions.Distribution.set_default_validate_args(False)
     torch.manual_seed(seed), np.random.seed(seed)
     g = np.random.default_rng(seed)
-    p = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, critic_priv_dim=PRIV_TOTAL_DIM, critic_grid="small", lstm=W, menu=True, style=style).cuda()
+    own = dict(goals=True, **(dict(router=True, seer=16) if places == "router" else {})) if places else {}
+    p = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W + (GOAL_W if places else 0), critic_priv_dim=PRIV_TOTAL_DIM, critic_grid="small", lstm=W, menu=True, style=style, **own).cuda()
     ao, co = make_actor_opt(p, 1e-3, 0.0), torch.optim.Adam(p.critic_parameters(), 1e-3, eps=1e-5, **fused(p.critic_parameters()))
     rnn, steps, out, sizes = Replay(p, T, 2 * T, 0.05 if not temp else 0.0), None, [], set()
     if overlap:
@@ -37,10 +40,19 @@ def play(seed, n, overlap, temp, recorded, pull=0.0, hold=False, style=0):
     for _ in range(n):
         rnd = lambda *s: torch.from_numpy(g.random(s).astype(np.float32)).cuda()
         obs, priv, fresh, mask = rnd(T, B, p.obs_dim), rnd(T, B, PRIV_TOTAL_DIM), g.random((T, B)) < 0.06, rnd(T, B) > 0.05
+        if places:  # the first and about half of the others are there; some rows have chosen the first already
+            q = obs[..., -GOAL_W:]
+            q[..., 0:4 * N_GOALS:4] = (q[..., 0:4 * N_GOALS:4] < 0.5).float()
+            q[..., 0] = 1.0
+            q[..., 4 * N_GOALS:5 * N_GOALS] = 0.0
+            q[..., 4 * N_GOALS] = 1.0 - (q[..., CHOOSE] < 0.5).float()
+            q[..., CHOOSE] = 1.0 - q[..., 4 * N_GOALS]
         facts = g.random((T, B, Q.N_FACTS)).astype(np.float32)
         rnn.add(obs, fresh, rnd(2, B, W), facts)
         act = torch.stack([torch.from_numpy(g.integers(0, k, (T, B))) for k in MENU_NVEC], -1).cuda()
         act[..., 0] = torch.stack([x.argmax(-1) for x in rnn.behaviour()[:1]], -1).reshape(T, B)  # a move that is open
+        if places:
+            act[..., 1] = torch.distributions.Categorical(logits=rnn.behaviour()[1]).sample().reshape(T, B)  # a place there is
         tm = 1.0 + rnd(T, B) if temp else None
         free = torch.from_numpy(g.random((T, B)) < 0.4).cuda() if hold else None  # --move-hold: the others were walks under way
         lp = lambda ls: joint_logp_entropy([torch.distributions.Categorical(logits=x if tm is None else x / tm.reshape(-1)[:, None]) for x in ls], act.reshape(T * B, -1), None if free is None else free.reshape(-1))[0].reshape(T, B).detach()
@@ -48,8 +60,11 @@ def play(seed, n, overlap, temp, recorded, pull=0.0, hold=False, style=0):
         if overlap:
             rnn.player.load_state_dict(p.state_dict())
         if recorded and steps is None and Steps.fits(rnn):
-            steps = Steps(p, ao, co, rnn, clip_coef=0.2, ent_coef=0.003, max_grad_norm=0.5, button_ent=1.0, pull=pull)
+            steps = Steps(p, ao, co, rnn, clip_coef=0.2, ent_coef=0.003, max_grad_norm=0.5, button_ent=1.0, pull=pull, places=3.0 if places else None)
         more = dict(b_teach=old.targets(obs, fresh, torch.from_numpy(g.integers(0, 4, (T, B))).cuda(), mask), teach_coef=pull) if pull else {}
+        if places:
+            at = torch.distributions.Categorical(logits=rnn.behaviour()[1]).log_prob(act[..., 1].reshape(-1)).reshape(T, B)
+            more["goals"] = at, rnd(T, B) - 0.5, walk, 3.0
         out.append(ppo_update(p, ao, co, obs, act, logp, rnd(T, B) - 0.5, rnd(T, B), mask, b_priv=priv, update_epochs=2, critic_extra_epochs=0, minibatch_size=256,
                               target_kl=0.01, ent_coef=0.003, b_temp=tm, rnn=rnn, b_logp_now=now, steps=steps, b_decided=free, **more))
     return p, ao, out, steps
@@ -59,13 +74,13 @@ def flat(p):
     return torch.cat([v.detach().reshape(-1).double() for v in p.state_dict().values() if v.is_floating_point()])
 
 
-@pytest.mark.parametrize("overlap,temp,pull,hold,style", [(False, False, 0.0, False, 0), (True, False, 0.0, False, 0), (False, True, 0.0, False, 0), (False, False, 5.0, False, 0), (False, True, 5.0, False, 0), (True, False, 0.0, True, 0), (False, False, 0.0, False, 4)])
-def test_same_learning(overlap, temp, pull, hold, style):
+@pytest.mark.parametrize("overlap,temp,pull,hold,style,places", [(False, False, 0.0, False, 0, None), (True, False, 0.0, False, 0, None), (False, True, 0.0, False, 0, None), (False, False, 5.0, False, 0, None), (False, True, 5.0, False, 0, None), (True, False, 0.0, True, 0, None), (False, False, 0.0, False, 4, None), (False, False, 0.0, False, 0, "own"), (False, False, 0.0, False, 0, "router")])
+def test_same_learning(overlap, temp, pull, hold, style, places):
     """The card is told to repeat its own last bits: left alone, two runs of the very same way are 1 to 6% apart after four updates of made-up play, and nothing small shows.
     Recorded and job by job are then 2e-7 apart; a rate 1% off in the recording is 2e-3 or more."""
     torch.use_deterministic_algorithms(True, warn_only=True)
     try:
-        (old, _, a, _), (new, _, b, steps), (start, *_) = (play(3, n, overlap, temp, r, pull, hold, style) for n, r in ((4, False), (4, True), (0, False)))
+        (old, _, a, _), (new, _, b, steps), (start, *_) = (play(3, n, overlap, temp, r, pull, hold, style, places) for n, r in ((4, False), (4, True), (0, False)))
     finally:
         torch.use_deterministic_algorithms(False)
     assert {k[0] for k, v in steps.done.items() if v is not None} == {"critic", "actor"}, "both are recorded"
@@ -76,6 +91,13 @@ def test_same_learning(overlap, temp, pull, hold, style):
             assert x[k] == pytest.approx(y[k], rel=0.05, abs=5e-3), k
         if pull:
             assert x["teach_kl"] > 1e-4 and x["teach_kl"] == pytest.approx(y["teach_kl"], rel=0.05)
+    if places:
+        assert all(x["goal_entropy"] == pytest.approx(y["goal_entropy"], rel=0.01) and y["goal_entropy"] > 0.1 for x, y in zip(a, b))
+        assert (flat(new) - flat(play(3, 4, overlap, temp, True, places=places, walk=0.0)[0])).norm() > 1e-2 * (flat(new) - flat(start)).norm()  # the pay for walking is not lost in both
+        if places == "router":  # a router of its own learns elsewhere (router.Coach) or not at all
+            assert all(torch.equal(x, y) for x, y in zip(new.actor_enc.router.state_dict().values(), start.actor_enc.router.state_dict().values()))
+        else:
+            assert (new.actor_heads[1].weight - start.actor_heads[1].weight).norm() > 0
     if style:  # D255: the gates, the trunk's new columns and the critic's learn too
         for g in (lambda p: p.actor_enc.style_gate.weight, lambda p: p.actor_enc.trunk[0].weight[:, -17:], lambda p: p.critic_enc.label_in.weight):
             assert g(start).abs().max() == 0 < g(new).abs().max()

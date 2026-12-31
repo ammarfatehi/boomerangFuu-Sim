@@ -6,7 +6,7 @@ How: the workers write what the nets have to know into shared memory (`SnapshotP
 them with one recorded list of jobs (a CUDA graph). It reads the weights where the learning step changes them, so nothing is handed to the workers any more. Moves are
 drawn by the workers with the same dice as before. The card rounds in its own way, so a logit differs in the sixth digit (`test_cardplay.py`).
 Opponents' nets of one kind are answered together (`Together`): a league run has two dozen, and one after another they were the longest part of an update.
-Not with --overlap (then the card learns while the workers play), --rewind, an oracle actor or a router of its own. ALLEN_CARD_PLAY=0: the workers' own nets."""
+Not with --overlap (then the card learns while the workers play), --rewind or an oracle actor. ALLEN_CARD_PLAY=0: the workers' own nets."""
 from __future__ import annotations
 
 import copy
@@ -29,7 +29,7 @@ def wanted(device) -> bool:
 
 def plays(args, policy, device) -> bool:
     """Whether a run with these arguments (train_ppo) has the card play for its workers. Known before the pool is made: the workers then keep no weights of the opponents."""
-    return wanted(device) and bool(args.rollout_workers) and args.workers > 1 and not (args.overlap or args.rewind or args.own_router or args.router_from or policy.oracle_actor)
+    return wanted(device) and bool(args.rollout_workers) and args.workers > 1 and not (args.overlap or args.rewind or policy.oracle_actor)
 
 
 def let_go(net) -> None:
@@ -315,6 +315,15 @@ class Cards:
 
     def let_go(self) -> None:
         self.reads.let_go()
+
+    @torch.no_grad()
+    def played(self) -> list[torch.Tensor]:
+        """What the main net said to every row of the last rollout, for PPO. Where a router of its own picked the place, the main net says the same to all places (policy.rules)"""
+        out = list(self.said.reshape(-1, self.said.shape[-1]).split(widths(self.p), -1))
+        if self.p.router:
+            from allen_bot.goals import block
+            out[1] = block(torch.zeros_like(out[1]), self.seen.reshape(len(out[1]), -1), torch)
+        return out
 
     @torch.no_grad()
     def serve(self, conns, roll: dict) -> None:

@@ -60,6 +60,7 @@ def test_when_the_card_plays(monkeypatch):
     monkeypatch.delenv("ALLEN_CARD_PLAY", raising=False)
     a = dict(rollout_workers=True, workers=6, overlap=False, rewind=0, own_router=False, router_from=None); me = SimpleNamespace(oracle_actor=False)
     assert plays(SimpleNamespace(**a), me, "cuda") and not plays(SimpleNamespace(**a), me, "cpu") and not plays(SimpleNamespace(**a), SimpleNamespace(oracle_actor=True), "cuda")
-    for k, v in dict(rollout_workers=False, workers=1, overlap=True, rewind=5, own_router=True, router_from="x.pt").items():
+    for k, v in dict(rollout_workers=False, workers=1, overlap=True, rewind=5).items():
         assert not plays(SimpleNamespace(**{**a, k: v}), me, "cuda"), k
+    assert plays(SimpleNamespace(**{**a, "own_router": True, "router_from": "x.pt"}), me, "cuda")  # Speed 13
     monkeypatch.setenv("ALLEN_CARD_PLAY", "0"); assert not plays(SimpleNamespace(**a), me, "cuda")

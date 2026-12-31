@@ -763,7 +763,7 @@ class PrivilegedObsV2Encoder(EntityTrunk):
 
 def _use_fast(p, obs: torch.Tensor) -> bool:
     f = getattr(p, "fast", None)
-    return f is not None and len(obs) <= f.most and not torch.is_grad_enabled()
+    return f is not None and len(obs) <= f.most and not torch.is_grad_enabled() and not p.actor_heads[0]._forward_hooks  # a hook wants to see the last hidden layer, and only torch has it
 
 
 class AllenPolicy(nn.Module):
@@ -1015,6 +1015,7 @@ class AllenPolicy(nn.Module):
         sd = widen_state_dict_oob(dict(state_dict), self)
         for k in ("move_hold", "obs_mask", "press_min", *(("walk_hold",) if hasattr(self.actor_enc, "walk_hold") else ())):  # D88: checkpoints from before these existed
             sd.setdefault(f"actor_enc.{k}", getattr(self.actor_enc, k))
+        self.fast = None  # its twin in Rust has the weights of before
         out = super().load_state_dict(sd, strict=strict, assign=assign)
         self._sync_options()
         return out
@@ -1140,7 +1141,11 @@ class AllenPolicy(nn.Module):
         """One decision of a net with a memory: state (2, n, mem_w) -> logits, state. e: actor_enc(obs), if it is there already."""
         if e is None and _use_fast(self, obs):
             out, s = self.fast.run(obs, state)
-            return self.rules(out, obs), s
+            place = out.pop() if self.router else None
+            out = self.rules(out, obs)
+            if place is not None:
+                out[1] = block_goals(place, obs, torch)
+            return out, s
         x, s = self.actor_enc.core((self.actor_enc(obs) if e is None else e)[None], state[..., :self.lstm])
         out = self.heads(x[0], obs)
         if self.router:
