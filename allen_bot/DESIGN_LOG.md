@@ -5303,6 +5303,11 @@ Allen: "ok try it out. like in theory right, if we just overfit a ton on each bo
 **Memory:** a training against 46 bots takes 6.7 GB (trainer 1.8, six workers .82 each: every worker loads all opponents). The shared queue starts a second one at 4.5 GB free; two together hung WSL from 16:00 to 16:07. SC_1 was stopped in its first minutes and starts again; ST_1 lived through it (its numbers do not depend on the clock). Now one at a time: ALLEN_QUEUE_SLOTS=1 ALLEN_QUEUE_GB=8.
 **Marks, before any code** (wins, told minus not told, mean of two seeds): build the real version if the held-out bots of ours gain 4 or more AND the exam does not fall; under 2 on the held-out = knowing the style does not help strangers, out. Read as well: the trained bots (5 or more expected if Allen's theory holds), the worst five, and the same told net with nothing told and with another bot's counts: if that costs nothing, it does not use them.
 
+## D257 (2026-12-30): lambda, how far back a result is credited (row 156)
+Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known: .985 together with T=64 was much worse on the old recipe (D87); lower was never tried, and nothing on today's recipe (menu, memory, T=16).
+**Test:** plain K2 from scratch, lambda .90 and .98, seeds 7 and 8, to 6M on the schedule of 20M, on the laptop (`~/src/bfu-walk/lam.sh`). Controls: Wplain_7 and Wplain_8 of D253 (.95; practice 84.6, 86.6, exam 54.0, 51.7), same machine, same pool; the code since then changed only held walking.
+**Marks, before the runs (practice bots, 240 rounds each):** a value goes on to 20M with its controls if it is 4 or more ahead of 85.6 on average and ahead with both seeds. Between 0 and 4: a third seed for it and the control. Not ahead: out. The exam is only reported.
+
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
 **What:** `--move-hold 8` with the menu: a chosen walk goes on for 8 decisions (.26 s); a dash, slash, throw, charge or recall goes through at once.
