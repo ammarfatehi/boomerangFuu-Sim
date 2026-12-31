@@ -139,6 +139,43 @@ def test_the_opponents_are_measured_once_for_a_code_and_a_net(tmp_path, monkeypa
     assert "measured before" in (tmp_path / "d/preflight.txt").read_text()
 
 
+def test_a_net_that_was_far_over_its_bar_is_not_measured_again(tmp_path, monkeypatch):
+    """Speed 20: against another net under test. One that ever was under its bar is measured every time, and so is every bot that is not a net."""
+    import json
+
+    import torch
+
+    from allen_bot.policy import AllenPolicy
+    monkeypatch.setenv("ALLEN_GATES_FILE", str(tmp_path / "gates.json"))
+    monkeypatch.setenv("ALLEN_ARENAS", "maze,square")
+    monkeypatch.setattr(p, "run_gate", lambda *a: (True, "GATE PASS"))
+    monkeypatch.setattr(p, "MEASURE", (60, 4))
+    nets = []
+    for i in range(4):
+        torch.manual_seed(i)
+        nets.append(str(tmp_path / f"n{i}.pt")); torch.save(AllenPolicy(obs_dim=_obs_dim()).state_dict(), nets[-1])
+    foe, book = nets[3], p.measured_file()
+
+    def look(i, **now):
+        d = json.loads(book.read_text()) if book.exists() else {}
+        for k, v in d.items():
+            v.update(now if k.startswith("ever ") else {})
+        book.write_text(json.dumps(d))
+        out = tmp_path / f"{i}{now}".replace("'", "").replace(":", ""); out.mkdir()
+        p.before(out, ["--init", nets[i], "--pool-ckpts", foe, "mickbot"], 2)
+        said = [x for x in (out / "preflight.txt").read_text().splitlines() if " opponent " in x]
+        assert len(said) == 2 and sum("mickbot" in x and "per minute" in x for x in said) == 1
+        return ["not measured again" in x for x in said if foe in x][0], [v for k, v in json.loads(book.read_text()).items() if k.startswith("ever ")]
+    skipped, ever = look(0)
+    assert not skipped and len(ever) == 2 and all(e["nets"] == 1 and e["best"] == e["worst"] for e in ever)
+    assert look(1, best=p.CLEAR, worst=1.0)[0]
+    skipped, ever = look(1, best=p.CLEAR, worst=0.9)
+    assert not skipped and [e["nets"] for e in ever] == [2, 2]  # Mick was not played twice against one net
+    assert not look(2, best=p.CLEAR - 1, worst=5.0)[0]
+    m = {"spec": foe, "throws": 0.5, "slashes": 0.25, "dashes": 0}
+    assert (p.times_over(foe, m) >= 1) == (not p.judge_opponent(foe, m))
+
+
 def _obs_dim() -> int:
     from allen_bot.env import AllenVecEnv
     return AllenVecEnv(num_envs=1, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True).obs_dim

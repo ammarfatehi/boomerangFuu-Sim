@@ -6174,6 +6174,37 @@ Allen: "we should be using the autorouter navigator" (IDEAS row 171). D278 left 
 - ED 2.9 or more under NO: it stays out, and row 171 is answered with no for this navigator.
 - Between: no gain shown. Then the price counts, about 2 ms more per decision (D272), and it is Allen's call.
 **What it cannot say:** whether it helps a net that goes on from ALW_1 (a router cannot be put into a finished net), or after 40M steps.
+**Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The recipe with the router stays, 5 seeds: what the next ideas are compared with.
+**Changed again (10:05):** Allen: "Why are we using the simpler router? [...] Just use the good one". ED was stopped at 30% of its first run and nothing of it is used; the arm is now **P13**, the router with 13 places (`own_1.pt`, NT in D267, 78.2 there against 77.4 for ED). That D278 put ED in its place because it is simpler is void too.
+
+## D284 (2026-12-31): Pay the main bot for killing in more ways: does it win more?
+Allen: "teach our bot different play styles so it can generalize to multiple different play styles and get rewards from them but still like keep a good win rate? Like maybe if the bot learns to kill people in other ways, it would increase the win rate. I have that theory. Can we test that out? If it doesn't work out, let's root cause why." (IDEAS row 190)
+**Tried so far, only small (AURORA talk, 4M steps from scratch, half of the time against one enemy):** +1 for either of two tricks. Exam 37.2 against 40.8 without the pay, and no bot used both tricks against one enemy. Never on the real recipe, never for all ways to kill.
+**Two things known that the new pay has to respect:**
+- The same extra for every way to kill is no reason to change anything: every kill simply pays more.
+- A pay for one way to kill makes a specialist (SK_116 to SK_119: 32 to 41 points against PC_s55, D232).
+**The pay, `--bias vary=c`:** five kinds of kill (slash, straight throw, bounced throw, recalled disc, the map). A kill brings 1 + c x (its worth). Worth: 1/5 divided by the share of that kind among his last 500 or so kills, at most 3, minus the mean of that over his own kills. So a rare kind pays up to about twice as much, a common one down to about two thirds, and **all kills together bring what they brought before**: nothing to farm, and killing pays no more against winning than it did. c = .4 is the most that keeps every kill above the .5 by which --foresee knows one.
+**Test, plan `ways`** (laptop, from scratch, 6M, seeds 7 to 11, recipe with the router): **MIX**, the pay to the end. **FADE**, the pay shrinks to 0 by 6M: it learns the ways early, and then only winning counts. Control: the five P13 runs of `router4` (router with 13 places), same seeds, opponents and rounds.
+**Marks, before the runs:**
+1. *Did the pay do its work?* Number of ways = e to the entropy of the kill shares (1: only one way, 5: all alike), counted by `boxes.py` against PC_s55, SA_119, CR_many, RW_49. Mean .5 or more above P13.
+2. *Does it win more?* Eight kinds of our league that none of them trains against, 240 rounds each. 2.9 points or more above P13 (luck between two fives): the theory holds and the pay goes into the recipe. 2.9 or more under: it hurts. Between: no gain shown.
+**If it fails, where to look:** mark 1 fails: he does not try the rare ways (count the tries a round, not the kills). Mark 1 passes and 2 fails: which enemies he now loses to, and whether the new ways are used where the old one does not work or in place of it.
+
+**Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).
+
+## Speed 20 (2026-12-31): the last check plays Mick compiled, and an opponent that was far over its bar is not measured again (Allen: "Yeah skip ok")
+**What took the time:** at 09:16 43 checks waited on the PC while its trainings ran without a break: a finished net waited 20 to 40 minutes for its last check. One run's checks on the old code (`G1_MFCO_1`): 6 minutes for the opponents, 2 min 40 s for 400 rounds against Mick, then the 48 rounds of the real harness and the training side. The 400 rounds (`quickexam.py`) still used the Python Mick, which was two thirds of their time; training has had a compiled one since D136.
+| 200 rounds, 2 processes, both at the same moment | Python bot | compiled |
+|---|---|---|
+| laptop, `MFCW` against Mick | 51.0 s | 15.4 s |
+| laptop, `WT_far` against Juker | 163.4 s | 42.5 s |
+| laptop, the whole last check (400 rounds) | 115 s | 78 s |
+| PC beside Gen 1's trainings, one after the other: `MFCW` against Mick, 100 rounds | 44.4 s | 13.5 s |
+| PC, `WT_far` against Juker, 60 rounds | 133.6 s | 17.9 s |
+1. **Mick and Juker compiled in the exam** (`quickexam.Table.rust`), all their seats in one call, as in training. So also in `mickcheese`, `field_eval` and scoring. `ALLEN_RUST_BOTS=0` brings the Python ones back.
+2. **An opponent net that was 20 times over its bar with this code against another start net, and never under it in any run, is not measured again** (`preflight.CLEAR`). This one drops a check, so it was Allen's to decide. Played through on the 12 arms of Gen 1 measured so far, in 300 orders: over half of the opponents are skipped, two thirds once some runs are in; of those skipped 1 in 186 would have failed against that start net. Ten times, the first idea, would have missed 1 in 55. Mick, Juker and the other scripts are measured every time, and new code starts from nothing.
+**The same?** 1: yes, to the tick: winners and lengths of all rounds above, and every line of the last check. The 48 rounds of the harness still play the Python Mick, so a mistake in the compiled one would show there. `test_quickexam.py` (compiled against Python, and both against the harness), `test_preflight.py`.
+**Seen, not changed:** "training = real match" before a run has not stopped one in 96 tries on the PC (one failed at first and passed the second time); the one after a run failed 3 of 190.
 
 ## D285 (2026-12-31): The auto router taught again, from many bots
 Allen: "Shall we keep the auto router off policy and just train it a lot more?", then "Yeah do it. Let's help it generalize with a lot of bot data" (IDEAS row 187).

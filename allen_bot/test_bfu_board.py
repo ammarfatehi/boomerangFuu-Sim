@@ -80,6 +80,20 @@ def test_every_meta_bot_is_a_job_of_its_own():
     assert {k: (j["title"], j["state"]) for k, j in J.items()} == {"g/A": ("Meta bot: slash", "done"), "g/B": ("Meta bot: throw", "running")} and J["g/A"]["about"] == "Fills a box?"
 
 
+def test_trained_is_not_done():
+    """a bot whose group still trains has no result yet: it stands apart and says why. With its answer it moves to the done ones"""
+    W = dict(g=dict(title="Grid", about="Fills a box?", metas=True))
+    p = plan("g", {"A_1": "done", "B_1": "in line", "C_1": "in line"})
+    J = A.jobs({"pc": rep([p], [live("B_1", "g", step=10), live("C_1", "g", "waits", asked=NOW)])}, W, {}, NOW)
+    assert J["g/A"]["rest"]["left"] == 2 and J["g/A"]["rest"]["eta"] and not J["g/B"]["rest"]
+    t = B.page(state(J, W)); a, _, z = t.partition("<h2>Done (0)")
+    assert "result still to come (1)" in a and "2 still have to finish" in a and "g/A" not in z and z
+    t = B.page(state(J, {**W, "g/A": dict(verdict="good", answer="It throws a lot", told=NOW)}))
+    assert "Done (1)" in t and "still to come" not in t
+    J = A.jobs({"pc": rep([plan("g", {"A_1": "done"}, "done", False)])}, W, J, NOW)
+    assert not J["g/A"]["rest"] and "still has to judge it" in B.page(state(J, W))
+
+
 def test_a_machine_that_sleeps_keeps_its_jobs_and_finished_ones_stay_for_good():
     r = {"laptop": rep([plan("a", {"A_1": "in line"}), plan("d", {"A_1": "done"}, "done", False, at=NOW - 7000)], [live("A_1", "a", step=9)]), "pc": rep()}
     J = A.jobs(r, {}, {}, NOW)
