@@ -5777,8 +5777,8 @@ Both marks missed (4 above SC10 against strangers: it is 1.1 below; 3 above the 
 | BASE | 31.8 | 83 | 64 | 46 | 64.3 |
 | ALIKE (six of one kind) | 41.8 | 76 | 62 | 58 | 65.3 |
 | UNLIKE (six of six kinds) | 45.4 | 84 | 68 | 50 | 67.6 |
-| NEAR (two like Self-play A) | 38.8 | 76 | 65 | **66** | 68.8 |
-| FAR (two unlike it) | 37.2 | 82 | 65 | 47 | 64.7 |
+| NEAR (two like Self-play A) | 38.2 | 76 | 65 | **66** | 68.8 |
+| FAR (two unlike it) | 37.3 | 82 | 65 | 47 | 64.7 |
 - **3. Unlike against alike: not shown.** 3.6 ahead on the eight, margin 3.8. **Any meta bots at all: a clear gain there**, 10.0 (ALIKE) and 13.6 (UNLIKE) over BASE; in the exam neither is outside the margin of 4.2.
 - **4. Practice against bots that fight like Self-play A helps against Self-play A: yes.** NEAR is 18.7 +- 7.4 above FAR and 19.7 +- 8.1 above BASE there, in 3 of 3 seeds, and 3.2 below FAR against the other two (inside the margin): the gain is where the likeness is.
 - **Limits:** NEAR was chosen by its distance to an exam bot, so its exam number is no longer a test for that arm. PC_s55 only, 4M only.
