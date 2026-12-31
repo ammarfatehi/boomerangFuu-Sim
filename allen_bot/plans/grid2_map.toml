@@ -1,0 +1,27 @@
+name  = "grid2_map"
+where = "pc"
+why   = "D268, IDEAS row 165: one practice bot for every empty box of the playstyle grid"
+idea  = 165
+steps = 5_000_000
+test  = ["--bias"]
+score = false
+
+[pool]                              # the seven the wall bots trained against, equal time
+"past:laptop:~/src/bfu-wal/walnets/best.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SB_117.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main2.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main0.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/main1.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/SK_119.pt" = 1
+"past:laptop:~/src/bfu-wal/walnets/ALW_1.pt" = 1
+
+[all]
+NAV = 0
+INIT = "pc:~/src/bfu-like/new/nets/MK_push.pt"  # it knows the hazard inputs, so PUSH stays on
+PREFLIGHT = "warn"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]
+
+[arms.MMCO2]                      # map, many, close, open; half a kill's pay is taken back when it came from behind a wall
+seeds = [1]
+args = "--bias box_map_close_open=0.9 box_map_close_wall=-0.5 pace_many=1"

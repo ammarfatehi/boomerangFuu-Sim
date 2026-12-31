@@ -102,24 +102,22 @@ class Net:
     """The net of one of our bots: inputs of many rows -> what it would do. One with parts that are not written here (NotImplementedError) plays as an ordinary bot."""
 
     def __init__(self, path: str, greedy: bool, exact: bool = False) -> None:
-        from allen_bot import fastfeat, submission_v2 as S
+        from allen_bot import fastbot, fastfeat, submission_v2 as S
         b = self.b = S.AllenBotV2(path, greedy=greedy)
-        odd = [k for k in ("dash_ahead", "goals_on", "seer", "toggle", "memory", "attn", "_own", "trunk_norm") if not (getattr(b, k) is None or isinstance(getattr(b, k), (bool, int)) and not getattr(b, k))]
-        from bfu_sim._sim_core import AllenNet
-        if b.res and not hasattr(AllenNet, "RES"):
-            odd.append("residual blocks: older simulator")
+        odd = fastbot.odd_parts(b)
         self.old = not b.menu  # before D119: four outputs (direction, throw, slash, dash) in place of the menu, no recall inputs, cooldowns as shown
         parts = b.rec is None and b.fe.fix is None and not b.core and b.toggle is None and not b.rel and "actor_enc.aim_lock" not in b.w if self.old else b.rec is not None and b.fe.fix is not None
         if odd or not (parts and b.grid and b.oob and b.path_w == 5) or not fastfeat.available():
             raise NotImplementedError(f"{path}: {', '.join(odd) or 'older inputs'}")
         self.flags = dict(ready=b.fe.ready, kill=b.fe.want_kill, fight=b.fe.fight)
-        self.net = None if exact else _net(b)
+        self.net, b.fast = None if exact else fastbot.allen_net(b), None
         self.memory = b.w["actor_enc.core.out.weight"].shape[0] if b.core else 0
 
     def logits(self, f: np.ndarray, state: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """f (R, inputs), state (2, R, memory) -> the 53 moves (R, 53), new state. An old net: its four outputs side by side (R, 23)"""
+        from allen_bot.fastbot import extras
         from allen_bot.stylein import mix_heads, style_of
-        from allen_bot.submission_v2 import MENU_NVEC, aim_inputs, block_np, keep_or_stop, rel_inputs_np, two_step
+        from allen_bot.submission_v2 import MENU_NVEC, block_np, keep_or_stop, two_step
         b = self.b
         if self.net is None:  # the match bot's own net, row by row
             out, state = [], state.copy()
@@ -131,14 +129,8 @@ class Net:
                     state[0, i], state[1, i] = b._hc
             return np.stack(out), state
         seen = f if b._obs_mask is None else np.ascontiguousarray(f * b._obs_mask, F32)  # only the net itself does not see them, the rules of the menu do
-        x = ([rel_inputs_np(seen)] if b.rel else []) + ([aim_inputs(seen, np).astype(F32)] if "actor_enc.aim_lock" in b.w else [])
         gate = b.w.get("actor_enc.style_gate.weight")  # D255, stored turned round
-        if gate is not None:
-            x.append(np.ascontiguousarray(style_of(seen), F32))
-        if "actor_enc.edge_input" in b.w:
-            from allen_bot.edges import edges_of
-            x.append(np.ascontiguousarray(edges_of(seen), F32))
-        out, new = self.net.run(seen, np.concatenate(x, -1) if x else np.zeros((len(f), 0), F32), np.ascontiguousarray(state) if b.core else None)
+        out, new = self.net.run(seen, extras(b, seen), np.ascontiguousarray(state) if b.core else None)
         if self.old:
             return out, state
         n, w0 = MENU_NVEC[0], b.w["actor_heads.0.bias"].shape[0]
@@ -273,28 +265,6 @@ class Seats:
             return
         e = seen[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
         self.seq[:, r], self.held[r] = decode_menu(move, e[:, :2] * W.wh[ai] * (e[:, 4:5] > 0.5), 2, holding(f)[0])
-
-
-def _net(b):
-    """`fastnet.FastNet` from the arrays of a match bot, without torch."""
-    from allen_bot import features as F
-    from allen_bot.mapgrid import FAR_N, NEAR_N
-    from allen_bot.recall import REC_DISC, REC_ME, REC_OPP
-    from bfu_sim._sim_core import AllenNet
-    if b.rec is None:
-        REC_ME = REC_OPP = REC_DISC = 0
-    c = lambda x: np.ascontiguousarray(x, F32)
-    raw = lambda k: b.w[k + ".weight"].T if b.w[k + ".weight"].ndim == 2 and not k.endswith("lstm") else b.w[k + ".weight"]  # the match bot keeps them turned round
-    mat = lambda k: (c(raw(k)), c(b.w[k + ".bias"]))
-    e = "actor_enc."
-    pic = lambda s, n: (mat(f"{e}grid_enc.{s}.0"), mat(f"{e}grid_enc.{s}.2"), mat(f"{e}grid_enc.{s}_fc.0"), n)
-    core = tuple((c(b.w[f"{e}core.lstm.weight_{k}_l0"]), c(b.w[f"{e}core.lstm.bias_{k}_l0"])) for k in ("ih", "hh")) + (mat(e + "core.out"),) if b.core else None
-    me, opp, disc = mat(e + "self_enc.0"), [mat(f"{e}opp_enc.net.{k}") for k in (0, 2)], [mat(f"{e}disc_enc.net.{k}") for k in (0, 2)]
-    near, far, trunk = pic("near", NEAR_N), pic("far", FAR_N), [mat(k) for k in b._trunk]
-    extra = trunk[0][0].shape[1] - (me[0].shape[0] + 9 * opp[1][0].shape[0] + near[2][0].shape[0] + far[2][0].shape[0] + F.PATH_DIM)
-    return AllenNet([F.SELF_ENV_DIM, F.OPP_SLICE_START, F.OPP_FEAT_DIM, F.DISC_SLICE_START, F.DISC_FEAT_DIM, F.OOB_SELF_START, F.OOB_SELF_W, F.OOB_OPP_START, F.OOB_OPP_W, F.GRID_START,
-                     F.PATH_START, F.PATH_DIM, F.TOTAL_FEAT_DIM_PATH, REC_ME, REC_OPP, REC_DISC], me, tuple(opp), tuple(disc), near, far, trunk, core,
-                    [mat(f"actor_heads.{k}") for k in range(4)], int(extra), *([[(c(b.w[p + "norm.weight"]), c(b.w[p + "norm.bias"]), mat(p + "a"), mat(p + "b")) for p in b.res]] if b.res else []))
 
 
 # ---------------------------------------------------------------------------------------------------------------- the matches

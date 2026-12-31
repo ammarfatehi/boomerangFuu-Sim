@@ -65,7 +65,7 @@ def test_the_env_pays_the_right_kill(monkeypatch):
 
 
 def test_each_box_pays_its_own_kill_only(monkeypatch):
-    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import BOXES, AllenVecEnv
+    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot import env as E; from allen_bot.env import BOXES, AllenVecEnv
     assert len(BOXES) == 20; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
     #  0 slash 3 | direct: 1 from 7, 2 from 3 | bounced: 3 from 7, 4 from 3 | recalled: 5 from 7, 6 from 3 (it bounced before) | map: 7 far, 8 close by the zone | 9 his kill | 10 direct from 5 | 11 slash, no kill of mine
     dist = [3, 7, 3, 7, 3, 7, 3, 7, 3, 3, 5, 3]; col = [6, 5, 5, 5, 5, 5, 5, 3, 4, 6, 5, 6]; stats = np.zeros((n, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[[9, 11], 0, 0] = 0; stats[np.arange(n), 1, col] = 1
@@ -77,7 +77,31 @@ def test_each_box_pays_its_own_kill_only(monkeypatch):
     for k, w in want.items():
         assert pays(f"box_{k}_open", 0) == w and pays(f"box_{k}_wall", 1) == w  # in the open it asks for nothing; the wall for a full second
         assert pays(f"box_{k}_wall", 0) == ({} if k.split("_")[0] in ("slash", "direct") else {i: round(.3 * v, 3) for i, v in w.items()})
+    # a map kill began where the clashes began: up close behind a wall, though he falls 7 away in the open
+    e.bias = dict(box_map_close_wall=1.0); e._clash[:] = 1e6; e._apart[:, 0] = 2; e.sand.ring[:] = 1; e.sand.i = 40; none = np.zeros_like(stats); on, no = np.ones(n, bool), np.zeros(n, bool)
+    def step(s, f=no, clash=False):
+        o = np.zeros_like(e.obs); o[[7, 9], 1, 11] = clash; return e._bias_pay(s, o, up, np.ones((n, 1), bool), on, wh, f)[:, 0]
+    assert not step(none, clash=True).any(); e._apart[:, 0] = 5; e.sand.ring[:] = 0
+    for _ in range(40): step(none)
+    step(none, clash=True); e._apart[:, 0] = 7; e.sand.ring[:] = 0; x = step(stats); np.testing.assert_allclose([x[7], x[8]], [1, 0], atol=1e-6)  # the second clash belongs to the first; 8 had none and is far
+    for _ in range(E.THROWN): step(none)
+    e._apart[:, 0] = 7; assert not step(stats).any()  # too long ago
+    step(none, clash=True); step(none, on); assert (e._clash >= 1e6).all()  # a new round
     e.vec = vec
+
+
+@pytest.mark.parametrize("key,dashes,seconds,share", [("pace_many", 10, 20, 1), ("pace_many", 0, 20, 0), ("pace_few", 2, 20, 1), ("pace_few", 20, 20, 0), ("pace_few", 35 / 3, 20, .5), ("pace_many", 100, 200, 1), ("pace_few", 1, 1, 1), ("pace_many", 5, 20, .5)])
+def test_a_box_kill_pays_by_the_dashes_of_its_round(monkeypatch, key, dashes, seconds, share):
+    """D268: the rate counts, not the number, so a long round brings no more; without a kill dashes bring nothing."""
+    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import AllenVecEnv
+    n = 2; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={"box_slash_close_open": .9, key: 1}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); on, no = np.ones(n, bool), np.zeros(n, bool)
+    def step(s, f=no):
+        e._apart[:, 0] = 3; return e._bias_pay(s, np.zeros_like(e.obs), up, np.ones((n, 1), bool), on, wh, f)[:, 0]
+    s = np.zeros((n, 6, 32), np.float32); s[:, 0, 13] = 1; got = 0.0
+    e._pace[:] = 0; got += step(s).sum(); assert (e._pace == 1).all()
+    e._pace[:] = (dashes, seconds * 60 - 1); assert got == 0
+    kill = np.zeros_like(s); kill[0, 0, 0] = 1; kill[0, 1, 6] = 1; x = step(kill, on); np.testing.assert_allclose(x, [.9 * share, 0], atol=2e-3); assert (e._pace == 0).all()
+    with pytest.raises(ValueError, match="name a box"): AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={key: 1})
 
 
 def test_a_missing_table_stops_the_run(monkeypatch, tmp_path):

@@ -255,6 +255,30 @@ def test_xs_by_hand_says_how_it_is_done():
 
 def test_every_command_has_its_help_and_is_in_the_guide():
     guide = (bfu.HERE / "TOOLS.md")
-    for c in ("start", "status", "wait", "stop", "judge", "play", "log"):
+    for c in ("start", "status", "wait", "stop", "judge", "play", "add", "game", "speedup", "log"):
         assert f"bfu {c}" in bfu.HELP[c] and f"bfu {c}" in bfu.__doc__
         assert not guide.exists() or f"bfu {c}" in guide.read_text(encoding="utf-8")
+
+
+def test_a_bot_goes_into_the_list_once_and_the_first_stays(tmp_path, monkeypatch):
+    import bfu_play as P
+    monkeypatch.setattr(P.Path, "home", lambda: tmp_path)
+    (tmp_path / ".bfu").mkdir()
+    ids = lambda: [b["id"] for b in json.loads((tmp_path / ".bfu/bots.json").read_text())["bots"]]
+    for e, top in (("best", True), ("sub-ian", False), ("edge", True), ("sub-ian", False)):
+        P.register(dict(id=e, name=e, spec="x:y"), top)
+    assert ids() == ["edge", "best", "sub-ian"] and (tmp_path / ".bfu/bots.json.bak-bfu").exists()
+
+
+def test_the_game_says_which_commit_it_is_and_what_it_lacks(monkeypatch):
+    import bfu_play as P
+    said = {"commit": ""}
+    monkeypatch.setattr(bfu, "on", lambda *a, **k: subprocess.CompletedProcess([], 0, said["commit"].encode(), b""))
+    git = bfu.git
+    monkeypatch.setattr(bfu, "git", lambda *a: "" if a[0] == "fetch" else git(*a))
+    assert "does not say" in P.behind(bfu)[1] and P.behind(bfu)[2]
+    said["commit"] = "79b28b4\n"  # the version that stood on the laptop from Dec 23 to 31, without fast forward
+    has, line, lack = P.behind(bfu)
+    assert has == "79b28b4" and "behind" in line and any(x.startswith("8ce145f") for x in lack)
+    said["commit"] = git("rev-parse", "--short", "origin/main")
+    assert P.behind(bfu)[2] == []

@@ -34,12 +34,22 @@ def danger(d: np.ndarray) -> np.ndarray:
 
 def push_numbers(walls, rows, me, foe, there, lo, hi, border) -> np.ndarray:
     """walls: LiveMap, rows (R,) of it; me, foe (R, 2) in the world; there (R,): is there an enemy; lo, hi (R, 2): the live rectangle; border (R,): does it kill now -> (R, 8)"""
-    R, n, D = len(rows), len(STEPS), len(TURN); out = np.zeros((R, 8), np.float32); q = np.nonzero(there)[0]
+    R = len(rows); out = np.zeros((R, 8), np.float32); q = np.nonzero(there)[0]
     if q.size == 0:
         return out
-    g = foe[q] - me[q]; at = np.arctan2(g[:, 1], g[:, 0]); mid = np.repeat(0.5 * (me[q] + foe[q]), D, 0); r = np.repeat(rows[q], D); wet = walls.has_hazard[walls.ai[r]]; low, high, on = np.repeat(lo[q], D, 0), np.repeat(hi[q], D, 0), np.repeat(border[q], D)
-    for j in (0, 1):  # he flies away from me, I from him
-        t = (at[:, None] + TURN[None] + np.pi * j).reshape(-1); u = np.stack([np.cos(t), np.sin(t)], -1).astype(np.float32); s = (mid + 0.5 * u).astype(np.float32); K = len(s)
+    g = foe[q] - me[q]; at = np.arctan2(g[:, 1], g[:, 0]); t = np.stack([(at[:, None] + TURN[None] + np.pi * j).reshape(-1) for j in (0, 1)])  # he flies away from me, I from him
+    U = np.stack([np.cos(t), np.sin(t)], -1).astype(np.float32); mid = 0.5 * (me[q] + foe[q])
+    fast = getattr(walls, "fast", None); X = fast.flights(rows[q], mid, U, lo[q], hi[q], border[q]) if fast is not None and fast.falls else _flights(walls, rows[q], mid, U, lo[q], hi[q], border[q])
+    for j in (0, 1):
+        x = X[j]; out[q[:, None], np.arange(3 * j, 3 * j + 3)[None]] = x[:, :, 0] @ SIDES; out[q, 6 + j] = x[:, :, 1] @ FLY
+    return out
+
+
+def _flights(walls, rows, mid, U, lo, hi, border) -> np.ndarray:
+    """Directions U (2, Q * D, 2) from the middle between them (Q, 2) -> (2, Q, D, 2): water or cliff, border. The same in Rust: allen_edge.rs"""
+    n, D, X = len(STEPS), len(TURN), []; mid = np.repeat(mid, D, 0); r = np.repeat(rows, D); wet = walls.has_hazard[walls.ai[r]]; low, high, on = np.repeat(lo, D, 0), np.repeat(hi, D, 0), np.repeat(border, D)
+    for u in U:
+        s = (mid + 0.5 * u).astype(np.float32); K = len(s)
         h, far, *_ = walls.cast(r, s[:, 0], s[:, 1], u[:, 0], u[:, 1], np.full(K, NONE, np.float32), BODY); far = np.where(h, far, NONE)
         x = np.zeros((K, 2), np.float32); i = np.nonzero(wet)[0]
         if i.size:
@@ -50,8 +60,8 @@ def push_numbers(walls, rows, me, foe, there, lo, hi, border) -> np.ndarray:
         with np.errstate(divide="ignore", invalid="ignore"):
             d = np.where(u > 1e-6, (high - s) / u, np.where(u < -1e-6, (low - s) / u, np.inf))
         d = np.where((s <= low).any(-1) | (s >= high).any(-1), 0.0, d.min(-1)); x[:, 1] = np.where(on & (d < far - 0.05), danger(d), 0.0)  # a wall that stands on the border is a wall
-        x = x.reshape(-1, D, 2); out[q[:, None], np.arange(3 * j, 3 * j + 3)[None]] = x[:, :, 0] @ SIDES; out[q, 6 + j] = x[:, :, 1] @ FLY
-    return out
+        X.append(x.reshape(-1, D, 2))
+    return np.stack(X)
 
 
 def put_push(feat, obs, side, walls, rows, wh, center, free, alive=None) -> np.ndarray:

@@ -1,4 +1,6 @@
 """The actor net in Rust (fastnet.py) against torch: every kind of net that plays in training, rows as they come up in play, and the parts that must not matter."""
+import sys
+
 import numpy as np
 import pytest
 import torch
@@ -92,13 +94,27 @@ def test_memory_stays_together_over_a_long_round():
 
 
 @pytest.mark.parametrize("kind", ["recipe", "wide"])
-def test_a_row_does_not_depend_on_its_batch(kind):
+def test_a_row_does_not_depend_on_its_batch(kind, monkeypatch):
+    monkeypatch.setattr(fastnet, "BLAS", 0)  # Apple's matrix unit adds up in another order for another number of rows; exams and matches do without it
     p = fastnet.attach(net(kind))
     x, s = rows(13, KINDS[kind][0]), torch.randn(2, 13, 128) if KINDS[kind][1].get("lstm") else None
     all_, _ = p.fast.run(x, s)
     for i in range(13):
         one, _ = p.fast.run(x[i:i + 1], None if s is None else s[:, i:i + 1])
         assert all(torch.equal(a[i:i + 1], b) for a, b in zip(all_, one))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple's matrix unit")
+@pytest.mark.parametrize("kind", ["recipe", "res_wide"])
+def test_the_matrix_unit_says_the_same(kind, monkeypatch):
+    x, s = rows(40, FULL, 2), torch.randn(2, 40, 128)
+    b = fastnet.attach(net(kind)).fast.run(x, s)
+    assert b is not None and fastnet.attach(net(kind)).fast.most > 40
+    monkeypatch.setattr(fastnet, "BLAS", 0)
+    a = fastnet.attach(net(kind)).fast.run(x, s)
+    for u, v in zip([*a[0], a[1]], [*b[0], b[1]]):
+        assert (u - v).abs().max() < 2e-5 * max(1.0, float(u.abs().max()))
+    assert any(not torch.equal(u, v) for u, v in zip(a[0], b[0]))  # it really was in use
 
 
 def test_new_weights_need_a_new_twin_and_gradients_go_through_torch():

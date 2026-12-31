@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from allen_bot.rustcore import core
 from allen_bot.nav import CELL, _inside_shape, _obb_verts, _point_seg_dist, _poly_pts
 
 PICKUP = 1.2  # a disc is picked up from 1.239 away (sim.rs: PLAYER_PICKUP_R_WU + DISC_TRIGGER_R_WU), whatever is between
@@ -47,11 +48,9 @@ def _near(x: np.ndarray, y: np.ndarray, s: dict) -> np.ndarray:
 
 def _field(edges: np.ndarray, goal: list) -> np.ndarray:
     """edges (nx, ny) uint8: bit k = from here one can step STEPS[k]; goal: (flat index of a cell, how far it still is from there) -> how far it is from each cell"""
-    try:
-        from bfu_sim._sim_core import AllenFeat
-        return AllenFeat.walk_field(np.ascontiguousarray(edges), [c for c, _ in goal], [r for _, r in goal])
-    except (ImportError, AttributeError):
-        pass
+    fast = getattr(getattr(core(), "AllenFeat", None), "walk_field", None)
+    if fast is not None:
+        return fast(np.ascontiguousarray(edges), [c for c, _ in goal], [r for _, r in goal])
     nx, ny = edges.shape
     e, D = edges.reshape(-1).tolist(), [np.inf] * (nx * ny)
     heap = [(r, c) for c, r in goal]

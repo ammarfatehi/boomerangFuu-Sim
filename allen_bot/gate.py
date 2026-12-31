@@ -94,6 +94,7 @@ def _harness_side(args):
         _H["be"][arena] = sd_backend(SimBackend(record_replays=False))
     be = _H["be"][arena]
     if "me" not in _H:  # one build per process: map setup (0.3-0.9 s) is cached inside the bots
+        os.environ["ALLEN_BOT_NUMPY"] = "1"  # the bot without the Rust code of training, or the two sides would share its mistakes
         _H["me"] = AllenBotV2(weights_path=npz, greedy=greedy)
         if opp == "mickbot":
             from allen_bot.mickbot import MickBot

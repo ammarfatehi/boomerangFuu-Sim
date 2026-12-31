@@ -93,13 +93,12 @@ def test_a_disc_he_cannot_reach(monkeypatch):
 
 
 def test_rust_and_python_measure_the_same(monkeypatch):
-    from bfu_sim import _sim_core
-    if not hasattr(_sim_core.AllenFeat, "walk_field"): pytest.skip("an older simulator")
+    from allen_bot.rustcore import core
+    if not hasattr(core().AllenFeat, "walk_field"): pytest.skip("an older simulator")
     I, nav, L = world(monkeypatch, "maze,rooms", 1); W = Y.Ways(nav, L)
-    class Old: pass
     for a in (0, 1):
         e = W._edges(a, *nav._state(a, None, None))[1]; c = [(int(x), r) for x, r in zip(np.flatnonzero(e)[[3, 200]], (0.0, 1.5))]; fast = Y._field(e, c)
-        with monkeypatch.context() as m: m.setattr(_sim_core, "AllenFeat", Old); slow = Y._field(e, c)
+        with monkeypatch.context() as m: m.setattr(Y, "core", lambda: None); slow = Y._field(e, c)
         np.testing.assert_allclose(fast, slow, atol=1e-4); assert np.isfinite(fast).sum() > 300
 
 
