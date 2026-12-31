@@ -1,0 +1,69 @@
+"""THE auto router: the one part that picks the place to walk to (Allen, 2026-12-31: "centralized somewhere, so I don't have multiple copies", "we're just changing the auto router").
+
+    auto router (this file, auto_router.npz)  ->  a place  ->  navigator (navigator.py)  ->  which way to walk  ->  standard input of every bot (standard.py)
+
+There is one, in auto_router.npz beside this file; training, pool, exam and match bot all ask it. It is in no checkpoint, and no bot knows which places there are: a better one takes its place without touching a bot.
+A better one:   python -m allen_bot.autorouter put FIT.pt     (FIT.pt from routerfit.py, kind own; then test_navigator.py, and a line in DESIGN_LOG.md)
+What it reads: the inputs of a duel (TOTAL_FEAT_DIM_PATH + REC_W) and the places (goals.py). What it says: how good each place is."""
+from __future__ import annotations
+
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from allen_bot.features import TOTAL_FEAT_DIM_PATH
+from allen_bot.goals import N_GOALS, block
+from allen_bot.recall import REC_W
+
+FILE = Path(__file__).with_name("auto_router.npz")
+READS = TOTAL_FEAT_DIM_PATH + REC_W
+SHARP = 200.0  # D187: a place has to be rated about .026 better than the one he walks to, or he stays with that
+
+
+class AutoRouter:
+    def __init__(self, file: str | Path = FILE):
+        from allen_bot import fastbot
+        from allen_bot.submission_v2 import AllenBotV2
+        self.b = AllenBotV2(file)  # its net is built like that of a bot: the same code reads it, in Rust where there is any, else in numpy
+        self.net = fastbot.allen_net(self.b) if fastbot.available() else None
+
+    def rate(self, seen: np.ndarray, places: np.ndarray) -> np.ndarray:
+        """seen (R, READS or more), places (R, GOAL_W) from goals.Goals.refresh -> how good each place is (R, N_GOALS)"""
+        x = np.ascontiguousarray(np.concatenate([seen[:, :READS], places], 1), np.float32)
+        if self.net is None:
+            return np.stack([self.b._lin("actor_heads.0", self.b._encode_features(r)) for r in x])
+        from allen_bot.fastbot import extras
+        return self.net.run(x, extras(self.b, x), None)[0][:, :N_GOALS]
+
+    def pick(self, seen: np.ndarray, places: np.ndarray) -> np.ndarray:
+        """(R,): the best place there is"""
+        return block(self.rate(seen, places) * SHARP, places, np).argmax(1)
+
+
+@lru_cache(1)
+def the_router() -> AutoRouter:
+    return AutoRouter()
+
+
+def put(fit: str, out: str | Path = FILE) -> None:
+    """A router taught by routerfit.py takes the place of the one we have."""
+    import torch
+    from allen_bot.features import SEAT_AT
+    from allen_bot.policy import AllenPolicy
+    from allen_bot.pushes import PUSH_AT
+    from allen_bot.recall import GOAL_W
+    from allen_bot.router import taught
+    r = torch.load(fit, map_location="cpu", weights_only=True)["router"]; w = r["head.weight"].shape[1]; seer = len(r["enc.seer.b0"]) if "enc.seer.b0" in r else 0
+    p = AllenPolicy(obs_dim=READS + GOAL_W, menu=True, true=True, lock=True, rel="enc.rel" in r, goals=True, router=True, lstm=16, hidden=w, seer=seer).actor_enc.router
+    taught(p, fit, sharp=1.0, unheard=(SEAT_AT, *PUSH_AT))  # inputs that are newer than its lessons: it does not listen there
+    n = {"actor_enc." + k: v.detach().numpy().astype(np.float32) for k, v in p.enc.state_dict().items()} | {"actor_heads.0.weight": p.head.weight.detach().numpy(), "actor_heads.0.bias": p.head.bias.detach().numpy()}
+    for k in (1, 2, 3): n |= {f"actor_heads.{k}.weight": np.zeros((1, w), np.float32), f"actor_heads.{k}.bias": np.zeros(1, np.float32)}
+    np.savez_compressed(out, **n)
+    print(f"the auto router is now {fit}: {out}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] != "put": raise SystemExit(__doc__)
+    put(sys.argv[2])

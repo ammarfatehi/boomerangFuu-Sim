@@ -5,7 +5,6 @@ import sys
 
 import torch
 
-from allen_bot.edges import EDGE_W
 from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_obs_dim
 
 
@@ -90,10 +89,20 @@ def add_push(sd: dict) -> dict:
 
 def add_edge(sd: dict) -> dict:
     """D264: the same net, told where each dash lands. The weights of the new inputs start at 0: move for move as before."""
+    from allen_bot.edges import EDGE_W
     if "actor_enc.edge_input" in sd: raise ValueError("it is told already")
     out = {k: v.clone() for k, v in sd.items()}
     for e in ["actor_enc."] + ["actor_enc.router.enc."] * ("actor_enc.router.head.weight" in sd):  # the auto router's net reads the same inputs
         t = e + "trunk.0.weight"; out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], EDGE_W)], 1); out[e + "edge_input"] = torch.tensor(1.0)
+    return out
+
+
+def add_nav(sd: dict) -> dict:
+    """D286: the same net, told which way the navigator leads. The weights of the new inputs start at 0: move for move as before."""
+    from allen_bot.navigator import NAV_W
+    if "actor_enc.nav_input" in sd or "actor_enc.goals" in sd: raise ValueError("it is told already, or it has places of its own (--goals)")
+    out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"
+    out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], NAV_W)], 1); out["actor_enc.nav_input"] = torch.tensor(1.0)
     return out
 
 
@@ -110,34 +119,11 @@ def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
     return out
 
 
-def add_router(sd: dict, rule: dict, seed: int = 0) -> dict:
-    """D283 (Allen: "yeah build it and give flagship 2 the router"): the same net with an auto router of its own that follows a fixed rule. It is shown the places, the way there and where the router sends it; the weights of all
-    that start at 0: move for move and value for value as before, until training finds a use for it. rule: a file as `--router-from` takes, whose places do not depend on what it sees (D278: the enemy, or its own disc)."""
-    from allen_bot.goals import N_GOALS
-    from allen_bot.recall import GOAL_W, SEER_W
-    from allen_bot.router import SHARP
-    a, r = arch_from_state_dict(sd), rule["router"]
-    if a["goals"] or a["router"]: raise ValueError("it chooses places already")
-    if not (a["menu"] and a["lstm"]) or any(a[k] for k in ("keep", "norm", "scale", "label", "aim", "style", "attn")): raise ValueError("a router needs the menu and an LSTM, and does not go with --hold, --actor-norm, --input-scales, --opp-label, --aim-lock, --opp-style or --attn")
-    if rule["kind"] != "own" or bool(r["head.weight"].any()): raise ValueError("only a fixed rule can be put in: this router looks at its inputs, and they are not those of this net")
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(seed); fresh = AllenPolicy(obs_dim=ckpt_obs_dim(sd) + GOAL_W, **{**a, "goals": True, "router": True}).state_dict()
-    out, t = {k: v.clone() for k, v in sd.items()}, "actor_enc.trunk.0.weight"
-    at = sd[t].shape[1] - EDGE_W * a["edge"] - SEER_W * bool(a["seer"])  # the places come before what the prediction net says and before the edges (ObsV2Encoder.forward)
-    out[t] = torch.cat([sd[t][:, :at], torch.zeros(len(sd[t]), GOAL_W), sd[t][:, at:]], 1)
-    if (c := "critic_enc.trunk.0.weight") in sd: out[c] = torch.cat([sd[c], torch.zeros(len(sd[c]), GOAL_W)], 1); out["critic_enc.goals"] = torch.tensor(1.0)
-    if (m := "actor_enc.obs_mask") in sd and len(sd[m]) < len(fresh[m]): out[m] = torch.cat([sd[m], torch.ones(len(fresh[m]) - len(sd[m]), dtype=sd[m].dtype)])
-    out |= {k: v for k, v in fresh.items() if k.startswith(("actor_enc.router.", "actor_heads.1."))} | {"actor_enc.goals": torch.tensor(1.0)}  # that head had no job (menu)
-    if a["seer"]: out |= {k.replace("actor_enc.", "actor_enc.router.enc.", 1): v.clone() for k, v in sd.items() if k.startswith("actor_enc.seer.")}  # one net under two names
-    out["actor_enc.router.head.weight"], out["actor_enc.router.head.bias"] = torch.zeros(N_GOALS, a["hidden"]), r["head.bias"] * SHARP
-    return out
-
-
 if __name__ == "__main__":
-    if sys.argv[3] == "router":  # OUT.pt IN.pt router RULE.pt
-        torch.save(add_router(*(torch.load(f, map_location="cpu", weights_only=True) for f in (sys.argv[2], sys.argv[4]))), sys.argv[1]); print("has an auto router that follows a fixed rule:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "style":  # OUT.pt IN.pt style HEADS
         torch.save(add_style(torch.load(sys.argv[2], map_location="cpu", weights_only=True), int(sys.argv[4])), sys.argv[1]); print("told how the enemy plays:", sys.argv[1]); sys.exit()
+    if sys.argv[3] == "nav":  # OUT.pt IN.pt nav
+        torch.save(add_nav(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told which way the navigator leads:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "edge":  # OUT.pt IN.pt edge
         torch.save(add_edge(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told where each dash lands:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "push":  # OUT.pt IN.pt push

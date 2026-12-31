@@ -127,7 +127,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input disc_way body_route map_truth style_gate walk_hold""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input nav_input disc_way body_route map_truth style_gate walk_hold""".split())
 
 
 class AllenBotV2:
@@ -188,7 +188,7 @@ class AllenBotV2:
             emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
             base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
-            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - AIM_W * ("actor_enc.aim_lock" in self.w) - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None) - STYLE_W * ("actor_enc.style_gate.weight" in self.w) - 16 * ("actor_enc.edge_input" in self.w))  # 4: zone route (D58), 5: biased route + slash hint (D61)
+            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - AIM_W * ("actor_enc.aim_lock" in self.w) - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None) - STYLE_W * ("actor_enc.style_gate.weight" in self.w) - 16 * ("actor_enc.edge_input" in self.w) - 7 * ("actor_enc.nav_input" in self.w))  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
         if self.move_hold > 1 and ("actor_enc.menu" in self.w) != ("actor_enc.walk_hold" in self.w):
@@ -275,6 +275,10 @@ class AllenBotV2:
         if self.goals_on:
             from allen_bot.goals import Goals
             self._goals = Goals([map_info], 1, body="actor_enc.body_route" in self.w)
+        self._nav = None
+        if "actor_enc.nav_input" in self.w:  # D286
+            from allen_bot.navigator import Navigator
+            self._nav = Navigator([map_info], 1)
         self._free = np.array([bool(map_info.get("allow_oob"))])
         self._live = None
         if self.fe.fix is not None:
@@ -438,6 +442,9 @@ class AllenBotV2:
         if "actor_enc.edge_input" in self.w:  # D264
             from allen_bot.edges import edges_of
             x = np.concatenate([x, edges_of(feat[None])[0]])
+        if "actor_enc.nav_input" in self.w:  # D286
+            from allen_bot.navigator import nav_of
+            x = np.concatenate([x, nav_of(feat[None])[0]])
         for name in self._trunk:  # D50: any depth
             x = self._lin(name, x)
             if self.trunk_norm:  # D116: as torch's layer_norm
@@ -578,6 +585,9 @@ class AllenBotV2:
             feat = np.concatenate([feat, inputs(walls, feat[None], obs[None], self._arena_wh, self._arena_center, np.ones(1, bool))[0]])
         if self.goals_on:
             feat = np.concatenate([feat, self._goals.refresh(np.zeros(1, np.int64), feat[None], self._arena_wh, self._arena_center, side, [x[None] for x in self._mapgrid.dyn_from_map_state(0, self._map_state)], walls=walls if self._live is not None else None)[0]])
+        if "actor_enc.nav_input" in self.w and self._nav is not None:  # last: the router reads all the others
+            feat = self._nav.put(np.ascontiguousarray(feat[None], np.float32), np.ones(1, bool), np.zeros(1, np.int64), self._arena_wh, self._arena_center, side,
+                                 [x[None] for x in self._mapgrid.dyn_from_map_state(0, self._map_state)], None, walls)[0]
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:

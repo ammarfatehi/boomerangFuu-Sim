@@ -50,7 +50,7 @@ class FastNet:
                                                                                                    no_grid=not (e.grid and e.path and e.oob), masked=getattr(e, "masked", False), res=e.res is not None and not hasattr(AllenNet, "RES")).items() if on]
         if odd:
             raise NotImplementedError(", ".join(odd))
-        self.rel, self.aim, rec, self.style = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec), hasattr(e, "style_gate"); self.edge = hasattr(e, "edge_input"); self.dash, self.goals = hasattr(e, "dash_ahead"), hasattr(e, "goals")
+        self.rel, self.aim, rec, self.style = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec), hasattr(e, "style_gate"); self.edge, self.nav = hasattr(e, "edge_input"), hasattr(e, "nav_input"); self.dash, self.goals = hasattr(e, "dash_ahead"), hasattr(e, "goals")
         self.seer = getattr(e, "seer", None)  # stays on torch: three small layers. style: its columns are inputs of the trunk; the heads are mixed in policy.rules
         ent = lambda s: (_mat(s.net[0]), _mat(s.net[2]))
         pic = lambda c, fc, n: (_mat(c[0]), _mat(c[2]), _mat(fc[0]), n)
@@ -77,11 +77,7 @@ class FastNet:
         if BLAS and hasattr(AllenNet, "blas") and self.core.blas(BLAS):
             self.most = 1 << 30
         self.mem = p.lstm if not router else p.actor_enc.router.lstm
-        self.router = self.rule = None
-        if p.router and not router:
-            r = p.actor_enc.router
-            if r.lstm or bool(r.head.weight.any()): self.router = FastNet(p, router=True)
-            else: self.rule = r.head.bias.detach().clone()  # D283: a fixed rule says the same whatever it sees: nobody has to ask the net
+        self.router = FastNet(p, router=True) if p.router and not router else None
 
     def run(self, obs: torch.Tensor, state: torch.Tensor | None = None, said: torch.Tensor | None = None) -> tuple[list[torch.Tensor], torch.Tensor | None]:
         """What the heads say, before the rules of the menu; and the new memory. With a router its places come after the heads. said: the prediction net's answer, if it is there already"""
@@ -90,19 +86,19 @@ class FastNet:
             out, s = self._run(obs, state[..., :self.mem], said)
             place, r = self.router._run(obs, state[..., self.mem:] if self.router.mem else None, said)
             return out + place, s if r is None else torch.cat([s, r], -1)
-        out, s = self._run(obs, state, said)
-        return (out if self.rule is None else out + [self.rule.expand(len(obs), -1)]), s
+        return self._run(obs, state, said)
 
     def _run(self, obs, state, said):
         from allen_bot.menu import _torch_atan2, aim_inputs, rel_inputs_np
         from allen_bot.edges import edges_of
+        from allen_bot.navigator import nav_of
         from allen_bot.stylein import style_of
         o = np.ascontiguousarray(obs.numpy(), np.float32)
         from allen_bot.recall import DASH_W, GOAL_W, REC_W
         from allen_bot.features import TOTAL_FEAT_DIM_PATH as P
         # in the order of ObsV2Encoder.forward
         x = ([rel_inputs_np(o, _torch_atan2)] if self.rel else []) + ([aim_inputs(o, np).astype(np.float32)] if self.aim else []) + ([o[:, P + REC_W:P + REC_W + DASH_W]] if self.dash else []) + ([o[:, -GOAL_W:]] if self.goals else [])
-        x += ([(self.seer(obs.float()) if said is None else said).numpy()] if self.seer is not None else []) + ([style_of(o)] if self.style else []) + ([edges_of(o)] if self.edge else [])
+        x += ([(self.seer(obs.float()) if said is None else said).numpy()] if self.seer is not None else []) + ([style_of(o)] if self.style else []) + ([edges_of(o)] if self.edge else []) + ([nav_of(o)] if self.nav else [])
         out, s = self.core.run(o, np.concatenate(x, -1) if x else np.zeros((len(o), 0), np.float32), None if state is None else np.ascontiguousarray(state.numpy()))
         return list(torch.from_numpy(out).split(self.widths, -1)), None if s is None else torch.from_numpy(s)
 

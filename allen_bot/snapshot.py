@@ -148,6 +148,7 @@ class SnapshotPool:
         self.active_rounds = 400
         self._few: np.ndarray | None = None
         self._few_left = 0
+        self.nav = None  # D286: the navigator of the opponents that have --nav-input
         self.fe_t: FeatureExtractor | None = None  # D156: opponents with the corrected inputs (--true-inputs) have their own
         self.rec_t: RecallTracker | None = None
         self.live_map = None
@@ -486,6 +487,12 @@ class SnapshotPool:
             feat[q, base - PATH_DIM:base] = put_route(feat[q, base - PATH_DIM:base], env.raw277[:, L:L + K].reshape(M, -1)[q], env.zonenav, ai[q], self.live_map, q, pb[q], mw[q])
         if feat.shape[1] > base:
             feat[tru, base:] = self.fe_t.rec_out[tru]
+        led = np.array([bool((getattr(n, "arch", None) or {}).get("nav")) for n in self.nets])  # D286, last: the router reads all the others
+        if led.any():
+            if self.nav is None or self.nav.goals.M != M:
+                from allen_bot.navigator import Navigator
+                self.nav, reset = Navigator(env.arena_infos, M), np.ones(M, bool)
+            self.nav.put(feat, tru & led[at], ai, env.arena_wh[ai], env.arena_centers[ai], env.oob_side[:, L:L + K].reshape(M, -1), (mw, _, pb), reset, self.live_map)
 
     def _styled(self, env, r: np.ndarray, a: np.ndarray, logits: list, L: int, K: int) -> np.ndarray:
         """D133: the net's choices a (n, 4) for rows r, played in each row's style of this round."""

@@ -643,6 +643,8 @@ def main() -> None:
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
     ap.add_argument("--dash-right", action="store_true", help="D275: scripted bots and old button nets in the pool turn first and dash one tick later, so the dash goes where they mean it (dashright.py)")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
+    ap.add_argument("--nav-input", action="store_true", help="D286, with --true-inputs --menu: which way the navigator leads, to the place the auto router names (navigator.py; --init: widen.py nav)")
+    ap.add_argument("--nav-pay", type=float, default=0.0, help="D286, with --nav-input: weight of the pay for walking there next to the normalised advantage (as --goal-pay)")
     ap.add_argument("--edge-input", action="store_true", help="D264, with --true-inputs --menu: where each of the 8 dashes lands and how near a drop it comes (--init: widen.py edge)")
     ap.add_argument("--push-input", action="store_true", help="D262, with --true-inputs --menu: who is thrown into water or over the border if we clash (--init: widen.py push)")
     ap.add_argument("--shield-input", action="store_true", help="D240, with --true-inputs: who has a shield (--init: widen.py shield). Needs --shield-rounds, or it would always say no")
@@ -840,6 +842,7 @@ def main() -> None:
         shield_input=args.shield_input,
         push_input=args.push_input,
         edge_input=args.edge_input,
+        nav_input=args.nav_input,
         shield_prob=args.shield_rounds,
         dash_ahead=args.dash_ahead,
         goals=args.goals,
@@ -958,6 +961,13 @@ def main() -> None:
     if args.edge_input and (args.no_history or not (args.true_inputs and args.menu)):
         raise SystemExit("--edge-input needs --true-inputs and --menu and does not go with --no-history")
     arch["edge"] = args.edge_input
+    if args.init and bool(arch.get("nav")) != args.nav_input:
+        raise SystemExit("--nav-input: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt nav)")
+    if args.nav_pay and not (args.nav_input and args.rollout_workers and args.workers > 1 and args.learner_seats == 1):
+        raise SystemExit("--nav-pay needs --nav-input, rollout workers and one learner seat")
+    if args.nav_pay and env.cfg.w_nav > 0:
+        raise SystemExit("--nav-pay: set w_nav=0 (NAV = 0 in the plan), or he is paid for walking to two places")
+    arch["nav"] = args.nav_input
     if args.init and bool(arch.get("dash")) != args.dash_ahead:
         raise SystemExit("--dash-ahead: the --init net was trained the other way")
     arch["dash"] = args.dash_ahead
@@ -968,12 +978,8 @@ def main() -> None:
     if args.goals and env.cfg.w_nav > 0:
         raise SystemExit("--goals: set w_nav=0. Pay for closing in on the enemy teaches the auto router to choose nothing else (D177)")
     arch["goals"] = args.goals
-    if args.init and (bool(arch.get("router")) != args.own_router or arch.get("router_lstm", 0) != (args.router_lstm or 0)):
-        raise SystemExit("--own-router / --router-lstm: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt router RULE.pt)")
-    if args.init and args.router_from:
-        raise SystemExit("--router-from does not go with --init: the --init net brings its own router, and it stays as it is (D283)")
-    if args.router_lstm and not args.own_router:
-        raise SystemExit("--router-lstm needs --own-router")
+    if (args.own_router or args.router_lstm) and args.init or args.router_lstm and not args.own_router:
+        raise SystemExit("--own-router does not go with --init, --router-lstm needs --own-router")
     if args.router_from and (not args.own_router or args.router_lstm):
         raise SystemExit("--router-from needs --own-router and goes without --router-lstm")
     arch["router"], arch["router_lstm"] = args.own_router, args.router_lstm
@@ -1211,8 +1217,6 @@ def main() -> None:
     if args.router_from:
         from allen_bot.router import taught
         taught(policy.actor_enc.router, args.router_from, unheard=new_places); print(f"auto router: taught by rated places, fixed ({args.router_from})", flush=True)
-    elif args.own_router and args.init:  # D283: widen.py put it in, or it was taught or trained before
-        policy.actor_enc.router.requires_grad_(False); print("auto router: that of the --init net, fixed", flush=True)
     elif args.own_router:
         from allen_bot.router import Coach
         coach = Coach(policy.actor_enc.router, T, args.gamma, args.goal_ent)
@@ -1508,10 +1512,15 @@ def main() -> None:
             if old_self is not None:  # every rollout, also one that is not learnt from: it keeps a memory of the rounds
                 teach_coef, b_teach = old_self.coef, old_self.targets(b_obs, roll["fresh"], torch.as_tensor(np.array(roll["opp"]), device=device), b_masks)
             goal_in = None
-            if args.goals:  # D177
+            nav_adv = b_adv
+            if args.goals or args.nav_pay:  # D177, D286
                 from allen_bot.goals import walk_advantage
                 from allen_bot.menu import KIND, STAND, stuck
-                goal_in = goal_logp, walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None, live=b_masks), args.goal_pay * (env.shaping_scale if args.goal_pay_fade else 1.0), args.goal_ent / max(args.ent, 1e-9)
+                walked = walk_advantage(torch.from_numpy(roll["walk"]).to(device), torch.from_numpy(roll["end"] | roll["died"]).to(device), slid=torch.from_numpy(np.stack([stuck(roll["obs"][t]) for t in range(T)]) & (KIND[roll["act"][..., 0]] == STAND)).to(device) if args.stick_lock else None, live=b_masks)
+                if args.goals:
+                    goal_in = goal_logp, walked, args.goal_pay * (env.shaping_scale if args.goal_pay_fade else 1.0), args.goal_ent / max(args.ent, 1e-9)
+                else:  # no place in the net: all of it goes to the move, next to the normalised advantage, as there
+                    nav_adv = (b_adv - b_adv[b_masks.bool()].mean()) / (b_adv[b_masks.bool()].std() + 1e-8) + args.nav_pay * (env.shaping_scale if args.goal_pay_fade else 1.0) * walked
             policy.train()
             if graphs and steps is None and Steps.fits(rnn):
                 steps = Steps(policy, actor_opt, critic_opt, rnn, clip_coef=args.clip_coef, ent_coef=args.ent, max_grad_norm=args.max_grad_norm,
@@ -1523,7 +1532,7 @@ def main() -> None:
                 b_obs,
                 b_acts,
                 b_logp,
-                b_adv,
+                nav_adv,
                 b_ret,
                 b_masks,
                 b_priv=b_priv,
@@ -1585,6 +1594,8 @@ def main() -> None:
                 rec["goal/changes"] = float(1 - np.take_along_axis(roll["obs"][:T, :, -GOAL_W + 4 * N_GOALS:-GOAL_W + 5 * N_GOALS], _g[..., None].astype(np.int64), -1)[..., 0][_m].mean())
                 rec["goal/pay"] = float(roll["walk"][roll["mask"]].mean())
                 rec.update({f"goal/own_{k}": v for k, v in place_stats.items()})
+            if args.nav_input and roll_mode:  # D286: does he go where the navigator leads
+                rec["nav/pay"] = float(roll["walk"][roll["mask"]].mean())
             if recent:
                 for k in ("win", "learner_return", "kills", "throws", "parries", "baits", "punish_kills", "vuln_deaths"):
                     rec[f"train/{k}"] = float(np.mean([r[k] for r in recent if k in r]))

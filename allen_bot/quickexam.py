@@ -186,12 +186,16 @@ class Seats:
         self.seq = np.zeros((2, n, 5), F32)
         self.free = list(range(n))[::-1]
         self.style = None  # D255: (n, STYLE_W), what each seat is told about its enemy
+        self.nav = None  # D286, when a net asks
         self.places: dict = {}  # Speed 15: the places of the seats whose nets choose where to walk (goals.Goals), with and without D272's body
 
     def ways(self, net: Net):
         """The places for the seats of this net; its tables are there before the processes part"""
         from allen_bot import goals
         body = "actor_enc.body_route" in net.b.w
+        if "actor_enc.nav_input" in net.b.w and self.nav is None:
+            from allen_bot.navigator import Navigator
+            self.nav = Navigator(self.world.info, self.n)
         if net.b.goals_on and body not in self.places:
             goals.FROM_DISK = os.environ.get("ALLEN_KEPT") != "0"
             self.places[body] = goals.Goals(self.world.info, self.n, body=body)
@@ -271,6 +275,9 @@ class Seats:
             arrow = np.array(arrow)
             arrow[told] = put_route(arrow[told], raw[told], W.nav, ai[told], self.live, r[told], pb[told], mw[told])
         f = np.concatenate([feat[r], self.fast.grid(at, raw, mw, sw, pb), arrow] + ([] if self.old else [self.fe.rec_out[r]]), -1)
+        told = np.array(["actor_enc.nav_input" in self.net[i].b.w for i in r])
+        if self.nav is not None:  # D286, last: the router reads all the others
+            f = self.nav.put(full(f), full(told), a, W.wh[a], W.mid[a], full(np.nan_to_num(oob_side_277(raw))), (full(mw), full(sw), full(pb)), new, self.live)[r]
         if self.style is not None:
             from allen_bot.stylein import style_of
             told = np.array(["actor_enc.style_gate.weight" in self.net[i].b.w for i in r])

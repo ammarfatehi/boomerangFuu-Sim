@@ -28,7 +28,7 @@ def parse(specs: list[str], n_pool: int) -> list[tuple[str, list[int]]]:
     return out
 
 
-SEEN = ("true", "ready", "kill", "fight", "seat", "clock", "shield", "push", "edge", "map", "way", "route")  # switches that change the numbers a net is shown (policy.arch)
+SEEN = ("true", "ready", "kill", "fight", "seat", "clock", "shield", "push", "edge", "map", "way", "route", "nav")  # switches that change the numbers a net is shown (policy.arch)
 
 
 def same_inputs(net, arch: dict, what: str) -> None:
