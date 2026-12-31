@@ -156,4 +156,8 @@ def main(a, B) -> int:
             say(f"{m}: {len(f)} folders with trainings to come ({', '.join(f)})" + (f", {len(b)} without the newest speedup" if b else ", all on the newest speedup" if not a.check else ""))
         else:
             say(f"{m}: nothing waits")
+        if not a.check:  # from now on nothing older starts there; it stays off while an older folder waits (speedups.note)
+            o = B.text(B.on(m, f"cd ~/src/{STAGE} 2>/dev/null && source {B.VENV[m]}/bin/activate && PYTHONPATH=. python -W ignore -m allen_bot.speedups note | head -1", t=60)).strip()
+            if o:
+                say(f"{m}: {o}")
     return min(len(bad), 1)
