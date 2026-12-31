@@ -11,6 +11,7 @@ league = 1
 
 [all]
 INIT = "laptop:~/src/bfu-cf/nets/PC_s55w.pt"
+NAV = 0                             # as ALW_1 and ALN_1
 LAMBDA = 0.95
 args = "--lstm 384 --pool-live --dash-right"
 
