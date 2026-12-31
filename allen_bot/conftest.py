@@ -5,6 +5,7 @@ import sys
 os.environ.setdefault("ALLEN_BOT_NUMPY", "1")
 os.environ.setdefault("ALLEN_RUST_BOTS", "1")  # Speed 14: Mick and Juker compiled, as in every training; test_rust_bots.py holds them against the Python ones
 os.environ.setdefault("ALLEN_KEPT", "1")  # route tables from the disk (goals.kept)
+os.environ.setdefault("ALLEN_SPEEDUPS_FILE", os.devnull)  # code under test may be older than what this machine has seen: 19 tests that train failed on 2026-12-31 because a speedup arrived meanwhile
 
 
 def pytest_configure(config):
