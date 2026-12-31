@@ -102,6 +102,16 @@ def numbers(d: Path) -> dict | None:
     return None
 
 
+def so_far(p: dict) -> dict:
+    """{run: [steps, % of its practice rounds it wins]} of a plan"""
+    out = {}
+    for n in p.get("runs") or {}:
+        if x := numbers(SRC / f"bfu-{p.get('name')}" / "runs/xs" / n):
+            w = x.get("opp/win")
+            out[n] = [x.get("step", 0), 100 * sum(w) / len(w) if w else None]
+    return out
+
+
 def cwd(pid: int) -> str:
     if Path("/proc").is_dir():
         with contextlib.suppress(OSError):
@@ -147,10 +157,10 @@ def report(hours: float = 24) -> dict:
         out["awake"] = any(re.match(r"(\S*/)?caffeinate\b", c) for _, _, c in ps.values())
     seen = set()
 
-    def add(name, folder, state, total=0, why="", since=now, pid=0):
+    def add(name, folder, state, total=0, why="", since=now, pid=0, **more):
         d = Path(folder) / "runs/xs" / name
-        n = numbers(d) if state == "trains" else None
-        r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=(n or {}).get("step", 0), sps=round((n or {}).get("sps", 0)))
+        n = numbers(d)
+        r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=(n or {}).get("step", 0), sps=round((n or {}).get("sps", 0)) if state == "trains" else 0, **more)
         if state == "trains":
             f = d / "metrics.jsonl"
             r["quiet"] = round(now - (f.stat().st_mtime if f.exists() else since))
@@ -174,9 +184,9 @@ def report(hours: float = 24) -> dict:
         if t["kind"] == "train" and t["state"] == "run":
             add(t["name"], t["folder"], "trains", t["total"], since=t["since"], pid=trainer.get(t["pid"], t["pid"]))
         elif t["kind"] == "train":
-            add(t["name"], t["folder"], "waits", t["total"], q.turn(t, tickets, ps, now, (mem, swap))[1] or "starts now")
+            add(t["name"], t["folder"], "waits", t["total"], q.turn(t, tickets, ps, now, (mem, swap))[1] or "starts now", asked=t["t"], first=bool(t.get("first")))
         else:
-            add(t["name"], t["folder"], "is checked" if t["state"] == "run" else "waits for its check", t["total"], since=t["since"])
+            add(t["name"], t["folder"], "is checked" if t["state"] == "run" else "waits for its check", t["total"], since=t["since"], asked=t["t"], first=bool(t.get("first")))
     for pid, (up, born, c) in ps.items():  # trainings that did not ask the queue, and halted ones
         if not re.match(r"\S*python\S* (-\S+ )*(\S+ )?-m allen_bot\.train_ppo ", c.replace(q.PAUSED, "", 1)) or "allen_bot.train_ppo" in ps.get(up, (0, 0, ""))[2]:
             continue
@@ -201,7 +211,7 @@ def report(hours: float = 24) -> dict:
         p = load(f)
         if p and now - f.stat().st_mtime < 7 * DAY:
             here = p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120
-            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs")}, "alive": here, "at": f.stat().st_mtime})
+            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at")}, "alive": here, "at": f.stat().st_mtime, "now": so_far(p)})
     jobs = HOME / ".bgjobs"
     for f in jobs.glob("*.pid") if jobs.is_dir() else []:
         with contextlib.suppress(OSError, ValueError):

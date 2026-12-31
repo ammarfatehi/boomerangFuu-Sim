@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bfu  # noqa: E402
 import bfu_there as there  # noqa: E402
 
-PLAN = dict(name="lam", where="laptop", why="w", steps=20_000_000, test=["--gae-lambda"], pool={"practice": 1},
+PLAN = dict(name="lam", where="laptop", why="w", title="Shorter credit", about="Does it learn more this way?", steps=20_000_000, test=["--gae-lambda"], pool={"practice": 1},
             arms={"L90": dict(seeds=[7, 8], args="--gae-lambda 0.90"), "L85": dict(seeds=[7, 8], args="--gae-lambda 0.85")})
 
 

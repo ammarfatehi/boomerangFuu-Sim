@@ -12,6 +12,8 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | end it early | `bfu stop NAME` |
 | end obviously bad runs early | nothing: `bfu start` watches every run and cuts them, `bfu status` says why. `cut = false` in the plan turns it off; `python -m allen_bot.curvewatch RUN_DIR` asks about one run |
 | know whether it is better | `bfu judge NAME` |
+| tell Allen what came out | `bfu result NAME good\|bad\|unclear "one or two plain sentences"`: on the page he looks at. Every finished job needs it; NAME/ARM for a meta bot (`metas = true` in the plan) |
+| see that page | `bfu board` (`--open` shows it on the laptop). `title` and `about` in the plan are what he reads there: plain words, one short sentence of what we are testing |
 | compare nets that have scores already | `bfu judge --score pc:~/src/.../a.json --arm old=A_1 --arm new=B_1,B_2` |
 | let Allen play against a net | `bfu play ALW_1`, afterwards `bfu play --done` |
 | put rounds of net A against net B into Allen's replay list | on the laptop: `python -m allen_bot.addreplays "Edge bot"=A.pt "Main bot"=B.pt --win 1 --count 3` |

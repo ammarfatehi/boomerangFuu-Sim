@@ -13,6 +13,8 @@
   bfu speedup               trainings that wait in line get the newest speedups, and nothing else of the newer code; `bfu start` does it too     (bfu help speedup)
   bfu test [NAME ...]       tests of what you changed (or of these names) on the laptop, side by side, with your folder as it is     (bfu help test)
   bfu run SCRIPT [ARG ...]  the same for a measuring script of yours
+  bfu board                 the page with all jobs that Allen looks at: running, waiting, done with their results; --open shows it on the laptop
+  bfu result JOB good "..." the answer of a finished job in one or two plain sentences, for that page       (bfu help result)
   bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
 
 Do not write your own script for one of these. Something missing? Add it here (bfu.py: this PC, bfu_there.py: the training machine), so that everybody has it.
@@ -55,7 +57,9 @@ HELP = {
 
   name  = "lam"                       # the folder is ~/src/bfu-lam, made for this plan alone
   where = "laptop"                    # or "pc"
-  why   = "D257, row 156: lambda .85 against .90, from scratch"
+  title = "Shorter credit (lambda)"   # for Allen's page (bfu board): what it is called, in a few plain words
+  about = "Does the bot learn more when a kill counts only for the moves right before it?"   # ONE plain sentence: what we are testing
+  why   = "D257, row 156: lambda .85 against .90, from scratch"     # the notes for us
   idea  = 156
   steps = 20_000_000                  # of the schedule
   stop_at = 6_000_000                 # may be left out
@@ -130,6 +134,11 @@ NAME: a test file (edges, test_edges.py) or a module (env.py: its test and every
 What fails is played again without your change, so it says "YOUR CHANGE" or "failed before it too". Exit 0: ALL GOOD, that is nothing that your change broke.
 If the laptop sleeps the PC does it, tied to 4 threads. Do not run pytest on this PC yourself while something trains here: it takes several times as long and slows the training.
 run: the script goes along by itself; it runs in that folder with allen_bot importable, and what it prints comes back. Files that it writes stay there.""",
+    "result": """bfu result JOB good|bad|unclear|info "one or two plain sentences" [--score laptop:~/src/bfu-x/out/e.json ...] [--title T --about A]
+
+The answer of a job, on the page Allen looks at. JOB: the plan's name, or PLAN/ARM when each arm is a bot of its own (metas = true). Write it as soon as you know it, for somebody who has not read the log:
+what came out, and what it means. good: it worked. bad: it did not. unclear: can't tell. info: nothing to win, only done. --score: files of quickexam, shown as a table (a plan's own scores are there by themselves).
+A second time replaces the first. A test that never was a plan gets on the page with --title and --about.""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
 
@@ -246,13 +255,19 @@ def read_plan(f: str | Path) -> dict:
 
 def plan_of(d: dict) -> dict:
     """A plan file, checked and written out: every run with all its settings"""
-    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut"}
+    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut", "title", "about", "metas"}
     if odd := set(d) - known:
         raise Bad(f"a plan has no {', '.join(sorted(odd))}; it has {', '.join(sorted(known))}")
-    if miss := [k for k in ("name", "where", "why", "steps", "pool", "arms") if not d.get(k)]:
+    if miss := [k for k in ("name", "where", "why", "steps", "pool", "arms", "title", "about") if not d.get(k)]:
         raise Bad(f"the plan says nothing about: {', '.join(miss)}")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,19}", d["name"]):
         raise Bad("name: small letters, digits and _, at most 20: it becomes the folder")
+    says = {k: {x: a[x] for x in ("title", "about") if a.get(x)} for k, a in d["arms"].items()}
+    for k, x, most in [("title", d["title"], 60), ("about", d["about"], 160), *((f"[arms.{k}] {x}", t, 160 if x == "about" else 60) for k, a in says.items() for x, t in a.items())]:
+        if not isinstance(x, str) or not 4 <= len(x) <= most or re.search(r"\bD\d{2,}|\brow \d|--[a-z]|_\w+=", x):
+            raise Bad(f"{k}: for Allen's page, 4 to {most} characters in plain words, without log numbers and flags. Those belong in why")
+    if d.get("metas") and (miss := [k for k, a in says.items() if "title" not in a]):
+        raise Bad(f"metas = true: every arm is a job of its own on Allen's page and needs a title: {', '.join(miss)}")
     if d["where"] not in MACHINES:
         raise Bad('where = "pc" or "laptop"')
     from_there = _there()
@@ -287,7 +302,7 @@ def plan_of(d: dict) -> dict:
     for arm, a in d["arms"].items():
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", arm) or arm.startswith("TRY"):
             raise Bad(f"[arms.{arm}] letters, digits and _ only")
-        env, args, drop = part(f"arms.{arm}", a, ("seeds", "pool"))
+        env, args, drop = part(f"arms.{arm}", a, ("seeds", "pool", "title", "about"))
         seeds = a.get("seeds")
         if not seeds or not all(isinstance(s, int) for s in seeds) or len(set(seeds)) < len(seeds):
             raise Bad(f"[arms.{arm}] seeds = [1, 2, ...], each once")
@@ -315,13 +330,19 @@ def plan_of(d: dict) -> dict:
         if odd := set(score) - set(SCORE):
             raise Bad(f"[score] {', '.join(odd)}: unknown, it has {', '.join(SCORE)}")
         score = {**SCORE, **score}
-    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), runs=runs, score=score or None)
+    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), title=d["title"], about=d["about"], metas=bool(d.get("metas")), says=says, runs=runs, score=score or None)
 
 
 def _league():
     sys.path.insert(0, str(HERE))
     import bfu_league
     return bfu_league
+
+
+def _board():
+    sys.path.insert(0, str(HERE))
+    import bfu_board
+    return bfu_board
 
 
 def _there():
@@ -449,6 +470,7 @@ def start(a) -> int:
     if a.check:
         say("checked, and nothing started (--check)")
         return 0
+    _board().planned(plan)
     run = f"{VENV[m]}/bin/python -I allen_bot/bfu_there.py run plan.json"
     on(m, f"cd {folder} && mkdir -p out && " + (f"(setsid nohup {run} > out/plan.log 2>&1 < /dev/null &)" if m == "pc" else f"(nohup caffeinate -is {run} > out/plan.log 2>&1 < /dev/null &)") + "; sleep 1")
     say("trials first: every arm for a moment, with its exact settings")
@@ -476,7 +498,7 @@ def until_trains(plan: dict, m: str, minutes: float, say) -> int:
         up = [x for x in mine if x["state"] == "trains" and x["step"] > seen.get(x["name"], 10**12)]
         if up or p["state"] in ("scores", "done"):
             print("STARTED: " + "; ".join(line(x) for x in mine) if up else f"the runs are done already: {p['say']}")
-            print(f"next: bfu wait {plan['name']} (in the background), then bfu judge {plan['name']}")
+            print(f"next: bfu wait {plan['name']} (in the background), then bfu judge {plan['name']}, and for Allen's page: bfu result {plan['name']} good|bad|unclear \"what came out, in plain words\"")
             return 0
         seen.update({x["name"]: x["step"] for x in mine if x["state"] == "trains"})
         last = "; ".join(line(x) for x in mine) or f"{p['state']}: {p['say']}"
@@ -815,10 +837,26 @@ def main(argv: list[str]) -> int:
     p.add_argument("--on", choices=MACHINES)
     p.add_argument("script")
     p.add_argument("args", nargs=argparse.REMAINDER)
+    p = sub.add_parser("board")
+    p.add_argument("--open", action="store_true")
+    p.add_argument("--loop", action="store_true", help=argparse.SUPPRESS)
+    p = sub.add_parser("result")
+    p.add_argument("job")
+    p.add_argument("verdict", choices=("good", "bad", "unclear", "info"))
+    p.add_argument("answer")
+    p.add_argument("--score", action="append", default=[])
+    p.add_argument("--title", default="")
+    p.add_argument("--about", default="")
     p = sub.add_parser("log")
     p.add_argument("title")
     a = ap.parse_args(argv)
     try:
+        if a.do in ("board", "result"):
+            return getattr(_board(), a.do)(a, sys.modules[__name__])
+        try:
+            _board().ensure()
+        except Exception as e:  # noqa: BLE001  the page is never a reason not to train
+            print(f"note: Allen's page is not looked after: {type(e).__name__}: {e}", file=sys.stderr)
         if a.do == "play":
             sys.path.insert(0, str(HERE))
             import bfu_play

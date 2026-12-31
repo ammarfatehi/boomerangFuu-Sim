@@ -48,7 +48,7 @@ def test_the_list_holds_everybody_once_and_no_tournament_bot(tmp_path):
 
 
 def test_league_in_a_plan_is_the_practice_bots_and_the_whole_list():
-    p = bfu.plan_of(dict(name="xx", where="pc", why="w", steps=1000, pool={"league": 1}, all=dict(args="--pool-live"), arms=dict(A=dict(seeds=[1])), score=False))["runs"]["A_1"]
+    p = bfu.plan_of(dict(name="xx", where="pc", why="w", title="Some test", about="What it tests", steps=1000, pool={"league": 1}, all=dict(args="--pool-live"), arms=dict(A=dict(seeds=[1])), score=False))["runs"]["A_1"]
     assert list(p["pool"])[:len(bfu.PRACTICE)] == list(bfu.PRACTICE) and set(L.pool()) < set(p["pool"]) and len(p["pool"]) == len(bfu.PRACTICE) + len(L.read())
     T = bfu._there()
     assert T.surroundings(p)["POOLW"] == "--pool-live" and T.surroundings({**p, "args": []})["POOLW"].startswith("--pool-weights 2 2")

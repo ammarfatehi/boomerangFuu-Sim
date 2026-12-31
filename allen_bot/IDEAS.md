@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T08:02
+Read up to: 2026-12-31T09:12
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -189,3 +189,7 @@ Read up to: 2026-12-31T08:02
 | 176 | "we might have to make a script to move these bots quickly" (to the game on the laptop) (06:25) | open | - | built: `bfu add`, used for RW_46, Edge bot, Ian, Chiraag and Ammar; next: the session that built it gives the number of its log entry |
 | 177 | "the second arrow would just always point towards the boomerang, whether it's on the ground or in the air", then: "we should remove this straight line direction, and it should instead just point to the way to walk" (Quality session) | running | D270 | built and tested; `--disc-way`: no new input, the numbers that say where the own disc lies show the way to walk there; then ALW_1 trained on with it against the same training without it |
 | 178 | "we should keep something ongoing where we cut runs that are obviously bad" (2026-12-31) | in | D271 | built into `bfu start`: every run is looked at once a minute; `cut = false` turns it off. On old runs: 13 of 271 cut, 3 of these wrongly |
+| 179 | "a dashboard or just something extremely simple i can view to just track what are all the jobs in queue, ongoing, and done"; results as a dropdown; "an eta for each job", steps, what it trains, "a very short description of what we're testing"; "a final eta for all jobs"; laptop and desktop apart (09:11) | in | D276 | `bfu board`, on the laptop as ~/bfu-jobs.html |
+| 180 | "yes close the gap to 0%" (enemy arrow and navigator never lead into a corner; Quality session, 08:25) | open | - | next: the Quality session changes goals.py, routes.py and the enemy arrow, behind a mark in the net |
+| 181 | "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered" (08:27) | running | D273 | the six questions of D273: plans q_inputs, q_mix, q_code, q_shield |
+| 182 | "review all of our previous tests as well and see if there's any that kind of we fucked up on [...] And then for any of our existing metabots, see if there's any that we should be retraining" (08:49); "yes. all of these" (09:10) | open | - | reviewed in D274, seven ideas to test again; next: the session that wrote D274 starts them |
