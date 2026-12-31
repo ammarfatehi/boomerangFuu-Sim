@@ -1,0 +1,23 @@
+name  = "flag1"
+where = "laptop"
+title = "Flagship 1: the big bot"
+about = "A bot four times as big, 40M steps against every bot we have except the tournament bots."
+why   = "Allen, 2026-12-31: a flagship is always 40M, 4x the size, on all of the bots except the tournament bots. As ALW_1 and ALN_1 (D234, D244), with today's inputs"
+steps = 40_000_000
+cut   = false
+
+[pool]
+league = 1
+
+[all]
+INIT = "laptop:~/src/bfu-cf/nets/PC_s55w.pt"
+NAV = 0                             # as ALW_1 and ALN_1
+LAMBDA = 0.95
+args = "--lstm 384 --pool-live --dash-right"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.FLAG]
+seeds = [1]
