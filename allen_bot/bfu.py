@@ -77,6 +77,9 @@ HELP = {
   seeds = [7, 8, 9]
   args = "--gae-lambda 0.85"
 
+  [arms.L85.pool]                     # opponents of this arm alone, beside those of [pool]; the test is then ["--pool"]
+  "past:laptop:~/.bfu/league/SA_118.pt" = 2
+
   [score]                             # may be left out: then the usual exam (ammar, chiraag, ian, 480 rounds, the mean of the last 3 nets). score = false: none
   vs = "ammar,chiraag,ian"
 
@@ -256,22 +259,25 @@ def plan_of(d: dict) -> dict:
             raise Bad(f"[{name}] {bad[0]} is not said in args: the plan has seeds, stop_at, steps, INIT and [pool] for it")
         return {k: v for k, v in p.items() if k in settings}, a, words(p.get("drop", []))
 
-    pool: dict[str, float] = {}
-    for k, w in d["pool"].items():
-        if isinstance(w, bool) or not isinstance(w, (int, float)) or w <= 0:
-            raise Bad(f"[pool] {k}: its weight must be a number above 0")
-        if k in ("practice", "league"):
-            pool.update({n: v * w for n, v in PRACTICE.items() if n not in pool})
-        if k == "league":
-            pool.update({n: v * w for n, v in _league().pool().items()})
-        elif k != "practice":
-            pool[k] = w
+    def opponents(said: dict, pool: dict[str, float]) -> dict[str, float]:
+        pool = dict(pool)
+        for k, w in said.items():
+            if isinstance(w, bool) or not isinstance(w, (int, float)) or w <= 0:
+                raise Bad(f"[pool] {k}: its weight must be a number above 0")
+            if k in ("practice", "league"):
+                pool.update({n: v * w for n, v in PRACTICE.items() if n not in pool})
+            if k == "league":
+                pool.update({n: v * w for n, v in _league().pool().items()})
+            elif k != "practice":
+                pool[k] = w
+        return pool
+    pool = opponents(d["pool"], {})
     env0, args0, drop0 = part("all", d.get("all", {}))
     runs: dict[str, dict] = {}
     for arm, a in d["arms"].items():
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", arm) or arm.startswith("TRY"):
             raise Bad(f"[arms.{arm}] letters, digits and _ only")
-        env, args, drop = part(f"arms.{arm}", a, ("seeds",))
+        env, args, drop = part(f"arms.{arm}", a, ("seeds", "pool"))
         seeds = a.get("seeds")
         if not seeds or not all(isinstance(s, int) for s in seeds) or len(set(seeds)) < len(seeds):
             raise Bad(f"[arms.{arm}] seeds = [1, 2, ...], each once")
@@ -286,7 +292,7 @@ def plan_of(d: dict) -> dict:
             e["IDEA"] = d["idea"]
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
         for s in seeds:
-            runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=dict(pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
+            runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=opponents(a.get("pool", {}), pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
     if not isinstance(d.get("cut", True), bool):
         raise Bad("cut = false: no run of this plan is ended early, however bad it looks. Without it obviously bad ones are")
     test = d.get("test", [])
@@ -330,7 +336,7 @@ def compare(plan: dict, args: dict[str, dict]) -> list[str]:
     def full(n: str) -> dict:
         f = {k: v for k, v in args[n]["flags"].items() if k not in T.APART - {"--init"}}
         f.update({k: str(v) for k, v in plan["runs"][n]["env"].items() if k.startswith("ALLEN_") or "--ent" not in f and k != "INIT"})  # without xs.sh's answer: its settings by their own names
-        return {**f, "--init": str(plan["runs"][n]["env"].get("INIT", ""))}
+        return {**f, "--init": str(plan["runs"][n]["env"].get("INIT", "")), "--pool": ", ".join(sorted(f"{k.rsplit('/', 1)[-1]}*{w:g}" for k, w in plan["runs"][n]["pool"].items()))}
     first, out = plan["arms"][0], []
     for a in plan["arms"][1:]:
         x, y = full(one[first]), full(one[a])

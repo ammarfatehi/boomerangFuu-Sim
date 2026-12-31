@@ -78,6 +78,17 @@ def test_arms_that_are_the_same_or_differ_in_more_than_the_test():
         bfu.first_look(knob)
 
 
+def test_an_arm_can_have_opponents_of_its_own():
+    """D273: beside those of [pool], and only when the plan says that this is the test"""
+    arms = {"A": dict(seeds=[1]), "B": dict(seeds=[1], pool={"past:laptop:~/x/n.pt": 3})}
+    p = plan(arms=arms, test=["--pool"]); a, b = p["runs"]["A_1"]["pool"], p["runs"]["B_1"]["pool"]
+    assert len(a) == 7 and b == {**a, "past:laptop:~/x/n.pt": 3} and there.surroundings(p["runs"]["B_1"])["POOLW"].endswith(" 3")
+    assert "n.pt*3" in "".join(bfu.compare(p, {n: dict(flags=there.flags(r["args"])) for n, r in p["runs"].items()}))
+    for bad in (dict(arms=arms), dict(arms={**arms, "B": dict(seeds=[1])}, test=["--pool"]), dict(arms={**arms, "B": dict(seeds=[1], pool={"juker": 0})}, test=["--pool"])):
+        with pytest.raises(bfu.Bad):
+            q = plan(**bad); bfu.first_look(q)
+
+
 def test_a_training_that_did_not_take_a_setting_over():
     a = {"--gae-lambda": .85, "--menu": True, "--lstm": 128, "--pool-weights": [2.0, .5], "--lr": 3e-4}
     assert there.not_as_asked({"--gae-lambda": "0.85", "--menu": "", "--lstm": "128", "--pool-weights": "2 0.5", "--lr": "3e-4", "--seed": "3"}, a) == []

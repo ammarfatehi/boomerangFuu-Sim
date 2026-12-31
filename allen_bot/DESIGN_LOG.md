@@ -5675,3 +5675,15 @@ One training beside two unmarked ones: 1.24 and 1.06 -> .79 and .84 s.
 - Checks: PC 3.5 min before and 3.2 after a run, laptop .7 and .4 (medians).
 
 **Lesson:** half the cores idle and everything slow at once: look at which cores the work is on before looking at the code.
+
+## D273 (2026-12-31): Six open questions, five tests
+**Allen**, shown the list of what this line of work left open: "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered". Everything below was written before a run started. Arms of three seeds: two groups of three differ by 3.6 points or more, or the judge says nothing.
+| # | question | test | mark |
+|---|---|---|---|
+| 1 | do the five standard inputs make a bot stronger? | `q_inputs`: from scratch, 6M, seeds 7 to 9, against L80_7 to _9 (D257: same recipe, without them), on the same rounds: practice and exam, 240 each | stronger or worse when `bfu judge` says so on the mean of practice and exam; else "no difference", and they stay because they are true |
+| 2 | do bots keep their style in Gen 1? | `gen1_trial`: SA_118, GP_far, RQ_few, 10M each on the whole league, `bfu style` | yes for a bot with a save that keeps its style and wins 3 or more above its parent against the four foes; two of three = Gen 1 can start this way |
+| 3 | do unlike bots in the league make the main bot better? | `q_mix`: PC_s55 + 4M, half practice, half six bots: ALIKE (all bounce or recall, many, far, open) or UNLIKE (six other boxes), both 75% against PC_s55 | UNLIKE above ALIKE by the judge against eight bots of eight boxes that no arm met; the exam is read as well |
+| 4 | does practice against a bot like Ian's help against Ian's? | same plan: NEAR (RW_81, C1: habits 4.7, 4.6 from Ian's) or FAR (WS_pat, SA_116: 10.6, 9.3), both 67% against PC_s55. PA stays out: its pay came from a study of Ian's bot | NEAR 5 or more above FAR against Ian's bot, and more so than against the other two; and above BASE |
+| 5 | can it read the enemy's style and adapt? | `q_code`: ST of D255 with an autoencoder's few numbers in place of the 16 counts, to 10M, against SC at 10M | against the ten strangers 4 above SC, and 3 above the same net told nothing. If only the first: the style did not do it, as in D255 |
+| 6 | does a shield input help when it practises with shields? | `q_shield`: PC_s55 + 6M, one player shielded in half of the rounds (D240: one in ten) | uses it: deaf copies lose 3 or more against a shielded enemy; helps: 5 or more above BASE there; ordinary exam not more than 2 under BASE |
+Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the distance to an exam bot, because that is the question; nothing is tuned on it.
