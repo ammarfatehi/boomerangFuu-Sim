@@ -5328,6 +5328,8 @@ Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known
 **Result (2026-12-30, 21:18), practice / exam:** .90: 88.5, 86.9 (87.7) / 61.0, 56.9 (59.0); .95 (controls): 84.6, 86.6 (85.6) / 54.0, 51.7 (52.9); .98: 86.2, 83.0 (84.6) / 50.7, 53.8 (52.3). **.98 is out** (not ahead). **.90 is 2.1 ahead, with both seeds: between the marks**, so a third seed for it and the control (L90_9, Wplain_9, `lam9.sh`, started on the laptop).
 **Mark for the three together, before the third is seen:** practice mean 3 or more ahead and ahead with all three seeds -> 20M with controls. Else .95 stays. That the exam is 6 ahead is only reported.
 
+**Third seed (2026-12-30, 21:35), practice / exam:** .90 86.2 / 57.6, .95 84.0 / 57.1. All three: practice 87.2 against 85.1 (+2.1; +3.9, +.3, +2.2), exam 58.5 against 54.3. **By the mark (3 or more) .95 stays.** It was ahead with all three seeds, so a small gain is likely, but too small for two 20M runs now. If a next net from scratch is built with several changes anyway, .90 may go along as the one with the least risk; .98 not.
+
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
 **What:** `--move-hold 8` with the menu: a chosen walk goes on for 8 decisions (.26 s); a dash, slash, throw, charge or recall goes through at once.
