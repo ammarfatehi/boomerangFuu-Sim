@@ -5304,3 +5304,15 @@ Allen: "how can we force exploration even more?", literature first, then "ok".
 - *First look at 6M, not 3M.* Out if the two held nets are not ahead of the two plain ones on average against the practice bots; the exam is reported then, not used. At 3M the seeds of one recipe lie 7.7 points apart (standard deviation; OV_s4 to s6 won .759, .645, .831, AL_s4 and s6 .865, .876), at 6M 2.9: the first rule, "5 ahead at 3M", would have let a useless change through one time in four and stopped a true gain of 5 every second time. Only five nets, so these spreads are rough.
 - *At 20M:* in if the exam mean is 5 or more ahead over the two pairs and ahead in both. Between 0 and 5, or ahead in one pair only: a third pair (seed 9), in at 4 or more over the three. Otherwise out. With exam seeds 3 apart (K2_s4 to s6) luck alone reaches 5 about one time in twenty, and a true gain of 5 is seen only about half the time: a small gain can be missed here.
 **When:** after D255 and the two controls of D251.
+
+## D256 (2026-12-30): the two "many dashes, up close" boxes, with the recipe of D250 (row 145; Allen: "go")
+**Recipe:** a start that already makes some of these kills, enemies against whom the pay comes in (counted first), a price only below that pay, then the marks.
+**Pay:** kill .1; + .9 if it was made up close by the right disc: all of it within 3.5 units, falling to nothing at 6. `back_close`: the disc was on its way back; `out_close`: on its way out. No price on dashes, these bots are meant to dash. Death -.15.
+| bot | box | start | pay | pay a round at the start against PC_s55, main2, main0, main1, SB_117, GP_far |
+|---|---|---|---|---|
+| CR_many | recalled disc | RQ_few (63%, 23 dashes, 53% from close), seed 721 | back_close | .24 .16 .12 .20 .23 .21 |
+| CT_many | thrown disc | GA_walk (82%, 31 dashes, 16% from close), seed 722 | out_close | .14 .37 .14 .21 .25 .33 |
+Counted with the averaged nets, 55 pairings and about 2,300 rounds, no tick paid wrong. Dropped as starts: RE_many and RW_38 for the recalled disc (.04 to .13 and .02 to .16, on 1 to 9 kills a pairing).
+**Runs:** 8M each, these six enemies with the same share of the time, folder `~/src/bfu-clo` at 2f3bcac, after the main session's row of trainings.
+**Marks, against PC_s55 as for the map:** (1) the right disc has the largest share of its kills; (2) 25 dashes a minute or more over whole rounds; (3) at least half of its kills from within 4.5 units; (4) 45% or more over 288 rounds, draw = half. One run each.
+**What may go wrong:** quick kills up close leave little time to dash, so CT_many may end up in "few dashes", where GP_walk is already. That fills nothing. CR_many starts just under the line for dashes; a pass by a dash or two is a pass, but hardly a new style, and gets reported so.
