@@ -5760,3 +5760,22 @@ Allen: "show utilization and speed [...] speed per job and also speed total for 
 - **CPU of the PC is the whole PC, measured on Windows:** Linux sees only itself (40% while the PC was at 93%, checked against the counter of Hyper-V). The page names the part that is not from training.
 - **Found on the way:** a training on the laptop that `battery.sh` halted was shown as running, because only its workers were looked at.
 - Rough: memory is left out of the forecast; the first look after a long pause covers one second only.
+
+## D278 (2026-12-31): Should the auto router just stay on the enemy? And why the learning one is worse
+Allen: "maybe we should just have the router stay routed to the enemy. [...] test and determine this and maybe see why. If so, possibly like training the router to change targets is bad, like root cause it" (IDEAS row 184).
+
+**What router2 (D267) shows so far.** Exam, mean of three seeds: no router (L80) 63.3, fixed taught router (NT) **64.6**, learning router (NL) **55.6**. Luck between two threes is about 3 to 3.6 points, so NL is behind and NT is level.
+
+**From the logs of those six runs:**
+| | NL (learns along) | NT (taught, fixed) |
+|---|---|---|
+| spread of its choice, start -> 6M (a net that knows nothing: 2.3) | 2.27 to 2.32 -> 2.19 to 2.23 | does not learn |
+| changes the place, share of decisions | 4 to 5% | 14 to 16% |
+| sends to the enemy, at 6M | 24 to 34% | 7 to 11% |
+- **Changing targets is not what hurts:** NT changes three times as often and seldom names the enemy, and is level.
+- **ANALYSIS (medium): the learning router hardly learns.** After 6M decisions its choice is nearly as open as at the start, so the bot is paid .25 on every decision for walking to places picked almost by chance. It gets one lesson from each fight, with the luck of the whole fight in it, and is paid for staying open (`--goal-ent`).
+- **Being measured** (`goaluse.py`, on the trained nets): own choices against random ones and always the enemy. If own is not better than random, the analysis holds.
+
+**Test, plan `router3`** (PC, from scratch, 6M, seeds 7 to 9, all else as router2): a fixed router that knows two sentences. **ES:** always the enemy. **ED:** the enemy, or its own disc when it has none (that place exists only then).
+**Marks, before the runs.** Scored as L80, NL, NT: practice six and exam three, 240 rounds each, seed 9900000. Staying on the enemy beats a learning router if it is 3.5 or more above NL in the mean of both; it goes into the real recipe in place of NT if it is 3.5 or more above NT, or level with it (simpler) and not more than 1 under L80's 75.9.
+**Old navigator on purpose:** the Quality session is repairing the arrow and the routes; NL and NT ran on the old ones, so these runs do too.
