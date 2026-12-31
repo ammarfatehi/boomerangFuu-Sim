@@ -366,6 +366,12 @@ def test_judges_of_the_league_can_be_kept_out_of_the_training():
             bfu.plan_of({**d, "pool": {"league": 1, "without": bad}})
 
 
+def test_too_many_games_for_the_pc_are_refused():
+    with pytest.raises(bfu.Bad, match="12 GB"):
+        plan(where="pc", all={"ENVS": 1536})
+    assert plan(where="laptop", all={"ENVS": 1536})["runs"]["L90_7"]["env"]["ENVS"] == 1536
+
+
 def test_a_league_without_a_share_for_the_practice_bots_is_refused():
     d = dict(name="lea", where="pc", why="w", title="Judges", about="Who may train", steps=1_000_000, pool={"league": 1}, all={"args": "--pool-live"}, arms={"A": {"seeds": [1]}})
     with pytest.raises(bfu.Bad, match="D218"):

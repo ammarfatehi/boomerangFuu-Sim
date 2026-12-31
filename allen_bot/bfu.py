@@ -319,6 +319,8 @@ def plan_of(d: dict) -> dict:
             if len(str(e["OLD_INPUTS"]).split()) < 3:
                 raise Bad('OLD_INPUTS = "why this net shall not have the inputs all others get", in a few words')
             e["PUSH"] = 0  # for a folder with the code of before, where a plan goes on
+        if d["where"] == "pc" and e["ENVS"] > 768:
+            raise Bad(f"[arms.{arm}] ENVS = {e['ENVS']}: too much for the PC's 12 GB. 1,536 games ran out of memory there (D288), and Linux may kill somebody else's run for it. The laptop has 34 GB")
         if d.get("idea"):
             e["IDEA"] = d["idea"]
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)

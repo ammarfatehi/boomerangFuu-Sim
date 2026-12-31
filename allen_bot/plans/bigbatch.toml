@@ -1,5 +1,5 @@
-name  = "batch"
-where = "pc"
+name  = "bigbatch"
+where = "laptop"                    # 1,536 games do not fit into the PC (D288)
 title = "Bigger batches against the whole league"
 about = "Does a bot learn more from 74 enemies when every update sees four times as many games?"
 why   = "Allen, 2026-12-31: 'And should we maybe increase the batch size?' An update has about 6,000 decisions, 80 for each enemy. Four times the games helped a stalled net in D99 and did nothing in D135, both against few enemies. It also starts where flagship 1 did: whether the loss of the first 3M gets smaller"
