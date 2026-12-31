@@ -73,6 +73,81 @@ def play(a, B) -> int:
         raise
 
 
+PARTS = ("viewer", "scripts", "tournament", "training", "bfu_sim", "data")  # what the game on the laptop is made of, besides the two below
+BY_HAND = ("sim_core", "game_assets")  # a new simulator has to be built there, the art is 100s of MB
+
+
+def behind(B) -> tuple[str, str, list[str]]:
+    """(commit of the laptop's game, one line about it, the changes of origin/main it lacks)"""
+    try:
+        B.git("fetch", "-q", "origin", "main")
+    except B.Bad:
+        pass  # no network: against what was fetched last
+    try:
+        has = B.text(B.on("laptop", f"cat {GAME['laptop']}/COMMIT 2>/dev/null", t=20)).strip()
+    except B.Bad as e:
+        return "", f"THE GAME: {e}", []
+    if not re.fullmatch(r"[0-9a-f]{7,40}", has):
+        return "", "THE GAME on the laptop does not say which version it is: bfu game", ["unknown"]
+    lack = B.git("log", "--format=%h %s", f"{has}..origin/main", "--", *PARTS, *BY_HAND).splitlines()
+    return has, f"THE GAME on the laptop is {has}, " + (f"{len(lack)} changes behind (bfu game): {lack[0][:80]}" if lack else "the newest"), lack
+
+
+def game(a, B) -> int:
+    has, say, lack = behind(B)
+    print(say)
+    for x in lack[1:]:
+        print("   ", x[:100])
+    if a.check or (has and not lack):
+        return 0
+    if has and (x := B.git("diff", "--name-only", f"{has}..origin/main", "--", *BY_HAND).splitlines()):
+        raise B.Bad(f"not done, this part goes there by hand first ({' and '.join(sorted({p.split('/')[0] for p in x}))}, {len(x)} files). Then write the commit into {GAME['laptop']}/COMMIT")
+    import io
+    import tempfile
+    new = B.git("rev-parse", "--short", "origin/main")
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        with tarfile.open(fileobj=io.BytesIO(subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "origin/main", *PARTS], cwd=B.ROOT, capture_output=True, check=True).stdout)) as t:
+            t.extractall(d, filter="data")
+        mods = Path(GAME["pc"]) / "viewer/node_modules"
+        r = subprocess.run(["node", str(mods / "vite/bin/vite.js"), "build", "--outDir", str(d / "dist"), "--emptyOutDir"], cwd=linked(d / "viewer", mods),
+                           capture_output=True, timeout=200)
+        unlink(d / "viewer")
+        if r.returncode or not (d / "dist/index.html").exists():
+            raise B.Bad("the viewer does not build: " + r.stderr.decode(errors="replace")[-400:])
+        shutil.rmtree(d / "viewer")
+        (d / "viewer").mkdir()
+        shutil.move(str(d / "dist"), str(d / "viewer/dist"))
+        (d / "COMMIT").write_text(new + "\n", encoding="utf-8", newline="\n")
+        b = io.BytesIO()
+        with tarfile.open(fileobj=b, mode="w:gz") as t:
+            for p in sorted(d.iterdir()):
+                t.add(p, p.name)
+    B.put("laptop", "~/.bfu/seat/game.tgz", b.getvalue())
+    print(B.text(B.on("laptop", f"""cd {GAME['laptop']} || exit 1
+f=replays/played/history.jsonl; t() {{ stat -f %m $f; }}; a=$(t)
+if lsof -nP -iTCP:8765 -sTCP:ESTABLISHED > /dev/null && [ $(( $(date +%s) - a )) -lt 180 ]; then for i in $(seq 1 75); do [ "$(t)" != "$a" ] && break; sleep 1; done; echo "waited $i s for the end of the round"; fi
+rm -rf .before; mkdir -p .before; cp -R scripts viewer COMMIT .before/ 2>/dev/null
+tar -xzf ~/.bfu/seat/game.tgz && rm ~/.bfu/seat/game.tgz
+p=$(pgrep -f "playtest_server.py --port 8765"); [ -n "$p" ] && kill $p; for i in 1 2 3 4 5 6 7 8; do pgrep -f "playtest_server.py --port 8765" > /dev/null || break; sleep 1; done""", t=200)).strip())
+    server("laptop", B, print)
+    if behind(B)[2]:
+        raise B.Bad("the laptop still has the old version")
+    print(f"DONE: the game on the laptop is {new}. Load the page again")
+    return 0
+
+
+def linked(at: Path, mods: Path) -> str:
+    """The viewer's source beside the packages of the main checkout (a junction: needs no rights and copies nothing)"""
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(at / "node_modules"), str(mods)], capture_output=True, check=True)
+    return str(at)
+
+
+def unlink(at: Path) -> None:
+    if (at / "node_modules").exists():
+        os.rmdir(at / "node_modules")  # the junction alone
+
+
 def add(a, B) -> int:
     """Every bot on its own: one that does not work leaves the others in the list."""
     from argparse import Namespace
@@ -100,6 +175,8 @@ def add(a, B) -> int:
             bad += 1
             print(f"NOT ADDED {bot}: {e}", flush=True)
     server(m, B, lambda s: print(s, flush=True))
+    if m == "laptop" and (old := behind(B))[2]:
+        print(old[1])
     print("in the list now: " + ", ".join(b["name"] for b in json.loads(web(m, "api/bots", B)).get("bots", []) if b.get("source") != "built-in"))
     return min(bad, 1)
 
@@ -139,6 +216,8 @@ def sit(a, B, m: str, src: str, path: str, label: str, key: str, data: bytes, sa
         else:
             subprocess.run(["cmd", "/c", "start", "chrome", URL], check=False)
         say(f"Chrome is open on the {m}")
+    if m == "laptop" and (old := behind(B))[2]:
+        say(old[1])
     print(f"READY: {URL} on the {m}, opponent \"{x['name']}\"" + (" (choose it, should an older one be shown)" if x["others"] else "") + ("" if a.no_pause else ". The trainings go on 10 minutes after the game was last open, or with: bfu play --done" + (f" --on {m}" if m != "laptop" else "")))
     return 0
 

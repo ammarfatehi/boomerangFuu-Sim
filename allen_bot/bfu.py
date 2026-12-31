@@ -7,6 +7,7 @@
   bfu judge PLAN            better, worse or can't tell, with the error margin                      (bfu help judge)
   bfu play NET              Allen plays against this net on the laptop (or --on pc)                 (bfu help play)
   bfu add BOT [BOT ...]     puts bots into the list Allen picks from: our nets, or ian, chiraag, ammar      (bfu help add)
+  bfu game                  puts the newest version of the game (origin/main) on the laptop; status, add and play say when it is behind
   bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
 
 Do not write your own script for one of these. Something missing? Add it here (bfu.py: this PC, bfu_there.py: the training machine), so that everybody has it.
@@ -94,6 +95,10 @@ while the game is open, and Chrome opens.""",
 
 BOT: ian, chiraag, ammar (the versions they submitted), or a net as for bfu play, with a name in front if you like: "Edge bot=laptop:~/src/bfu-edg/n/MK_push.pt".
 Each is tried in real rounds, then it is in the list of bots of the game. Nothing opens and no training halts: for playing right now, bfu play NET.""",
+    "game": """bfu game [--check]
+
+Builds the viewer of origin/main, puts it and the server on the laptop (~/src/bfu-play), waits for the end of a round being played, starts the server again and writes the commit into COMMIT there.
+--check: only says which commit the laptop has and what it lacks. Never copy single files there by hand: until 2026-12-31 nothing said which version it was, and it stood 8 days still.""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
 
@@ -476,6 +481,10 @@ def status(a) -> int:
         print(json.dumps(r, indent=1))
         return 0
     print(time.strftime("%H:%M"), "\n" + "\n\n".join(show(m, x, a.hours) if isinstance(x, dict) else f"{m.upper():7s} {x}" for m, x in r.items()))
+    if isinstance(r.get("laptop"), dict):
+        sys.path.insert(0, str(HERE))
+        import bfu_play
+        print("\n" + bfu_play.behind(sys.modules[__name__])[1])
     return 0
 
 
@@ -684,6 +693,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("bots", nargs="+")
     p.add_argument("--on", choices=MACHINES, default="laptop")
     p.add_argument("--character", default="carrot")
+    p = sub.add_parser("game")
+    p.add_argument("--check", action="store_true")
     p = sub.add_parser("log")
     p.add_argument("title")
     a = ap.parse_args(argv)
@@ -696,6 +707,10 @@ def main(argv: list[str]) -> int:
             sys.path.insert(0, str(HERE))
             import bfu_play
             return bfu_play.add(a, sys.modules[__name__])
+        if a.do == "game":
+            sys.path.insert(0, str(HERE))
+            import bfu_play
+            return bfu_play.game(a, sys.modules[__name__])
         return dict(start=start, status=status, wait=wait, stop=stop, judge=judge, log=log)[a.do](a)
     except Bad as e:
         print(f"{'NOT STARTED' if a.do in ('start', 'play') else 'bfu'}: {e}", file=sys.stderr)
