@@ -6311,3 +6311,11 @@ Allen: "Why are we using the simpler router? [...] we should make sure that this
 | ALN_2, 39 | 50 | 63 | 66 | 65 | 70 | 71 | 70 |
 
 The second half brought 1 point (3 and 0 for ALN). D245 had said it for ALW_1: 20M is 1.4 (known) and 2.2 (never met) under 40M. **The stages of D244, which nobody had written down** (`bfu-aln/out/steps`, exam mean of the three at 3, 6, 10, 20, 30, 40M, 240 rounds a pair, the end 480): ALN_1 50.0, 60.1, 63.8, 66.0, 64.7, 67.7; ALN_2 56.0, 57.5, 59.0, 63.3, 57.8, 62.9. So what they lost against strangers went in the FIRST 3M, then came partly back until 20M, and after that nothing sure. It is the change of enemies that does it, not the length. Whether FLAG_1 went the same way: `stages.json`, to come.
+
+## D288 (2026-12-31): Bigger batches against the whole league, and a flagship from scratch (rows 195, 196)
+**Allen:** "Should we try training another flagship one from scratch? And should we maybe increase the batch size?", then the order: "Do number 1, number 2, then number 4. Let's hold off on flagship 2 until we get flagship 1 healthy." So: `nav_in` (D286), this batch test, then a flagship of 40M steps from nothing. Flagship 2 waits.
+
+**Known before:** four times the games per update helped a net that had stalled (D99: field .28 -> .33 to .36, one seed), and did nothing in D135 (GN -> MG, two seeds). Both on old recipes against few enemies. Now an update has about 6,100 decisions for 81 enemies, 75 for each.
+**Test, plan `batch`** (PC, from PC_s55 as flagship 1, 5M, normal size, seeds 1 to 3): the whole league but eight of its bots, `--pool-live`, all standard inputs with the navigator. SMALL: 384 games, minibatches of 1,024. BIG: 1,536 games, minibatches of 4,096, so four times the data in every step of the optimiser and a quarter of the updates. Judges: the eight that were kept out, the same as in q_mix, 240 rounds each; not the tournament bots. New in `bfu`: `[pool] without = [...]` keeps judges out of the training.
+**Marks, before any run:** BIG 3.6 or more above SMALL: the flagship gets it. 3.6 or more below: out. Between: no difference shown, 384 stays.
+**What it cannot say:** what big batches do from nothing, where a quarter of the updates may cost more; and nothing about 40M.

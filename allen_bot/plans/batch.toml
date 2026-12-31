@@ -1,0 +1,30 @@
+name  = "batch"
+where = "pc"
+title = "Bigger batches against the whole league"
+about = "Does a bot learn more from 74 enemies when every update sees four times as many games?"
+why   = "Allen, 2026-12-31: 'And should we maybe increase the batch size?' An update has about 6,000 decisions, 80 for each enemy. Four times the games helped a stalled net in D99 and did nothing in D135, both against few enemies. It also starts where flagship 1 did: whether the loss of the first 3M gets smaller"
+idea  = 196
+steps = 5_000_000
+test  = ["--envs", "--minibatch-size"]
+cut   = false                       # all have to be scored
+
+[pool]
+league  = 1
+without = ["SK_117", "GA_walk", "SA_119", "SK_119", "CR_many", "RW_49", "RR_1", "CT_many"]   # the judges
+
+[all]
+INIT = "laptop:~/.bfu/league/PC_s55.pt"
+NAV  = 0
+args = "--pool-live --dash-right --nav-pay 0.25"
+
+[score]                             # eight kinds that neither arm meets. Not the tournament bots: this decides something
+vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/CT_many.pt"
+rounds = 240
+
+[arms.SMALL]                        # as every run until now: 384 games, 6,144 decisions an update
+seeds = [1, 2, 3]
+
+[arms.BIG]                          # 24,576 decisions an update, in as many steps of the optimiser
+seeds = [1, 2, 3]
+ENVS = 1536
+MB   = 4096

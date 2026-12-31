@@ -342,3 +342,25 @@ def test_the_game_says_which_commit_it_is_and_what_it_lacks(monkeypatch):
     assert has == "79b28b4" and "behind" in line and any(x.startswith("8ce145f") for x in lack)
     said["commit"] = git("rev-parse", "--short", "origin/main")
     assert P.behind(bfu)[2] == []
+
+
+def test_style_takes_what_is_finished_and_not_yet_looked_at(monkeypatch, capsys):
+    import json
+    runs = {n: {"env": {"INIT": f"/x/{n}.pt"}} for n in ("OLD_1", "RIPE_1", "YOUNG_1")}; asked = []
+    def on(m, cmd, **k):
+        if "plan.json" in cmd: return json.dumps({"runs": runs})
+        if "ls -d" in cmd: return "runs/xs/OLD_1/final.pt\nruns/xs/RIPE_1/final.pt\nout/style_OLD_1.json\n"
+        asked.append(cmd); return "PICK x"
+    monkeypatch.setattr(bfu, "on", on); monkeypatch.setattr(bfu, "text", lambda x: x); monkeypatch.setattr(bfu, "find_plan", lambda n: ("pc", None))
+    assert bfu.style(type("A", (), {"plan": "p"})) == 0 and len(asked) == 1 and "style_RIPE_1" in asked[0]
+    assert "1 to look at now, 1 looked at before, 1 still in training" in capsys.readouterr().out
+
+
+def test_judges_of_the_league_can_be_kept_out_of_the_training():
+    d = dict(name="p", where="pc", why="w", title="t", about="a", steps=1_000_000, pool={"league": 1}, arms={"A": {"seeds": [1]}})
+    names = lambda x: [k for k in bfu.plan_of(x)["runs"]["A_1"]["pool"]]
+    every = names(d); d["pool"] = {"league": 1, "without": ["SK_117", "RR_1"]}; some = names(d)
+    assert [k for k in every if k not in some] == [f"past:~/.bfu/league/{n}.pt" for n in ("RR_1", "SK_117")] and len(some) == len(every) - 2
+    for bad in (["NOBODY"], "RR_1"):
+        with pytest.raises(bfu.Bad, match="without"):
+            bfu.plan_of({**d, "pool": {"league": 1, "without": bad}})

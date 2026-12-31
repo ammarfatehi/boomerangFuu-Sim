@@ -69,6 +69,7 @@ HELP = {
   [pool]                              # opponent = weight
   practice = 1                        # the seven practice bots with their usual weights
   league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. With args = "--pool-live" it plays most against those it loses to
+  without = ["SK_117", "RR_1"]        # but not these of the league: they are the judges in [score]
   "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2      # pc: or laptop: = where the net is; it is copied if need be
 
   [all]                               # for every run; without it, the main bot's recipe
@@ -121,7 +122,8 @@ allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for e
     "style": """bfu style NAME
 
 Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 5 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
-gives its box. A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.""",
+gives its box. A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.
+Only the runs whose training is done and that were not looked at yet: call it again for the next ones.""",
     "speedup": """bfu speedup [--on laptop|pc] [--folder bfu-NAME] [--check]
 
 Every folder in which a training will still start gets the speedups that came after it was made. Its recipe stays the one it was made with; what trains already goes on as it is.
@@ -286,7 +288,10 @@ def plan_of(d: dict) -> dict:
         return {k: v for k, v in p.items() if k in settings}, a, words(p.get("drop", []))
 
     def opponents(said: dict, pool: dict[str, float]) -> dict[str, float]:
-        pool = dict(pool)
+        pool, said = dict(pool), dict(said)
+        out = said.pop("without", [])
+        if not isinstance(out, list) or (odd := [n for n in out if f"past:{_league().AT}/{n}.pt" not in _league().pool()]):
+            raise Bad(f"[pool] without: a list of names from league.toml{', not ' + ', '.join(map(str, odd)) if isinstance(out, list) else ''}")
         for k, w in said.items():
             if isinstance(w, bool) or not isinstance(w, (int, float)) or w <= 0:
                 raise Bad(f"[pool] {k}: its weight must be a number above 0")
@@ -296,7 +301,7 @@ def plan_of(d: dict) -> dict:
                 pool.update({n: v * w for n, v in _league().pool().items()})
             elif k != "practice":
                 pool[k] = w
-        return pool
+        return {k: w for k, w in pool.items() if k not in {f"past:{_league().AT}/{n}.pt" for n in out}}
     pool = opponents(d["pool"], {})
     env0, args0, drop0 = part("all", d.get("all", {}))
     runs: dict[str, dict] = {}
@@ -632,7 +637,11 @@ def style(a) -> int:
     folder = f"~/src/bfu-{a.plan}"
     plan = json.loads(text(on(m, f"cat {folder}/plan.json")))
     left = 0
-    for n, r in plan["runs"].items():
+    there_ = set(text(on(m, f"cd {folder} && ls -d runs/xs/*/final.pt out/style_*.json 2>/dev/null; true")).split())  # a training still going has no final.pt; a second call goes on with the rest
+    ripe = {n: r for n, r in plan["runs"].items() if f"runs/xs/{n}/final.pt" in there_ and f"out/style_{n}.json" not in there_}
+    done, young = (sum(f(n) in there_ for n in plan["runs"]) for f in (lambda n: f"out/style_{n}.json", lambda n: f"runs/xs/{n}/final.pt"))
+    print(f"{len(ripe)} to look at now, {done} looked at before, {len(plan['runs']) - young} still in training", flush=True)
+    for n, r in ripe.items():
         parent = r["env"].get("INIT")
         if not parent:
             raise Bad(f"{n} began from nothing: it has no parent whose style it could keep")
@@ -641,7 +650,7 @@ def style(a) -> int:
         print(o, flush=True)
         left += "PICK" not in o
     if left:
-        raise Bad(f"{left} of {len(plan['runs'])} could not be measured")
+        raise Bad(f"{left} of {len(ripe)} could not be measured")
     return 0
 
 
