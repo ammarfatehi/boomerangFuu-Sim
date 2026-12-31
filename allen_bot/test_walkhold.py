@@ -133,6 +133,19 @@ def test_older_code_refuses_such_a_net(tmp_path, monkeypatch):
     assert q.hold == 8 and set(q.actor_state_dict()) == {k for k in sd if k.startswith("actor_")}
 
 
+def test_the_net_that_plays_the_gate_for_a_run_from_scratch_loads(tmp_path):
+    """Without --init an older net plays the gate before the run, dressed with the run's switches: it had the mark even when it had no menu, and no bot could load it."""
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.preflight import dressed
+    env = AllenVecEnv(num_envs=2, seed=1, **KW)
+    for menu in (False, True):
+        sd = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=menu, true=True, lock=menu, lstm=32).state_dict()
+        out, odd = dressed(sd, ["--menu", "--rel-inputs", "--true-inputs", "--stick-lock", "--lstm", "32", "--move-hold", "8"])
+        assert ("actor_enc.walk_hold" in out) == menu and odd == ([] if menu else ["--menu", "--rel-inputs"])
+        torch.save(out, tmp_path / "a.pt"); export(str(tmp_path / "a.pt"), str(tmp_path / "a.npz"))
+        assert AllenBotV2(weights_path=tmp_path / "a.npz").move_hold == 8
+
+
 def test_nothing_plays_such_a_net_without_holding():
     from allen_bot.env import AllenVecEnv
     env = AllenVecEnv(num_envs=2, seed=1, **KW)
