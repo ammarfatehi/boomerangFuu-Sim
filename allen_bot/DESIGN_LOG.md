@@ -5488,6 +5488,8 @@ Nets kept: `bfu-like/new/nets/MK_plain.pt`, `MK_push.pt`.
 - Folders synced before this do not have it, nor does `league.sh`, which starts its trainings itself. Finished nets do not change: they have to train on.
 - **Not measured:** whether an all-round bot gets better by it. The evidence is from bots paid for map kills, one run each.
 
+**Against the field (2026-12-30, 22:47; Allen asked; measured only, nothing trained or tuned on it):** 60 rounds each, six maps, same dice, wins (draws): MK_push 33% (17) Ammar, 10% (2) Ian, 20% (8) Chiraag; PC_s55 90% (2), 53% (0), 67% (5). On Rooms and Square alone MK_push wins 7, 4 and 7 of 20. 16 of its 38 wins are by water, cliff or border, and it loses 28 rounds that way itself. So the 96 of 96 against PC_s55 does not carry over to bots it never met, as with N1.
+
 ## D263 (2026-12-30): three practice bots that kill from behind a wall, and how far a "wall sandwich" reaches (rows 159, 160, 163; SPEC_WALLS)
 **Asked for:** Gap patient with the wall reward; 4 units may be too little, above all for a throw; two throwing bots with few dashes, one from afar and one up close; kills off the walls on Maze; how close must one be to the wall ("evaluate on my trace").
 **How far the way round may be** (`walltab.py`: a table per map, for every two places the walk to a slash and to a clear throw; `howfar.py`: 67 bots, 2.9 million looks; how often a kill follows within 1.5 s while a wall is between):
