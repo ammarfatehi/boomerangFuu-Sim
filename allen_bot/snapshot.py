@@ -20,6 +20,7 @@ from allen_bot.cardplay import widths
 from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor, put_seat, put_shield
 from allen_bot.pushes import put_push
+from allen_bot.edges import put_edges
 from allen_bot.maptruth import RAYS, put_edge
 from allen_bot.memory import split_memory
 from allen_bot.menu import decode as decode_menu, holding
@@ -462,6 +463,10 @@ class SnapshotPool:
         if pu.any():
             q = np.nonzero(tru & pu[at])[0]
             f[q] = put_push(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
+        eg = np.array([bool((getattr(n, "arch", None) or {}).get("edge")) for n in self.nets])  # D264
+        if eg.any():
+            q = np.nonzero(tru & eg[at])[0]
+            f[q] = put_edges(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
         sh = np.array([bool((getattr(n, "arch", None) or {}).get("shield")) for n in self.nets])  # D240
         if sh.any():
             q = np.nonzero(tru & sh[at])[0]

@@ -80,6 +80,14 @@ def add_push(sd: dict) -> dict:
     return out
 
 
+def add_edge(sd: dict) -> dict:
+    """D264: the same net, told where each dash lands. The weights of the new inputs start at 0: move for move as before."""
+    from allen_bot.edges import EDGE_W
+    if "actor_enc.edge_input" in sd: raise ValueError("it is told already")
+    out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"; out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], EDGE_W)], 1); out["actor_enc.edge_input"] = torch.tensor(1.0)
+    return out
+
+
 def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
     """D255: the same net, told how the enemy plays, with `heads` more move heads mixed by it. Gates and the new inputs' weights start at 0: move for move as before."""
     a = arch_from_state_dict(sd)
@@ -96,6 +104,8 @@ def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
 if __name__ == "__main__":
     if sys.argv[3] == "style":  # OUT.pt IN.pt style HEADS
         torch.save(add_style(torch.load(sys.argv[2], map_location="cpu", weights_only=True), int(sys.argv[4])), sys.argv[1]); print("told how the enemy plays:", sys.argv[1]); sys.exit()
+    if sys.argv[3] == "edge":  # OUT.pt IN.pt edge
+        torch.save(add_edge(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told where each dash lands:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "push":  # OUT.pt IN.pt push
         torch.save(add_push(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told who falls if we clash:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "shield":  # OUT.pt IN.pt shield

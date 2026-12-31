@@ -22,7 +22,7 @@ class LiveMap:
     fast = None  # training: the same in Rust (fastpath.py)
 
     def __init__(self, map_infos: list[dict[str, Any]], M: int) -> None:
-        A, self.M = len(map_infos), int(M)
+        A, self.M, self.infos = len(map_infos), int(M), map_infos
         self.n_mw = max([len(mi.get("moving_walls", [])) for mi in map_infos] + [1])  # as MapGrid pads them
         self.n_pr = max([len(mi.get("breakable_props", [])) for mi in map_infos] + [1])
         self.home = np.zeros((A, self.n_mw, 2), np.float32)

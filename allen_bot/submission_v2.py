@@ -126,7 +126,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input map_truth style_gate walk_hold""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input map_truth style_gate walk_hold""".split())
 
 
 class AllenBotV2:
@@ -187,7 +187,7 @@ class AllenBotV2:
             emb = self.w["actor_enc.opp_enc.net.0.weight"].shape[1]
             base = (self.w["actor_enc.self_enc.0.weight"].shape[1] + 4 * emb + emb * (NEAR_OPP + NEAR_DISC)
                     + self.w["actor_enc.grid_enc.near_fc.0.weight"].shape[1] + self.w["actor_enc.grid_enc.far_fc.0.weight"].shape[1])
-            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - AIM_W * ("actor_enc.aim_lock" in self.w) - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None) - STYLE_W * ("actor_enc.style_gate.weight" in self.w))  # 4: zone route (D58), 5: biased route + slash hint (D61)
+            self.path_w = int(self.w[self._trunk[0] + ".weight"].shape[0] - base - REL_W * self.rel - AIM_W * ("actor_enc.aim_lock" in self.w) - DASH_W * self.dash_ahead - GOAL_W * self.goals_on - SEER_W * (self.seer is not None) - STYLE_W * ("actor_enc.style_gate.weight" in self.w) - 16 * ("actor_enc.edge_input" in self.w))  # 4: zone route (D58), 5: biased route + slash hint (D61)
             self.path = self.path_w in (4, 5)
         self.move_hold = int(np.ravel(self.w.get("actor_enc.move_hold", 1.0))[0])  # D88: decisions a direction is held
         if self.move_hold > 1 and ("actor_enc.menu" in self.w) != ("actor_enc.walk_hold" in self.w):
@@ -419,6 +419,9 @@ class AllenBotV2:
             x = np.concatenate([x, self._ask(feat)])
         if "actor_enc.style_gate.weight" in self.w:  # D255
             x = np.concatenate([x, style_of(feat[None])[0]])
+        if "actor_enc.edge_input" in self.w:  # D264
+            from allen_bot.edges import edges_of
+            x = np.concatenate([x, edges_of(feat[None])[0]])
         for name in self._trunk:  # D50: any depth
             x = self._lin(name, x)
             if self.trunk_norm:  # D116: as torch's layer_norm
@@ -516,6 +519,9 @@ class AllenBotV2:
         if "actor_enc.push_input" in self.w:  # D262
             from allen_bot.pushes import put_push
             put_push(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
+        if "actor_enc.edge_input" in self.w:  # D264
+            from allen_bot.edges import put_edges
+            put_edges(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
         if "actor_enc.shield_input" in self.w:
             put_shield(feat, obs[None, :], shields_of(self._map_state))
         feat = (put_seat(feat, obs[None, :]) if "actor_enc.seat_input" in self.w else feat)[0]

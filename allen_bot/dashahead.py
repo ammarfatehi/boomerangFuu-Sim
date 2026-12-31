@@ -120,7 +120,12 @@ def water_behind(walls, rows, me, foe):
     return out
 
 
-def quick(walls, rows, me, foe, there):
+def paths(walls, rows, me, foe, there):
+    """Only the way of each of the 8 dashes: where he is after each tick (R * 8, LOOKS + 1, 2), and does he end in the water (R * 8,)."""
+    return quick(walls, rows, me, foe, there, only_way=True)
+
+
+def quick(walls, rows, me, foe, there, only_way=False):
     """walls: LiveMap. rows (R,) of it, me, foe (R, 2), there (R,): is there an enemy.
     -> 8 directions x (how far it gets, stops at the shore, meets a wall, meets the enemy, ends in the water), then: if we clash halfway between us,
     how far behind me and behind him the water is (1 = none within reach). (R, DASH_W); and where each dash ends (R, 8, 2)"""
@@ -141,6 +146,7 @@ def quick(walls, rows, me, foe, there):
             a, b = line[q, k], line[q, k + 1]; stop = walls.about_to_fall(w[q], a, (b - a) / DT, DT); q = q[stop]
             line[q, k:] = line[q, k][:, None]; way[q], shore[q] = WAY[k], True; open_ &= ~np.isin(i, q)
         i = np.nonzero(hz)[0]; glide = (line[i, -1] - line[i, -2]) * (~shore[i])[:, None] * GLIDE; wet[i] = walls.over_hazard(w[i], line[i, -1]) & walls.over_hazard(w[i], line[i, -1] + glide)
+    if only_way: return line, wet
     f = np.repeat(foe, 8, 0) - p; x = np.clip((f * u).sum(-1), 0.0, np.minimum(np.linalg.norm(line[:, -1] - p, axis=-1), d)); meets = np.repeat(there, 8) & (np.linalg.norm(f - u * x[:, None], axis=-1) < 1.0)
     end = line[:, -1]; way = np.linalg.norm(end - p, axis=-1); out = np.ones((R, DASH_W), np.float32); out[:, :40] = np.stack([way / FAR, shore, wall, meets, wet], -1).reshape(R, 40); i = np.nonzero(there & walls.has_hazard[walls.ai[rows]])[0]
     if i.size: out[i, 40:] = water_behind(walls, rows[i], me[i], foe[i])

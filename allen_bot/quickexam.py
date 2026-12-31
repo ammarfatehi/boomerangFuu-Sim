@@ -135,6 +135,9 @@ class Net:
         gate = b.w.get("actor_enc.style_gate.weight")  # D255, stored turned round
         if gate is not None:
             x.append(np.ascontiguousarray(style_of(seen), F32))
+        if "actor_enc.edge_input" in b.w:
+            from allen_bot.edges import edges_of
+            x.append(np.ascontiguousarray(edges_of(seen), F32))
         out, new = self.net.run(seen, np.concatenate(x, -1) if x else np.zeros((len(f), 0), F32), np.ascontiguousarray(state) if b.core else None)
         if self.old:
             return out, state
@@ -227,6 +230,12 @@ class Seats:
             from allen_bot.pushes import free_border, put_push
             q = r[told]
             feat[q] = put_push(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
+        told = np.array(["actor_enc.edge_input" in self.net[i].b.w for i in r])
+        if told.any():
+            from allen_bot.edges import put_edges
+            from allen_bot.pushes import free_border
+            q = r[told]
+            feat[q] = put_edges(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
         told = np.array(["actor_enc.shield_input" in self.net[i].b.w for i in r])
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])

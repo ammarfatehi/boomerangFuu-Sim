@@ -29,6 +29,7 @@ from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
 from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.maptruth import RAYS, MapTruth, floor_infos, put_edge
 from allen_bot.pushes import free_border, put_push
+from allen_bot.edges import put_edges
 from allen_bot.features import LABEL_DIM, LABEL_START, FeatureExtractor, oob_side_277, put_seat, put_shield
 from allen_bot.physics import ArenaWalls
 from allen_bot.privileged import PRIV_TOTAL_DIM, PrivilegedTracker, build_arena_meta
@@ -126,6 +127,7 @@ class AllenVecEnv:
         goals: bool = False,  # D177: the net chooses where to walk (goals.py)
         dash_ahead: bool = False,  # D175: where each of the 8 dashes of the menu would end, and who has water behind him (with true_inputs and menu)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
+        edge_input: bool = False,  # D264: where each dash lands and how near a drop it comes (edges.py)
         push_input: bool = False,  # D262: who is thrown into water or over the border if we clash (pushes.py)
         shield_input: bool = False,  # D240: who has a shield (features.put_shield)
         shield_prob: float = 0.0,  # D240: share of the rounds in which one of the players starts with a shield, as real matches give it to whoever is 4+ points behind
@@ -215,7 +217,9 @@ class AllenVecEnv:
             raise ValueError("map_truth goes with true_inputs, the zone and map inputs and obs v2")
         if self.true_critic and not (hasattr(VecSimCore, "get_sd_start") and obs_version == 2):
             raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_sd_start, D243): build it")
-        self.push_input = bool(push_input)
+        self.push_input, self.edge_input = bool(push_input), bool(edge_input)
+        if self.edge_input and (not (true_inputs and menu and oob_feats) or self.active_players > 4):
+            raise ValueError("edge_input needs true_inputs, the menu and the zone inputs, and sits in an enemy slot that is empty up to 4 players")
         if self.push_input and (not (true_inputs and menu and oob_feats) or ready_inputs):
             raise ValueError("push_input needs true_inputs, the menu and the zone inputs, and sits in the place of a ready input")
         if self.dash_clock and not true_inputs:
@@ -564,6 +568,8 @@ class AllenVecEnv:
             put_seat(self._feat_obs, raw, self.alive.reshape(-1), np.repeat(self.seat_flip, self.L))
         if self.push_input:
             put_push(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
+        if self.edge_input:
+            put_edges(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
         if self.shield_input:
             put_shield(self._feat_obs, raw, np.repeat(self.vec.get_shields(), self.L, axis=0), self.alive.reshape(-1))
         if self.map_truth:
