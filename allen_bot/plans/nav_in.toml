@@ -5,7 +5,7 @@ about = "Does a bot that is already good gain or lose when it is told which way 
 why   = "D286: guard for flagship 2. One auto router (13 places) outside of the bot, the bot hears only the navigator. Same start net, steps, practice bots and unseen judges as BASE of q_mix"
 idea  = 191
 steps = 4_000_000
-test  = ["--nav-input", "--nav-pay"]
+test  = ["--nav-input", "--nav-pay", "--reward"]   # --reward: only w_nav, the pay for closing in, which the navigator's pay replaces
 cut   = false                       # all have to be scored
 
 [pool]
