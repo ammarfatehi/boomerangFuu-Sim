@@ -6302,3 +6302,12 @@ Allen: "Why are we using the simpler router? [...] we should make sure that this
 **Against strangers it is worse than what it started from, and worse than ALN.** That it falls against outside bots after 40M against our own is D244 once more; that it falls this far is new. One seed. Not known yet: when it fell (its stages at 0, 3, 10, 20M are being scored, `bfu-flag1/out/stages.json`) and how it does against our own bots. Changed since ALN: the league (39 enemies then, 81 now), the inputs, `--dash-right`. The stages are for the reason only, not to choose a number of steps with.
 
 **Allen: "is it because the original bot it started from had trained on the tournament bots, but then the flagship one didn't? [...] it might not be a fair evaluation."** Looked up in `args.json` of its whole line (K2_s5 from nothing, PC_s5, PC_s55): the seven practice bots and nobody else, never Ammar, Chiraag or Self-play A. But 71.6 is still too high a bar: PC_s55 was the best of many nets on this very exam. The same recipe 8M longer, not picked, has 67.9 (RC_1, RC_2, D223). Against that the flagship is 14 down, not 18. All of it is Ammar and Chiraag; against Self-play A it is level (54 and 54.8).
+
+**Allen: "how many training steps did we really need for flagship 1? Can we reduce this 40 million down?"** Wins in training, every one of its enemies counted the same (`opp/win`), %:
+| M steps | 0-1 | 3-4 | 8-10 | 12-15 | 18-21 | 27-30 | 36-40 |
+|---|---|---|---|---|---|---|---|
+| FLAG_1, 81 enemies | 41 | 65 | 68 | 68 | 70 | 70 | 71 |
+| ALN_1, 39 | 49 | 55 | 74 | 77 | 79 | 82 | 82 |
+| ALN_2, 39 | 50 | 63 | 66 | 65 | 70 | 71 | 70 |
+
+The second half brought 1 point (3 and 0 for ALN). D245 had said it for ALW_1: 20M is 1.4 (known) and 2.2 (never met) under 40M. **The stages of D244, which nobody had written down** (`bfu-aln/out/steps`, exam mean of the three at 3, 6, 10, 20, 30, 40M, 240 rounds a pair, the end 480): ALN_1 50.0, 60.1, 63.8, 66.0, 64.7, 67.7; ALN_2 56.0, 57.5, 59.0, 63.3, 57.8, 62.9. So what they lost against strangers went in the FIRST 3M, then came partly back until 20M, and after that nothing sure. It is the change of enemies that does it, not the length. Whether FLAG_1 went the same way: `stages.json`, to come.
