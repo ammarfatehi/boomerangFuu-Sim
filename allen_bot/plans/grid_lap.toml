@@ -51,7 +51,7 @@ args = "--bias box_recall_far_wall=0.9 dash=0.01"
 [arms.BFFO]                       # bounce, few, far, open; from WB_maze
 seeds = [1]
 INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
-args = "--bias box_bounce_far_open=0.9 dash=-0.01"
+args = "--bias box_bounce_far_open=0.9 dash=-0.02"
 
 [arms.BMFW]                       # bounce, many, far, wall; from WB_maze
 seeds = [1]
@@ -61,7 +61,7 @@ args = "--bias box_bounce_far_wall=0.9 dash=0.01"
 [arms.BFCW]                       # bounce, few, close, wall; from WB_maze
 seeds = [1]
 INIT = "pc:~/src/bfu-like/new/nets/WB_maze.pt"
-args = "--bias box_bounce_close_wall=0.9 box_bounce_far_open=0.2 dash=-0.01"
+args = "--bias box_bounce_close_wall=0.9 box_bounce_far_open=0.3 dash=-0.015"
 
 [arms.BMCO]                       # bounce, many, close, open; from WB_maze
 seeds = [1]

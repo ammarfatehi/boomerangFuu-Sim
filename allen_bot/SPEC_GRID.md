@@ -4,7 +4,7 @@ Allen's words, 2026-12-31. A row is left out only if Allen says so. "Done" only 
 | # | Allen asked for | Status | Where / what is missing |
 |---|---|---|---|
 | 1 | "did we train SK117 with this reward? And if not, I think we have to retrain that" | open | it never was; SMCW |
-| 2 | "Can we try to fill in the rest of these? And can we try to train them all and see if we can get them all?" | open | the 24 below |
+| 2 | "Can we try to fill in the rest of these? And can we try to train them all and see if we can get them all?" | open | the 23 below, and WB_maze |
 | 3 | "add a new column and rename the thrown disk one to direct throw, and then another for bounced throws" | open | the rewards and the counting have it, the picture does not yet |
 | 4 | "I think all of them throw directly, but just check for me" | done | D266 |
 
@@ -19,12 +19,11 @@ Allen's words, 2026-12-31. A row is left out only if Allen says so. "Done" only 
 | RFCW | recall · few · close · wall | RQ_few | box_recall_close_wall 0.9, dash -0.01 | pc | |
 | RMFW | recall · many · far · wall | ST_far | box_recall_far_wall 0.9, dash +0.01 | laptop | |
 | RMCW | recall · many · close · wall | CR_many | box_recall_close_wall 0.9, dash +0.01 | pc | |
-| BFFO | bounce · few · far · open | WB_maze | box_bounce_far_open 0.9, dash -0.01 | laptop | |
-| BFFW | bounce · few · far · wall | WB_maze | box_bounce_far_wall 0.9, dash -0.01 | pc | |
-| BMFO | bounce · many · far · open | WB_maze | box_bounce_far_open 0.9, dash +0.01 | pc | |
+| BFFO | bounce · few · far · open | WB_maze | box_bounce_far_open 0.9, dash -0.02 | laptop | |
+| BFFW | bounce · few · far · wall | WB_maze | box_bounce_far_wall 0.9, box_bounce_far_open 0.3, dash -0.02 | pc | |
 | BMFW | bounce · many · far · wall | WB_maze | box_bounce_far_wall 0.9, dash +0.01 | laptop | |
-| BFCO | bounce · few · close · open | WB_maze | box_bounce_close_open 0.9, box_bounce_far_open 0.2, dash -0.01 | pc | |
-| BFCW | bounce · few · close · wall | WB_maze | box_bounce_close_wall 0.9, box_bounce_far_open 0.2, dash -0.01 | laptop | |
+| BFCO | bounce · few · close · open | WB_maze | box_bounce_close_open 0.9, box_bounce_far_open 0.3, dash -0.015 | pc | |
+| BFCW | bounce · few · close · wall | WB_maze | box_bounce_close_wall 0.9, box_bounce_far_open 0.3, dash -0.015 | laptop | |
 | BMCO | bounce · many · close · open | WB_maze | box_bounce_close_open 0.9, box_bounce_far_open 0.2, dash +0.01 | laptop | |
 | BMCW | bounce · many · close · wall | WB_maze | box_bounce_close_wall 0.9, box_bounce_far_open 0.2, dash +0.01 | pc | |
 | MFFO | map · few · far · open | MK_push | box_map_far_open 0.9, dash -0.01 | laptop | |
@@ -34,5 +33,6 @@ Allen's words, 2026-12-31. A row is left out only if Allen says so. "Done" only 
 | MFCO | map · few · close · open | MK_push | box_map_close_open 0.9, box_map_far_open 0.3, dash -0.01 | laptop | |
 | MFCW | map · few · close · wall | MK_push | box_map_close_wall 0.9, box_map_close_open 0.3, dash -0.01 | pc | |
 | MMCW | map · many · close · wall | MK_push | box_map_close_wall 0.9, box_map_close_open 0.3, dash +0.01 | laptop | |
+| WB_maze | bounce · many · far · open | RQ_few | D263 | laptop | covered: bounced 45% of 66 kills, 38 dashes a minute, 14% close, 25% walls, 72% won |
 
 Slash from afar has no boxes: the slash does not reach that far (none in about 1,300 kills counted).
