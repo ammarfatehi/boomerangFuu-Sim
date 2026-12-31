@@ -5810,6 +5810,8 @@ Second row, only if time is left: past selves (D142: +.071 and -.063), death at 
 - ROUTER is not run here: D278 (router3) asks that question already. SAFE waits for its count.
 - **How the recipe of the flagship and of Gen 1 is set:** an arm that passes its mark goes in on three seeds, called "not confirmed", because there is no time for three more before the flagship starts. An arm that does not pass stays out.
 
+**SAFE, counted (2026-12-31): out, the moment hardly exists.** `probes/safethrow.py`: we have the disc and can aim, he has none, 1.5 to 3.2 away, open line. PC_s55, IN_9 and L80_7 against Mick and Juker, 2,094 rounds: 12 such chances, .006 a round (the mark was .1), none of them let go by. Checked with a funnel: of 74,687 decisions he was alive and without a disc in 23,192, within 1.5 to 3.2 in 423 of these, and we had ours in 16 of those: our slash reaches 4.4, so he is dead before he comes that near. No input is built. (These nets kill by slash; for a net that throws it was not counted.)
+
 ## D276 (2026-12-31): A page with all jobs for Allen: bfu board
 Allen: "a dashboard or just something extremely simple i can view to just track what are all the jobs in queue, ongoing, and done [...] when it's done, i should be able to see the results in this dashboard as a dropdown [...] super simple and reliable", "add like an eta for each job too with like basic info like num steps and what it's training. like every time claude queues this, it should add a very short description of what we're testing", "a final eta for all jobs to finish. also note we have both laptop and desktop to track as separate" (IDEAS row 179).
 - **What he sees:** one file, `~/bfu-jobs.html` on the laptop. The end of everything, then laptop and desktop side by side, each with its own end, what runs and what waits; below, what is done, a click shows the result. An experiment is one job; in a plan with `metas = true` every arm (a meta bot) is one.
@@ -5866,3 +5868,17 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 **The same training?** Twice the old way and twice the new way, 24 updates each: the first rollout is the same in all four (kills, throws, wins); the learning differs from its first update in the 6th digit, two old runs from each other as much as old from new.
 **What slows the PC is the rest of the PC:** the same run made 1.0 s of play an update at first and 2.2 later, while Bambu Studio sliced on 7 to 10 cores. Quiet, one training makes 7,300 steps/s.
 **Not a cause:** the load of 36 in WSL. 28 processes of the robot tests hang in the kernel's network code since 29 December and count as load, but use no processor. WSL's network is stuck for everybody through them (`uv`, `pip`), until WSL starts again.
+
+## D279 (2026-12-31): Why the five standard inputs make a bot from scratch weaker
+**Question 1 of D273, result: worse.** From scratch, 6M, seeds 7 to 9, the same rounds (240 a pair, seed 9900000):
+| | practice (six) | exam (Ammar, Chiraag, Self-play A) | mean |
+|---|---|---|---|
+| L80 (without them) | 89.2, 87.1, 89.3 = 88.5 | 62.8, 64.7, 62.5 = 63.3 | **75.9** |
+| IN (with them) | 83.9, 87.4, 86.2 = 85.8 | 51.5, 58.9, 61.7 = 57.4 | **71.6** |
+4.3 behind, the margin is 3.6. The curves of the training say the same: 85.1, 87.3, 87.8% at 6M against 89.1, 89.0, 89.9. Compared setting by setting, only the inputs (`--map-truth --dash-clock --seat-input --push-input --edge-input`), the critic's clocks (`--true-critic`) and the code differ: L80 ran on the code of December 30. So it could still be the code.
+**Test, plan `again`** (laptop, 6M of 20M, lambda .80, `--dash-right`, seeds 7 to 9): NONE = no standard input, today's code. TIME = only the repaired numbers (map edges, dash clocks, the critic's clocks), nothing new to read. NOEDGE = all but the 16 numbers of the edges. RIGHT = all.
+**Marks, before the runs** (mean of practice and first exam, three against three, 3.6):
+- NONE 3.6 or more above RIGHT: shown on today's code, the inputs cost strength. NONE level with RIGHT and 3.6 under L80: it was the code. Both level: luck, or too small to see here.
+- The piece: TIME above RIGHT by the margin = the new numbers do it; NOEDGE above RIGHT by the margin = the edges do it.
+- For tonight's flagship and Gen 1: the set of the best arm if it is 3.6 or more above RIGHT, else all five as Allen decided. ANALYSIS, not tested here: both go on from trained nets and are taught the new places at zero, so a loss from scratch need not show there.
+ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).

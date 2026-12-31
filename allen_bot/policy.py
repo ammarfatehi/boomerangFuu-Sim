@@ -806,8 +806,8 @@ class AllenPolicy(nn.Module):
                 raise ValueError("--fight-inputs needs --true-inputs")
             self.actor_enc.register_buffer("fight_inputs", torch.tensor(1.0))
         if seat:  # D237
-            if not true or fight:
-                raise ValueError("--seat-input needs --true-inputs and does not go with --fight-inputs (the same place)")
+            if not true or fight and kill:
+                raise ValueError("--seat-input needs --true-inputs; with --fight-inputs my stun goes to the place of --kill-input (D275), so not all three")
             self.actor_enc.register_buffer("seat_input", torch.tensor(1.0))
         if clock:  # D239
             if not true:

@@ -1,0 +1,25 @@
+name  = "again_ent"
+title = "How much it tries at random"
+about = "Does the bot learn better if it tries more at random, or less?"
+why   = "D275: the control is RIGHT of the plan again"
+test  = ["--ent"]
+where = "laptop"
+steps = 20_000_000
+stop_at = 6_000_000
+cut   = false
+score = false                       # again_score.sh: practice, exam, second exam
+
+[pool]
+practice = 1
+
+[all]
+LAMBDA = 0.80
+args = "--dash-right"
+
+[arms.ENT10]
+seeds = [7, 8, 9]
+ENT = 0.01
+
+[arms.ENT1]
+seeds = [7, 8, 9]
+ENT = 0.001

@@ -249,6 +249,17 @@ def test_the_line_is_played_forward():
     assert e["A2"] == 690 + 1200 + 90 and e["C1"] == 1890 + 1200 + 90 and e["A3"] == 1980 + 1200 + 90 and (e["E2"], e["E1"], e["F"]) == (90, 180, None)
 
 
+@unix
+def test_a_check_can_go_first(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALLEN_QUEUE_DIR", str(tmp_path)); a, b = (subprocess.Popen(["sleep", "30"]) for _ in range(2))
+    try:
+        monkeypatch.setattr(q, "turn", lambda me, all_, *k: (4, "") if all_[0]["pid"] == me["pid"] else (0, "later"))
+        ps = q.processes(); q.save(dict(kind="check", name="old", folder="x", pid=a.pid, born=ps[a.pid][1], t=time.time() - 5000, total=0, first=False, state="wait", since=0))
+        monkeypatch.setenv("QUEUE_FIRST", "1"); assert q.take("check", "new", b.pid) == 4 and q.tickets(ps)[0]["name"] == "new"
+    finally:
+        a.kill(); b.kill()
+
+
 def test_a_training_that_warms_up_is_no_measure():
     L = [dict(folder="a", name="A", size=6_000_000, state="trains", step=30_000, sps=450)]
     q.play(L, 0.0, 5000.0)

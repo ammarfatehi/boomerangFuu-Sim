@@ -11,6 +11,7 @@ start all runs at once (`&`, or one job each), every one begins when a place is 
 A machine has 2 places for trainings and 1 for the checks around them. A training starts when what it will take (`need`: by its workers and the nets in its pool, about 4.2 GB; code whose workers keep the weights of their opponents, before cardplay.let_go: 4.3 with 7 bots, 6.7 with 46)
 fits into the free memory, less what the runs that go already will still take, and 1 GB of memory and swap stays over (Linux). And at least 90 s after the last one.
 (The first version asked for 4.5 GB whatever the run: on 2026-12-30 at 16:00 it let two leagues of 46 in, 13.4 GB, and WSL hung for 7 minutes.)
+A check with QUEUE_FIRST=1 goes before the other checks: for one that a plan waits for.
 Who is next: trials (1M decisions at most), then QUEUE_FIRST=1, then the folder that has fewer trainings running, then who came first.
 Trainings that did not ask (older folders) are seen and take a place too. ALLEN_QUEUE=off: do not ask. ALLEN_QUEUE_SLOTS: other places; ALLEN_QUEUE_GB: this much has to be free, whatever the run.
 Only the standard library, and nothing from allen_bot: it also has to run when a build is broken."""
@@ -217,6 +218,8 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     if args and "--stop-at" in args[:-1]:  # it ends there, whatever its schedule says
         total = min(total or 10**12, int(args[args.index("--stop-at") + 1]))
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
+    if kind == "check" and me["first"]:
+        me["t"] -= 86400  # checks go by age alone, also in the older copies of this file that wait there
     if kind == "train":
         args = args or own_args()
         me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
