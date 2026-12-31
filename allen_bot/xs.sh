@@ -9,6 +9,7 @@
 # A stopped run has STOPPED.txt and no final.pt: a script that waits for a run must look for both. Exit 3 = stopped, 4 = never started.
 # Tuned 2026-12-21 (D84): T=16 (update twice as often) beat T=32 on both machines; target-kl 0.02/0.04 and
 # 1 or 4 epochs on the Mac were worse. Single 6-minute runs vary by about +-0.1 in win rate.
+# RESUME=1: goes on from resume.pt of the same NAME (the best of several, bfu_there.Runner.best_of).
 # Run from the repo root with the venv active. Machine defaults: Mac = 6 workers, 2 epochs (slow GPU step,
 # fast cores); Linux/WSL = 8 workers, 4 epochs (fast GPU step, slower cores, 12 GB WSL cap).
 set -u -o pipefail
@@ -50,7 +51,7 @@ if [ "${ARGS_ONLY:-0}" != 1 ] && [ "${LOOK:-0}" != 2 ] && ! old=$(python -W igno
 # D257: from scratch .90 was ahead of .95 with three seeds of three; a run that goes on from a net was not tested and keeps .95
 [[ -n "${INIT:-}" || " ${EXTRA:-} " == *" --init "* ]] && : "${LAMBDA:=0.95}" || : "${LAMBDA:=0.80}"
 # shellcheck disable=SC2206
-ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats \
+ARGS=(--total "$TOTAL" --out "$D" $([ "${RESUME:-0}" = 1 ] || echo --no-resume) ${INIT:+--init $INIT} --path-feats \
   --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=${NAV:-0.1} \
   --ent "${ENT:-0.01}" --lr "${LR:-3e-4}" --target-kl "${KL:-0.01}" --gamma 0.998 --gae-lambda "$LAMBDA" --frame-skip 2 --privileged-critic \
   --snapshot-prob 1.0 --pool-ckpts $POOL $POOLW --snapshot-every 1000000000000 \

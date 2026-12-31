@@ -47,6 +47,7 @@ SIX = "rooms,maze,enclosed,square,temple,pinball"
 # The settings every one of our launch scripts of December had in common: the main bot's recipe. A plan changes them by name; `bfu start` prints what a run really gets.
 KNOBS = dict(WORKERS=6, ENVS=384, EPOCHS=2, CRITIC_EXTRA=0, MB=1024, ENT=0.003, ARENAS=SIX, ALLEN_MENU_OPEN=0, PREFLIGHT="warn")
 RECIPE = "--pool-by-time --recall-feats --menu --rel-inputs --true-inputs --stick-lock --lstm 128 --lstm-context 240 --foresee 0.05".split()
+FIRST_SEEDS, MOST_SEEDS = 2, 5  # an arm of a test: `few_seeds`
 SCRATCH = "--shaping-anneal 0.3".split()  # only from nothing: a net that goes on has had it
 X = "~/src/bfu-train"
 PRACTICE = {"mickbot": 2, "juker": 2, f"{X}/runs/xs/ns_s2/final.pt": .5, f"{X}/runs/xs/hot_s1/final.pt": .5, f"{X}/runs/xs/mid_s1/final.pt": .5, f"{X}/ckpt/d73.pt": 2, "aimbot:1.0": 2}  # leagueloop.PRACTICE, RECIPE
@@ -93,6 +94,8 @@ HELP = {
 
 2 seeds an arm first, more only if it is close (Allen, 2026-12-31). `bfu judge` says BETTER or WORSE: done. CAN'T TELL: is the gap worth it and does the answer change what we do? Then add seeds to the SAME plan
 (5 an arm at most), say why in more = "...", commit, `bfu start` again: finished runs stay, the new ones train on the same code, all are scored together. Else leave it at CAN'T TELL.
+
+A flagship from scratch: seeds = [1, 2, 3] and keep_best_at = 3_000_000. All three train to 3M, the best goes on alone to the end (Allen, 2026-12-31). For one strong bot, not for comparing recipes.
 
 It checks the machine (reachable, battery), makes the folder with exactly your last commit, copies the nets, shows what differs between the arms, trains every arm for a moment and
 looks whether it trained what was asked, then starts all runs in the line of the machine. The laptop is kept awake, and pauses at 50% battery until its charger is back. At the end it plays the exam.
@@ -263,7 +266,7 @@ def read_plan(f: str | Path) -> dict:
 
 def plan_of(d: dict) -> dict:
     """A plan file, checked and written out: every run with all its settings"""
-    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut", "title", "about", "metas", "more"}
+    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut", "title", "about", "metas", "more", "keep_best_at"}
     if odd := set(d) - known:
         raise Bad(f"a plan has no {', '.join(sorted(odd))}; it has {', '.join(sorted(known))}")
     if miss := [k for k in ("name", "where", "why", "steps", "pool", "arms", "title", "about") if not d.get(k)]:
@@ -335,6 +338,8 @@ def plan_of(d: dict) -> dict:
             runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=opponents(a.get("pool", {}), pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
     if not isinstance(d.get("cut", True), bool):
         raise Bad("cut = false: no run of this plan is ended early, however bad it looks. Without it obviously bad ones are")
+    if (at := d.get("keep_best_at")) is not None and (type(at) is not int or at < 1_000_000 or at % 1_000_000 or at >= (d.get("stop_at") or d["steps"]) or len(d["arms"]) != 1 or not 2 <= len(runs) <= MOST_SEEDS):
+        raise Bad(f"keep_best_at = 3_000_000: 2 to {MOST_SEEDS} seeds of ONE arm train that far (whole millions, less than the run's end), then only the best goes on. Not for comparing two recipes: it hides what a recipe does")
     test = d.get("test", [])
     if len(d["arms"]) > 1 and not test:
         raise Bad('with two arms the plan must say what the test is: test = ["--gae-lambda"]. Everything else has to be the same in both')
@@ -345,7 +350,7 @@ def plan_of(d: dict) -> dict:
         if odd := set(score) - set(SCORE):
             raise Bad(f"[score] {', '.join(odd)}: unknown, it has {', '.join(SCORE)}")
         score = {**SCORE, **score}
-    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), title=d["title"], about=d["about"], metas=bool(d.get("metas")), says=says, runs=runs, score=score or None, more=str(d.get("more", "")))
+    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), title=d["title"], about=d["about"], metas=bool(d.get("metas")), says=says, runs=runs, score=score or None, more=str(d.get("more", "")), keep_best_at=d.get("keep_best_at"))
 
 
 def _league():
@@ -380,13 +385,15 @@ def first_look(plan: dict) -> None:
     compare(plan, {n: dict(flags=flags(r["args"])) for n, r in plan["runs"].items()})
 
 
-FIRST_SEEDS, MOST_SEEDS = 2, 5
-
-
 def few_seeds(plan: dict, had: dict | None) -> None:
     """2 seeds an arm first, more only if it is close (Allen, 2026-12-31). `had`: the runs this plan already has on the machine, None for a new one"""
     n = {a: [k for k, r in plan["runs"].items() if r["arm"] == a] for a in plan["arms"]}
     a, runs = max(n.items(), key=lambda x: len(x[1]))
+    if plan.get("keep_best_at"):  # one run in the end, not repeats
+        return
+    r = plan["runs"][runs[0]]
+    if not had and len(plan["runs"]) == 1 and not r["env"].get("INIT") and (plan["stop_at"] or plan["steps"]) >= 20_000_000 and sum(x.startswith("past:") for x in r["pool"]) > 20 and len(plan.get("more", "").split()) < 4:
+        raise Bad('a flagship from scratch starts 3 and keeps the best at 3M (Allen, 2026-12-31): seeds = [1, 2, 3] and keep_best_at = 3_000_000. Only one on purpose: more = "why one is enough here"')
     if len(runs) <= FIRST_SEEDS or all(k in (had or {}) for x in n.values() for k in x):
         return
     if not had:
@@ -441,7 +448,7 @@ def start(a) -> int:
     if r["battery"] is not None:
         say(f"note: the laptop is without its charger, at {r['battery']}%. At 50% it pauses until the charger is back; full load takes about 1% in 1.3 min")
     local = {k: k.split(":", 1)[-1] if k.startswith(("past:", m + ":")) else k for x in plan["runs"].values() for k in [*x["pool"], str(x["env"].get("INIT", ""))]}
-    if any("/.bfu/league/" in k for x in plan["runs"].values() for k in x["pool"]):
+    if plan["keep_best_at"] or any("/.bfu/league/" in k for x in plan["runs"].values() for k in x["pool"]):
         _league().sync(m, sys.modules[__name__], say)
     paths = {q for q in (re.sub(rf"^{m}:", "", q) for q in local.values()) if re.match(r"(~|/).*\.(pt|npz)$", q)}
     if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo '{q}'" for q in sorted(paths)))).split()):

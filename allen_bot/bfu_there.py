@@ -169,7 +169,7 @@ def forecast(q, r: dict, now: float) -> None:
         p["size"] = p.get("stop_at") or p.get("steps") or max([x["total"] for x in r["runs"] if x["folder"] == folder], default=0)
         for i, (n, k) in enumerate((p.get("runs") or {}).items()):
             x, last = live.get((folder, n)), numbers(SRC / folder / "runs/xs" / n) or {}
-            step, w, size = max(last.get("step", 0), (x or {}).get("step", 0)), [v for v in last.get("opp/win") or [] if v is not None], p["size"] or (x or {}).get("total", 0)
+            step, w, size = max(last.get("step", 0), (x or {}).get("step", 0)), [v for v in last.get("opp/win") or [] if v is not None], k.get("size") or p["size"] or (x or {}).get("total", 0)
             s = k["state"]
             if s not in ("done", "cut", "failed"):
                 s = "stopped" if not p["alive"] else "waits" if not x else ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if size and step >= .98 * size else "waits"
@@ -199,6 +199,8 @@ def forecast(q, r: dict, now: float) -> None:
         c = p.get("score") or {}
         p["exam"] = len(c.get("vs", "").split(",")) * c.get("rounds", 0) * len(p["now"]) / EXAM if p["alive"] else 0
         t = [y["ends"] for y in p["now"].values() if y["ends"]]
+        if (at := p.get("keep_best_at")) and p["now"] and all(k.get("size") for k in p["runs"].values()):  # the best one still has the rest of its way before it
+            p["exam"] = p["exam"] / len(p["now"]) + max(0, p["size"] - at) / usual
         p["ends"] = (max(t, default=now) + p["exam"]) if p["alive"] and (t or p["exam"]) else None
     r["ends"] = max([x["ends"] for x in line if x["ends"]] + [p["ends"] for p in r["plans"] if p["ends"]], default=None)
 
@@ -306,7 +308,7 @@ def report(hours: float = 24) -> dict:
         p = load(f)
         if p and now - f.stat().st_mtime < 7 * DAY:
             here = p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120
-            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "score")}, "alive": here, "at": f.stat().st_mtime})
+            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "score")}, "alive": here, "at": f.stat().st_mtime})
     forecast(q, out, now)
     jobs = HOME / ".bgjobs"
     for f in jobs.glob("*.pid") if jobs.is_dir() else []:
@@ -413,7 +415,7 @@ def got(run: str) -> dict:
     return {**{"--" + k.replace("_", "-"): v for k, v in a.items()}, **{k: v for k, v in e.items() if k.startswith("ALLEN_")}}
 
 
-APART = {"--out", "--seed", "--total", "--stop-at", "--init", "ALLEN_LOOK"}  # differ between any two runs, or are looked at by themselves
+APART = {"--out", "--seed", "--total", "--stop-at", "--no-resume", "--init", "ALLEN_LOOK"}  # differ between any two runs, or are looked at by themselves
 
 
 def not_the_test(test: list[str], differs: list[str]) -> list[str]:
@@ -458,7 +460,7 @@ class Runner:
     def __init__(self, plan: dict) -> None:
         self.p, self.f = plan, RUNS / f"{plan['name']}.json"
         q = queue()
-        self.s = {**{k: plan.get(k) for k in ("name", "why", "commit", "arms", "differs", "steps", "stop_at", "score")}, "folder": os.getcwd(), "pid": os.getpid(), "born": q.processes()[os.getpid()][1],
+        self.s = {**{k: plan.get(k) for k in ("name", "why", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "score")}, "folder": os.getcwd(), "pid": os.getpid(), "born": q.processes()[os.getpid()][1],
                   "state": "begins", "say": "", "runs": {n: dict(arm=r["arm"], seed=r["seed"], state="planned") for n, r in plan["runs"].items()}, "scores": None}
         self.tell()
 
@@ -586,6 +588,8 @@ class Runner:
         want = asked(self.p)
         if x := [f"{n}: " + ("not here: " + ", ".join(w["missing"]) if w["missing"] else w["error"]) for n, w in want.items() if w["missing"] or w["error"]]:
             return self.fail("; ".join(x))
+        if self.p.get("keep_best_at") and load(Path("out/pick.json")):  # chosen already, and this plan goes on
+            self.p["trial"] = 0
         out = {n: why for n in self.p["runs"] if self.p.get("cut", True) and (why := cut_for(Path("runs/xs") / n))}
         todo = {n: r for n, r in self.p["runs"].items() if n not in out and not ((Path("runs/xs") / n / "final.pt").exists() and not (Path("runs/xs") / n / "STOPPED.txt").exists())}
         for n in self.p["runs"]:
@@ -595,11 +599,16 @@ class Runner:
             return self.fail(bad)
         if todo and self.p["trial"] and (bad := self.trials(want)):
             return self.fail(bad)
+        on = {}
+        if self.p.get("keep_best_at"):
+            if bad := self.best_of(want):
+                return self.fail(bad)
+            todo, on = {n: r for n, r in self.p["runs"].items() if self.s["runs"][n]["state"] == "goes on"}, {"RESUME": "1"}
         if todo:
             self.tell("runs", f"{len(todo)} runs, they take turns with everybody else's")
             jobs = {}
             for n, r in todo.items():
-                jobs[n] = self.go(n, r, self.p["steps"])
+                jobs[n] = self.go(n, r, self.p["steps"], **on)
                 self.s["runs"][n]["state"] = "in line"
                 time.sleep(3)
             self.tell()
@@ -622,8 +631,53 @@ class Runner:
             return 0
         if self.p.get("score") and (bad := self.score()):
             return self.fail(bad)
-        self.tell("done", "all done" + (f", cut as clearly worse: {', '.join(gone)}" if gone else "") + (f", judge them: bfu judge {self.p['name']}" if self.p.get("score") else ""))
+        self.tell("done", "all done" + (f", {'not the best, ended early' if self.p.get('keep_best_at') else 'cut as clearly worse'}: {', '.join(gone)}" if gone else "") + (f", judge them: bfu judge {self.p['name']}" if self.p.get("score") else ""))
         return 0
+
+    def best_of(self, want: dict) -> str:
+        """Several runs of one recipe up to keep_best_at, then only the best goes on (Allen, 2026-12-31: "Should 'start 3, keep the best at 3M' become the rule for flagships from scratch?" "sure").
+        Best: wins plus the share of kills by a bounced or recalled disc, against two of the league. Nets from nothing that lack those kills at 3M stay weak (D284)."""
+        at, runs, f = self.p["keep_best_at"], self.p["runs"], Path("out/pick.json")
+        ended = lambda n: (Path("runs/xs") / n / "final.pt").exists() and not (Path("runs/xs") / n / "STOPPED.txt").exists()
+        if not f.exists():
+            for n in runs:
+                self.s["runs"][n].update(size=at, state="done" if ended(n) else "in line")
+            self.tell("runs", f"{len(runs)} runs up to {at / 1e6:g}M, then the best of them goes on alone")
+            jobs, bad = {}, []
+            for n, r in runs.items():
+                if not ended(n):
+                    jobs[n] = self.go(n, {**r, "args": _without(r["args"], "--stop-at") + ["--stop-at", str(at)]}, self.p["steps"], GATE_LATER="1")
+                    time.sleep(3)
+
+            def done(n: str, rc: int) -> None:
+                x = not_as_asked(want[n]["flags"], got(n)) if rc == 0 and ended(n) else [why_ended(Path("runs/xs") / n)]
+                self.s["runs"][n].update(state="failed" if x else "done", why="; ".join(x))
+                bad.extend(f"{n}: {y}" for y in x)
+                self.tell()
+            self.all_of(jobs, done)
+            if bad:
+                return " / ".join(bad)
+            self.tell("scores", f"which of the {len(runs)} is the best at {at / 1e6:g}M")
+            env = {**os.environ, "PYTHONPATH": ".", "OMP_NUM_THREADS": "1", "RAYON_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": "", "PATH": f"{VENV}/bin:{os.environ['PATH']}"}
+            nets = {str(Path("runs/xs") / n / "final.pt"): n for n in runs}
+            r = subprocess.run(["python", "-W", "ignore", "-m", "allen_bot.boxes", "3", "out/early.json", *nets, "--foes", *(f"past:{os.path.expanduser('~/.bfu/league')}/{x}.pt" for x in JUDGES), "--seeds", "61", "62"], env=env,
+                               capture_output=True, text=True)
+            if r.returncode:
+                return f"could not see which one is the best: {(r.stdout + r.stderr).strip()[-300:]}"
+            seen = {nets[k]: dict(win=round(v["win"], 1), far=round(v["share"]["bounce"] + v["share"]["recall"], 1)) for k, v in load(Path("out/early.json"))["nets"].items()}
+            save(f, dict(best=best_seen(seen), at=at, seen=seen))
+        p = load(f)
+        say = lambda n: f"{p['seen'][n]['win']:.0f}% won, {p['seen'][n]['far']:.0f}% of the kills by bounce or recall"
+        for n in runs:
+            if n != p["best"]:
+                self.s["runs"][n].update(state="cut", size=at, why=f"not the best of {len(runs)} at {at / 1e6:g}M: {say(n)}; {p['best']}: {say(p['best'])}")
+        d, k = Path("runs/xs") / p["best"], self.s["runs"][p["best"]]
+        if not (d / "first.pt").exists():
+            (d / "final.pt").rename(d / "first.pt")  # with a final.pt a run counts as finished
+        k.pop("size", None)
+        k.update(state="done" if ended(p["best"]) else "goes on", why="")
+        self.tell(say=f"{p['best']} is the best of {len(runs)}: {say(p['best'])}")
+        return ""
 
     def score(self) -> str:
         c = self.p["score"]
@@ -658,6 +712,14 @@ class Runner:
             return "the scoring broke: " + " ".join(tail(Path(f"out/score_{self.p['name']}.log"), 400).split())[-250:]
         self.s["scores"] = str(out.resolve())
         return ""
+
+
+JUDGES = ("GA_walk", "SA_119")  # of the league: the early sign was measured against these two (D284)
+
+
+def best_seen(seen: dict[str, dict]) -> str:
+    """The run with the most wins and bounce or recall kills together, both in %"""
+    return max(seen, key=lambda n: seen[n]["win"] + seen[n]["far"])
 
 
 def cut_for(d: Path) -> str:

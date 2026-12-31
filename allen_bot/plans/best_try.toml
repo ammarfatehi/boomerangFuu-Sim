@@ -1,0 +1,19 @@
+name  = "best_try"
+where = "laptop"
+title = "Trying 'keep the best of 3'"
+about = "A short try of the new way to start a flagship: three small bots, then only the best one goes on."
+why   = "D284, row 198: does keep_best_at do on the real machine what it shall? The bots themselves do not matter"
+idea  = 198
+steps = 20_000_000
+stop_at = 1_500_000
+keep_best_at = 1_000_000
+
+[pool]
+practice = 1
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 48
+
+[arms.B]
+seeds = [1, 2, 3]

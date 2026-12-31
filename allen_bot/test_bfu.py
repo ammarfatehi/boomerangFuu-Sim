@@ -391,6 +391,39 @@ def test_two_seeds_first_and_more_only_when_it_is_close():
     bfu.few_seeds(three, dict.fromkeys(three["runs"], {}))  # a plan of before the rule goes on where it broke off
 
 
+def test_the_best_of_several_goes_on_alone(tmp_path, monkeypatch):
+    one = dict(arms={"A": dict(seeds=[1, 2, 3])}, test=[], keep_best_at=3_000_000)
+    p = plan(**one); bfu.few_seeds(p, None)
+    for bad in (dict(keep_best_at=2_500_000), dict(keep_best_at=20_000_000), dict(arms={"A": dict(seeds=[1])}), dict(arms=PLAN["arms"], test=PLAN["test"])):
+        with pytest.raises(bfu.Bad, match="keep_best_at"):
+            plan(**{**one, **bad})
+    big = plan(arms={"A": dict(seeds=[1])}, test=[]); big["runs"]["A_1"]["pool"] = {f"past:x{i}.pt": 1 for i in range(30)}
+    with pytest.raises(bfu.Bad, match="starts 3"):
+        bfu.few_seeds(big, None)
+    bfu.few_seeds({**big, "more": "it only repeats an older one"}, None)
+    assert there.best_seen({"A_1": dict(win=60, far=4), "A_2": dict(win=25, far=50), "A_3": dict(win=20, far=30)}) == "A_2"
+    # the runner: three to 3M, then A_2 alone from where it was, and a second start of the plan does not choose again
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(there, "RUNS", tmp_path / "r"); monkeypatch.setattr(there.time, "sleep", lambda s: None); (tmp_path / "out").mkdir()
+    went = []
+
+    def go(self, n, r, total, **more):
+        went.append((n, there.flags(r["args"]).get("--stop-at"), more))
+        d = tmp_path / "runs/xs" / n; d.mkdir(parents=True, exist_ok=True); (d / "final.pt").write_text("x")
+        return subprocess.Popen([sys.executable, "-c", ""])
+
+    def boxes(cmd, **k):
+        (tmp_path / "out/early.json").write_text(json.dumps(dict(nets={x: dict(win=w, share=dict(bounce=b, recall=b)) for x, w, b in zip([c for c in cmd if c.endswith("final.pt")], (60, 25, 20), (2, 25, 15))})))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+    for k, f in dict(go=go, look=lambda s, w: "", trials=lambda s, w: "", score=lambda s: "").items():
+        monkeypatch.setattr(there.Runner, k, f)
+    monkeypatch.setattr(there, "asked", lambda p: {n: dict(missing=[], error="", flags={}) for n in p["runs"]}); monkeypatch.setattr(there.subprocess, "run", boxes)
+    monkeypatch.setattr(there, "queue", lambda: type("Q", (), dict(processes=staticmethod(lambda: {os.getpid(): (1, 0.0, "x")})))); q = {**json.loads(json.dumps(p)), "cut": False}
+    r = there.Runner(q); assert r.run() == 0
+    assert [x[:2] for x in went] == [("A_1", "3000000"), ("A_2", "3000000"), ("A_3", "3000000"), ("A_2", None)] and went[-1][2] == {"RESUME": "1"} and went[0][2] == {"GATE_LATER": "1"}
+    assert {n: x["state"] for n, x in r.s["runs"].items()} == dict(A_1="cut", A_2="done", A_3="cut") and "not the best of 3" in r.s["runs"]["A_1"]["why"] and (tmp_path / "runs/xs/A_2/first.pt").exists()
+    went.clear(); assert there.Runner(q).run() == 0 and not went
+
+
 def test_too_many_games_for_the_pc_are_refused():
     with pytest.raises(bfu.Bad, match="12 GB"):
         plan(where="pc", all={"ENVS": 1536})
