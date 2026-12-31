@@ -6422,6 +6422,8 @@ The second half brought 1 point (3 and 0 for ALN). D245 had said it for ALW_1: 2
 **Marks, before any run:** BIG 3.6 or more above SMALL: the flagship gets it. 3.6 or more below: out. Between: no difference shown, 384 stays.
 **What it cannot say:** what big batches do from nothing, where a quarter of the updates may cost more; and nothing about 40M.
 
+**Result (14:30): BIG is worse, 46.0 against 54.6, -8.6 +- 5.0** (3 against 3 runs, 240 rounds a pair). SMALL 50.8, 63.0, 49.9; BIG 38.6, 51.7, 47.7. Worse against seven of the eight judges, level against SK_117. By the marks it is out: the flagship keeps 384 games and minibatches of 1,024. It fits what was changed: with the same steps BIG makes a quarter of the updates (ANALYSIS, medium; bigger batches with more steps were not tried).
+
 **Found while planning it: flagship 1 was trained without the rule of D218.** `--pool-keep 7 0.5` was "in" since 29 December: without it the league makes a bot forget everybody else. It was left out of ALN, ALL and ALW (noted there as an omission) and I left it out of flagship 1 again. Share of the time (`opp/time_share`) and exam:
 | | practice bots | exam |
 |---|---|---|
