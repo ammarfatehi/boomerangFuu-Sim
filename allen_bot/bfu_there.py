@@ -219,7 +219,7 @@ def trouble(r: dict) -> list[str]:
             out.append(f"{x['name']} ({x['folder']}) has not moved for {x['quiet'] // 60} min, at {x['step']:,} steps")
     planned = {n for p in r["plans"] for n in (p.get("runs") or {})}
     for p in r["plans"]:
-        if p["state"] not in ("done", "failed") and not p["alive"]:
+        if p["state"] not in ("done", "failed", "checked") and not p["alive"]:
             out.append(f"plan {p['name']}: its runner is gone, it was at: {p['state']}, {p.get('say') or ''}")
         elif p["state"] == "failed" and now - p["at"] < DAY:
             out.append(f"plan {p['name']} FAILED: {p.get('say')}")

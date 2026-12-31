@@ -306,7 +306,7 @@ def start(a) -> int:
         raise Bad(f"the laptop runs on its battery ({r.get('battery')}%): plug it in first")
     local = {k: k.split(":", 1)[-1] if k.startswith(("past:", m + ":")) else k for x in plan["runs"].values() for k in [*x["pool"], str(x["env"].get("INIT", ""))]}
     paths = {q for q in (re.sub(rf"^{m}:", "", q) for q in local.values()) if re.match(r"(~|/).*\.(pt|npz)$", q)}
-    if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo {q}" for q in sorted(paths)))).split()):
+    if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo '{q}'" for q in sorted(paths)))).split()):
         raise Bad(f"not on the {m}: {', '.join(gone)}. A net of the other machine gets its name in front: {MACHINES[m == 'pc']}:{gone[0]}")
     old = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
     if old and old["alive"]:
@@ -321,6 +321,8 @@ def start(a) -> int:
         plan["commit"] = old["commit"]
     else:
         say(f"{folder} on the {m} gets {plan['commit']}")
+        if not old:  # the folder is this plan's from now on
+            put(m, f"~/.bfu_runs/{plan['name']}.json", json.dumps(dict(name=plan["name"], why=plan["why"], state="checked", say="made, not started", runs={}, commit=plan["commit"], arms=plan["arms"])).encode())
         sync = subprocess.run([bash(), "allen_bot/pcsync.sh", f"bfu-{plan['name']}", "sim"] if m == "pc" else [bash(), "allen_bot/macsync.sh", f"bfu-{plan['name']}"], cwd=ROOT, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", env={**os.environ, "SAME_FOLDER": "1"})
         o = (sync.stdout + sync.stderr).replace("\0", "")
@@ -383,7 +385,7 @@ def until_trains(plan: dict, m: str, minutes: float, say) -> int:
             last = str(e)
             continue
         p = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
-        if not p:
+        if not p or p["state"] == "checked":
             continue
         if p["state"] == "failed" or not p["alive"] and p["state"] != "done":
             print(f"NOT STARTED: {p.get('say') or 'its runner is gone, see out/plan.log'}")
