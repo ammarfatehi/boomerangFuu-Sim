@@ -28,6 +28,7 @@ INPUTS = {
     "--seat-input": ("seat_input", _w("add_seat"), ("--no-history",), "who moves first (D237)"),
     "--push-input": ("push_input", _w("add_push"), ("--ready-inputs", "--no-history"), "who is thrown into a drop if we clash (D262)"),
     "--edge-input": ("edge_input", _w("add_edge"), ("--no-history", "--input-scales"), "where each dash would land, and what it flies over (D264)"),
+    "--body-route": ("body_route", _mark("body_route"), (), "the arrow to the enemy, and the navigator, never lead into a corner (D272)"),
 }
 NEED = ("--true-inputs", "--menu")
 TRAINING = {"--true-critic": "the critic reads the game's own clocks (D243)"}  # not an input of the net: it plays without

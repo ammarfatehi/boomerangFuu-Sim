@@ -48,7 +48,7 @@ args = "--gae-lambda 0.90"
 seeds = [7, 8, 9]
 args = "--gae-lambda 0.85"
 ```
-**Every net gets the same inputs, always** (`standard.py`: where the map ends, true dash clocks, who moves first, where a clash throws, where each dash lands), and a start net that lacks one is taught it first. A new input that proves itself goes into that list, nowhere else. A control without them says why: `OLD_INPUTS = "..."`.
+**Every net gets the same inputs, always** (`standard.py`: where the map ends, true dash clocks, who moves first, where a clash throws, where each dash lands, an enemy arrow that never leads into a corner), and a start net that lacks one is taught it first. A new input that proves itself goes into that list, nowhere else. A control without them says why: `OLD_INPUTS = "..."`.
 Everything not said is the main bot's recipe, the same on both machines. Keep plans in `allen_bot/plans/` and commit them: they are the record of the run. `bfu start` then
 1. refuses a plan with a typo, with two equal arms, or with a difference that is not the test;
 2. makes the folder with exactly your last commit, copies the nets that are on the other machine, asks `xs.sh` for the final arguments and shows what differs;

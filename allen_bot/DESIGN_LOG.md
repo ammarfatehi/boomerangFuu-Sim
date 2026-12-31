@@ -5726,10 +5726,20 @@ Allen: "yes close the gap to 0%" (IDEAS row 180), after D270 had shown that who 
 - A step around a corner and back again was paid: the pay was how much closer he came to the next point, and the next point changes on the way. In 105 of 2,354 places (six maps, the best of 16 directions) that gave more than .1 of a full walk per decision, without end, in 14 more than .4.
 With the switch the pay is now how much shorter all of the way that is left became, so there and back is zero: 13 and 1 of 2,341 places, and who walks the way he is shown still gets .98. Before a jump or at a lever it is the line as before. About 4 to 5 ms more per decision for 400 players on the laptop. Whether any of our nets used this leak was not looked at.
 
-**Not shown yet:** that a bot wins more with it. Until then it is not among the standard inputs.
 
 **Test, plan `arrow`** (laptop, 5M, seeds 4, 5, 6; made, not started: the questions of D275 and D279 and the flagship go first). From ALW_1 with the standard inputs, as D270, practice bots that dash right. OLD: the arrow as it was. NEW: `--body-route`. The auto router is not part of it.
 **Marks, before any run.** Three against three on eight bots of our own that neither arm meets, 240 rounds each, margin 3.6. NEW better by the margin, or at most 2 behind: it goes into the standard inputs, as the truer arrow (then called "no gain"). More than 2 behind: it stays out. The tournament bots are not in the score.
+
+**Result (2026-12-31, 09:18 PC time): level, so it goes into the standard inputs as the truer arrow. No gain.**
+| % won | SK_117 | GA_walk | SA_119 | CR_many | RW_49 | RR_1 | ST_far | MK_push | all |
+|---|---|---|---|---|---|---|---|---|---|
+| OLD (seeds 4, 5, 6: 70.9, 73.0, 71.7) | 74 | 82 | 88 | 52 | 61 | 83 | 75 | 59 | **71.9** |
+| NEW (72.5, 72.7, 72.1) | 71 | 83 | 88 | 54 | 65 | 80 | 75 | 62 | **72.4** |
+- NEW is +.6 against OLD, margin 3.4: by the marks "at most 2 behind", so in. What it cannot rule out: that it is up to 2.8 worse, or 4 better.
+- It is one more repaired number, not one more number to read. In `again` (D279) the repaired ones cost a bot from scratch nothing that could be seen. From scratch it was not tried by itself.
+- The old arrow led into a corner on at most 4 to 6% of the ways, and only who followed it to the letter; a net sees the walls too. ANALYSIS, medium confidence: that is why there is no gain.
+- Speed: 2,540, 2,740, 3,120 steps/s against 3,460 and 3,020 (OLD_5, OLD_6; OLD_4 ran before Speed 16), all beside other trainings, so not to be compared closely. Not measured by itself.
+- `standard.py` has it from now on: every `bfu start` after this gets it, and a start net is marked with it. Folders already made keep the recipe they were made with. Not tested: a bot with an auto router wins more with it.
 
 ## D273 (2026-12-31): Six open questions, five tests
 **Allen**, shown the list of what this line of work left open: "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered". Everything below was written before a run started. Arms of three seeds: two groups of three differ by 3.6 points or more, or the judge says nothing.

@@ -29,14 +29,14 @@ def test_a_net_from_scratch_gets_all_of_them_once(tmp_path):
 
 
 def test_an_old_net_is_taught_what_it_lacks_whatever_it_has(tmp_path):
-    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input")
+    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", route="--body-route")
     assert set(keys.values()) == set(S.INPUTS)
-    for n in (0, 1, 2, 5):
+    for n in (0, 1, 2, len(keys)):
         for has in itertools.combinations(keys, n):
             sd = net(**dict.fromkeys(has, True)); f = tmp_path / f"{'_'.join(has) or 'none'}.pt"; torch.save(sd, f)
             assert set(S.missing(sd)) == set(S.INPUTS) - {keys[k] for k in has}
             a, _ = S.standard(OK + ["--init", str(f)], str(tmp_path)); new = a[a.index("--init") + 1]
-            assert (new == str(f)) == (n == 5)
+            assert (new == str(f)) == (n == len(keys))
             got = torch.load(new, weights_only=True); arch = arch_from_state_dict(got)
             assert not S.missing(got) and all(arch[k] for k in keys), has
             AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, **arch).load_state_dict(got)  # nothing missing, nothing too many
