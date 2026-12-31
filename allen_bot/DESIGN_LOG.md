@@ -6332,3 +6332,13 @@ The second half brought 1 point (3 and 0 for ALN). D245 had said it for ALW_1: 2
 
 ANALYSIS, medium to high: this is a large part of flagship 1's loss. Against it being all: ALN had little more and lost less, and M2 fell to 62.0 and 60.6 in 20M with 80%. Not tested on the 4x net. **Now `bfu start` refuses a plan with the league that does not say the practice share.** Gen 1 trains without it too; its bots are judged by style and against PC_s55, so it goes on, but they may be weak against strangers.
 The batch test was stopped in its trial, before any training, and started again with half of the time for the practice bots in both arms. SMALL is then also a first look at the cure: its exam against flagship 1's stage at 3M (written down only, no mark, the net sizes differ).
+
+**When flagship 1 fell: in its first 3M steps** (`bfu-flag1/out/stages.json`, 144 rounds a pair, wins, seed 9900000; the end 480 rounds):
+| M steps | 0 | 3 | 10 | 20 | 40 |
+|---|---|---|---|---|---|
+| Ammar | 89 | 50 | 56 | 53 | 57 |
+| Chiraag | 62 | 51 | 42 | 42 | 51 |
+| Self-play A | 58 | 49 | 54 | 58 | 54 |
+| mean | 69.7 | 49.8 | 50.7 | 51.2 | 53.7 |
+
+As ALN (50.0 and 56.0 at 3M), but ALN came back to 66 and 63 by 20M and flagship 1 did not. In the same 3M its wins in training against the practice bots fell from 84 to 63%, with 4 to 6% of the time on them. This fits D218: it forgets, it does not learn something wrong slowly.
