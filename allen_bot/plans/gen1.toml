@@ -1,0 +1,351 @@
+name  = "gen1"
+where = "pc"
+title = "Gen 1: every meta bot trained on"
+about = "Every meta bot gets 5M more steps against the whole league, in its own style."
+metas = true
+why   = "Allen, 2026-12-31: every meta bot retrained against the whole league and the flagships, not the tournament bots; without the seven weak ones. Recipe of gen1_trial (D273, question 2). First the strongest of each box, then the rest"
+idea  = 145
+steps = 5_000_000
+test  = ["--bias", "--init", "--reward"]
+cut   = false
+score = false                       # bfu style gen1
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--pool-live --dash-right"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.G1_WS_pat]                       # slash few close wall
+title = "WS_pat: slasher, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WS_pat.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_slash_close_wall=0.9 dash=-0.01"
+
+[arms.G1_WT_near]                       # direct few close wall
+title = "WT_near: straight thrower, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WT_near.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_close_wall=0.9 dash=-0.01"
+
+[arms.G1_ST_far]                       # recall many far open
+title = "ST_far: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/ST_far.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_DMCO]                       # direct many close open
+title = "DMCO: straight thrower, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMCO.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_close_open=0.9"
+
+[arms.G1_GA_walk]                       # direct many far open
+title = "GA_walk: straight thrower, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GA_walk.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9"
+
+[arms.G1_DMFW]                       # direct many far wall
+title = "DMFW: straight thrower, many dashes, from afar, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMFW.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_wall=0.9"
+
+[arms.G1_GP_walk]                       # direct few close open
+title = "GP_walk: straight thrower, few dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GP_walk.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_close_open=0.9 dash=-0.01"
+
+[arms.G1_RW_46]                       # bounce many far open
+title = "RW_46: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_46.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_CR_many]                       # recall many close open
+title = "CR_many: recaller, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/CR_many.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_close_open=0.9"
+
+[arms.G1_WT_far]                       # direct few far wall
+title = "WT_far: straight thrower, few dashes, from afar, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WT_far.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_wall=0.9 dash=-0.01"
+
+[arms.G1_MMCO2]                       # map many close open
+title = "MMCO2: pusher, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MMCO2.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_map_close_open=0.9"
+
+[arms.G1_MFCW]                       # map few close open
+title = "MFCW: pusher, few dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MFCW.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_map_close_open=0.9 dash=-0.01"
+
+[arms.G1_MFCO]                       # map few close wall
+title = "MFCO: pusher, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MFCO.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_map_close_wall=0.9 dash=-0.01"
+
+[arms.G1_RW_35]                       # slash many close open
+title = "RW_35: slasher, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_35.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_slash_close_open=0.9"
+
+[arms.G1_SA_119]                       # direct few far open
+title = "SA_119: straight thrower, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SA_119.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9 dash=-0.01"
+
+[arms.G1_GO_far]                       # direct few far open
+title = "GO_far: straight thrower, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GO_far.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9 dash=-0.01"
+
+[arms.G1_CT_many]                       # direct few close wall
+title = "CT_many: straight thrower, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/CT_many.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_close_wall=0.9 dash=-0.01"
+
+[arms.G1_GC_walk]                       # direct few far open
+title = "GC_walk: straight thrower, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GC_walk.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9 dash=-0.01"
+
+[arms.G1_GC_far]                       # direct few far open
+title = "GC_far: straight thrower, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GC_far.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9 dash=-0.01"
+
+[arms.G1_SK_118]                       # direct few far open
+title = "SK_118: straight thrower, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SK_118.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9 dash=-0.01"
+
+[arms.G1_RE_many]                       # recall many far open
+title = "RE_many: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RE_many.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_ST_pat]                       # recall many far open
+title = "ST_pat: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/ST_pat.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_SA_117]                       # recall many far open
+title = "SA_117: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SA_117.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_GA_far]                       # direct many far open
+title = "GA_far: straight thrower, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GA_far.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9"
+
+[arms.G1_N3]                       # bounce many far open
+title = "N3: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/N3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_WB_maze]                       # bounce many far open
+title = "WB_maze: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WB_maze.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_RW_81]                       # recall many far open
+title = "RW_81: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_81.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_C3]                       # direct few far open
+title = "C3: straight thrower, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/C3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9 dash=-0.01"
+
+[arms.G1_GA_pat]                       # slash few close open
+title = "GA_pat: slasher, few dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/GA_pat.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_slash_close_open=0.9 dash=-0.01"
+
+[arms.G1_RW_4]                       # bounce many far open
+title = "RW_4: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_4.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_RW_49]                       # recall many far open
+title = "RW_49: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_49.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RW_3]                       # bounce many far open
+title = "RW_3: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_RW_7]                       # recall many far open
+title = "RW_7: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_7.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RW_29]                       # recall many far open
+title = "RW_29: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_29.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RW_68]                       # recall many far open
+title = "RW_68: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_68.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_C1]                       # recall many far open
+title = "C1: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/C1.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RW_52]                       # recall many far open
+title = "RW_52: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_52.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_N1]                       # bounce many far open
+title = "N1: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/N1.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_MMCO]                       # map many close wall
+title = "MMCO: pusher, many dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MMCO.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_map_close_wall=0.9"
+
+[arms.G1_RW_42]                       # recall many far open
+title = "RW_42: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_42.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RW_26]                       # bounce many far open
+title = "RW_26: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_26.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_RW_38]                       # recall many far open
+title = "RW_38: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_38.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RW_53]                       # bounce many far open
+title = "RW_53: bouncer, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_53.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.G1_N2]                       # None
+title = "N2: no style of its own"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/N2.pt"
+args = "--reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+
+[arms.G1_RR_1]                       # map many close wall
+title = "RR_1: pusher, many dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RR_1.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_map_close_wall=0.9"
+
+[arms.G1_RW_44]                       # slash many close open
+title = "RW_44: slasher, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_44.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_slash_close_open=0.9"
+
+[arms.G1_C2]                       # recall many far open
+title = "C2: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/C2.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RW_55]                       # recall many far open
+title = "RW_55: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_55.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_TH_s4]                       # recall many far open
+title = "TH_s4: recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/TH_s4.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_recall_far_open=0.9"
+
+[arms.G1_RR_3]                       # direct many far open
+title = "RR_3: straight thrower, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RR_3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9"
+
+[arms.G1_SA_116]                       # slash many close open
+title = "SA_116: slasher, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SA_116.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_slash_close_open=0.9"
+
+[arms.G1_SK_117]                       # slash many close open
+title = "SK_117: slasher, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SK_117.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_slash_close_open=0.9"
+
+[arms.G1_RW_36]                       # direct many far open
+title = "RW_36: straight thrower, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RW_36.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_direct_far_open=0.9"
+
+[arms.G1_SB_117]                       # map many close wall
+title = "SB_117: pusher, many dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SB_117.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_map_close_wall=0.9"
+
+[arms.G1_MK_plain]                       # map many close wall
+title = "MK_plain: pusher, many dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MK_plain.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_map_close_wall=0.9"
