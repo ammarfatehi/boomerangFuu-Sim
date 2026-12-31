@@ -90,6 +90,20 @@ def test_each_box_pays_its_own_kill_only(monkeypatch):
     e.vec = vec
 
 
+@pytest.mark.parametrize("key,dashes,seconds,share", [("pace_many", 10, 20, 1), ("pace_many", 0, 20, 0), ("pace_few", 2, 20, 1), ("pace_few", 20, 20, 0), ("pace_few", 35 / 3, 20, .5), ("pace_many", 100, 200, 1), ("pace_few", 1, 1, 1), ("pace_many", 5, 20, .5)])
+def test_a_box_kill_pays_by_the_dashes_of_its_round(monkeypatch, key, dashes, seconds, share):
+    """D268: the rate counts, not the number, so a long round brings no more; without a kill dashes bring nothing."""
+    monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import AllenVecEnv
+    n = 2; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={"box_slash_close_open": .9, key: 1}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); on, no = np.ones(n, bool), np.zeros(n, bool)
+    def step(s, f=no):
+        e._apart[:, 0] = 3; return e._bias_pay(s, np.zeros_like(e.obs), up, np.ones((n, 1), bool), on, wh, f)[:, 0]
+    s = np.zeros((n, 6, 32), np.float32); s[:, 0, 13] = 1; got = 0.0
+    e._pace[:] = 0; got += step(s).sum(); assert (e._pace == 1).all()
+    e._pace[:] = (dashes, seconds * 60 - 1); assert got == 0
+    kill = np.zeros_like(s); kill[0, 0, 0] = 1; kill[0, 1, 6] = 1; x = step(kill, on); np.testing.assert_allclose(x, [.9 * share, 0], atol=2e-3); assert (e._pace == 0).all()
+    with pytest.raises(ValueError, match="name a box"): AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={key: 1})
+
+
 def test_a_missing_table_stops_the_run(monkeypatch, tmp_path):
     monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); monkeypatch.delenv("ALLEN_WALL_BUILD", raising=False); i, a, e = _room(BORDER); w = type("w", (), dict(seg_a=a, seg_dir=e / 10, seg_len=np.full(4, 10.0)))
     with pytest.raises(SystemExit, match="not there yet"): W.WallTable([i], [i["wh"]], [w])

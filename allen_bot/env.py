@@ -58,8 +58,9 @@ WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill af
 BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map") for r in ("far", "close") for p in ("open", "wall"))
 CHAIN, THROWN = 90, 180  # ticks: stuns this close together are one chain; a map kill this soon after one began with it
 PLACED = (*CLOSE, *WALLS, *BOXES)  # these need to know how far apart the two were a tick ago
-BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
+BIASES = ("disc_kill", "slash_kill", "parry", "throw", "dash", "slash", "near", "far", "combo", "back_kill", *PLACED, FALL, "stun", *RATES, *ONCE, "look", "cap", "fade", "pace_many", "pace_few")  # cap: the most any one of them brings (or costs) in a round; fade=1: they shrink with shaping_scale
 BIAS_NEAR, BIAS_FAR = 4.5, 8.0
+PACE = dict(pace_many=(0.0, 30.0), pace_few=(50.0, 20.0))  # D268: dashes a minute of this round, nothing at the first and all of it at the second: a BOXES kill pays by it. Pay for each dash made bots that dash 100 times a round and kill nobody
 MOVES_THAT_COST = OWN  # a price on what a bot does itself has no cap: it can always do without
 
 
@@ -197,6 +198,9 @@ class AllenVecEnv:
             from allen_bot.clipreward import ClipReward
             self.look = ClipReward(os.environ["ALLEN_CLIP_REWARD"], num_envs)
         self._clash = np.full((num_envs, 3), 1e6, np.float32)  # ticks since he was last stunned, and as that chain of stuns began: how far apart we were, the share of the wall
+        self._pace = np.zeros((num_envs, 2), np.float32)  # dashes and ticks of this round, for PACE
+        if set(self.bias) & set(PACE) and not set(self.bias) & set(BOXES):
+            raise ValueError("pace_many and pace_few weigh the pay of a box kill: name a box")
         self.sand = None
         if set(self.bias) & {*WALLS, *BOXES}:  # D263
             if learner_seats != 1 or self.active_players != 2:
@@ -768,6 +772,8 @@ class AllenVecEnv:
             if first.any():
                 self._clash[first, 1], self._clash[first, 2] = self._apart[first, 0], self.sand.share()[first, 2]
             self._clash[hit, 0] = 0
+        if any(k in b for k in PACE):
+            self._pace += np.stack([stats[:, 0, 13] * live, live], 1)
         if self.sand is not None and killed.any():  # before the places of this tick go in: what was so until the kill
             disc, far = killed[:, 0] & (stats[:, 1, 5] > 0) & ~self._was_back[:, 0], self._apart[:, 0]; slash, throw, wall = self.sand.share().T
             throw = np.where(self.sand.last(), wall, throw)  # hit him with the wall still between us, off another wall: then this wall was one to use
@@ -779,10 +785,14 @@ class AllenVecEnv:
                 bounced, back = self.vec.get_tick_extra()[:, 0, 6] > 0, self._was_back[:, 0]; kill = killed[:, 0]
                 how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6))
                 span = dict(far=np.clip((far - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - far) / 2.5, 0.0, 1.0)); by = self._clash[:, 0] <= THROWN; at = np.where(by, self._clash[:, 1], far)
-                span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
+                span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); fits = np.ones(self.N, np.float32)
+                for k, (lo, hi) in PACE.items():
+                    if k in b:
+                        fits *= np.clip((self._pace[:, 0] * 3600.0 / np.maximum(self._pace[:, 1], 300.0) - lo) / (hi - lo), 0.0, 1.0)  # as if a round had 5 s at least
+                behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
                 for k in BOXES:
                     if k in b:
-                        _, w, r, p = k.split("_"); add(k, (how[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0))[:, None])
+                        _, w, r, p = k.split("_"); add(k, (how[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0) * fits)[:, None])
             if "wall_bank" in b:
                 add("wall_bank", (disc * (self.vec.get_tick_extra()[:, 0, 6] > 0) * (0.5 + 0.5 * throw))[:, None])
         if "back_kill" in b or set(PLACED) & set(b):
@@ -836,7 +846,7 @@ class AllenVecEnv:
             if self.events is not None:
                 self.events.reset(fin)
             if self.sand is not None:
-                self.sand.reset(new); self._clash[new] = 1e6
+                self.sand.reset(new); self._clash[new] = 1e6; self._pace[new] = 0
 
     def _update_opp_cooldowns(self, obs_next: np.ndarray, fin: np.ndarray) -> None:
         if self.obs_version != 2:
