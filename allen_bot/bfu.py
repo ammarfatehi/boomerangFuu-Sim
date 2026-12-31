@@ -461,7 +461,8 @@ def start(a) -> int:
         sys.path.insert(0, str(HERE))
         import bfu_speedup
         old["alive"] = True  # it will train again: a plan that was done did not get the speedups that came since, and without them nothing starts
-        bfu_speedup.bring(m, r, sys.modules[__name__], say)
+        if f"bfu-{plan['name']}" in bfu_speedup.bring(m, r, sys.modules[__name__], say):
+            raise Bad(f"{folder} could not get the newest speedups (see above), so its new runs would be stopped as old code: take another name, with all the seeds in it")
     else:
         say(f"{folder} on the {m} gets {plan['commit']}")
         sys.path.insert(0, str(HERE))
