@@ -8,7 +8,7 @@ start all runs at once (`&`, or one job each), every one begins when a place is 
   python3 allen_bot/trainq.py take train|check NAME --pid PID [--total N] [-- the arguments of train_ppo]     waits for its turn (xs.sh does this). Prints how many processes it may use.
   python3 allen_bot/trainq.py give train|check --pid PID        done (a ticket also ends with its process)
 
-A machine has 2 places for trainings and 1 for the checks around them. A training starts when what it will take (`need`: by its workers and the nets in its pool, 4.3 GB with 7 bots, 6.7 with 46)
+A machine has 2 places for trainings and 1 for the checks around them. A training starts when what it will take (`need`: by its workers and the nets in its pool, about 4.2 GB; code whose workers keep the weights of their opponents, before cardplay.let_go: 4.3 with 7 bots, 6.7 with 46)
 fits into the free memory, less what the runs that go already will still take, and 1 GB of memory and swap stays over (Linux). And at least 90 s after the last one.
 (The first version asked for 4.5 GB whatever the run: on 2026-12-30 at 16:00 it let two leagues of 46 in, 13.4 GB, and WSL hung for 7 minutes.)
 Who is next: trials (1M decisions at most), then QUEUE_FIRST=1, then the folder that has fewer trainings running, then who came first.
@@ -31,7 +31,7 @@ SETTLE = 90  # s until a training has the memory it needs
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
 CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
 OVER = 1.0  # GB of memory and swap that have to stay free
-TRAINER, WORKER, NET = 1.85, 0.38, 0.0103  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers)
+TRAINER, WORKER, NET, GONE = 1.85, 0.38, 0.0103, 0.0007  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers); a net whose weights were let go
 
 
 def home() -> Path:
@@ -51,14 +51,20 @@ def free_gb() -> tuple[float, float]:
         return 999.0, 999.0
 
 
-def need(args: list[str]) -> float:
-    """GB a training with these arguments will take in all"""
+def lets_go(args: list[str]) -> bool:
+    """Whether the workers of this folder's code drop their opponents' weights (cardplay.let_go) in such a run. This file is also copied into older folders, so it looks at the code beside it."""
+    f = Path(__file__).with_name("cardplay.py")
+    return f.exists() and "def let_go(" in f.read_text(encoding="utf-8") and os.environ.get("ALLEN_CARD_PLAY", "1") != "0" and not {"--overlap", "--rewind", "--own-router", "--router-from", "--oracle-actor", "--no-rollout-workers"} & set(args)
+
+
+def need(args: list[str], net: float = NET) -> float:
+    """GB a training with these arguments will take in all. net: for each opponent's net in a worker; a past self ("self") always keeps its weights"""
     def after(flag):
         at = args.index(flag) + 1 if flag in args else len(args)
         return args[at:next((i for i in range(at, len(args)) if args[i].startswith("--")), len(args))]
     scripted = lambda x: x in ("mickbot", "juker", "jukers") or x.startswith(("aimbot:", "fighter:", "commit:"))
     w = after("--workers")
-    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (WORKER + NET * sum(not scripted(x) for x in after("--pool-ckpts")))
+    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (WORKER + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
 
 
 def own_args() -> list[str]:
@@ -197,7 +203,8 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     t0 = time.time()
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
     if kind == "train":
-        me["need"] = round(need(args or own_args()), 2)
+        args = args or own_args()
+        me["need"] = round(need(args, GONE if lets_go(args) else NET), 2)
     with locked():
         save(me)
     told = None

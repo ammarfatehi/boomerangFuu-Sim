@@ -29,6 +29,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
 
     torch.set_num_threads(nt)
     torch.distributions.Distribution.set_default_validate_args(False)
+    from allen_bot.cardplay import let_go, trim
     from allen_bot.env import AllenVecEnv
     from allen_bot.fastnet import attach
 
@@ -71,6 +72,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
                 for ck in spec["ckpts"]:
                     from allen_bot.snapshot import pool_member, self_net
                     pool.add_net(self_net(spec["self_sd"], env.obs_dim) if ck == "self" else pool_member(ck, obs_dim=env.obs_dim, device="cpu"))
+                    if spec.get("card") and ck != "self":  # cardplay.py will play it. One after the other: never all of them in memory
+                        let_go(pool.nets[-1])
             else:
                 pool.add_net(tmpl)
             if spec.get("weights"):
@@ -90,8 +93,9 @@ def _worker(conn, kw: dict, seed: int) -> None:
 
                 pool.record = _rec
             for n in pool.nets:
-                if isinstance(n, torch.nn.Module):
+                if isinstance(n, torch.nn.Module) and not getattr(n, "gone", False):
                     attach(n)
+            trim()
             env.pool, env.snapshot_prob = pool, float(spec["prob"])
             for e in range(env.N):
                 env._draw_opponents(e)
@@ -130,6 +134,9 @@ def _worker(conn, kw: dict, seed: int) -> None:
             card_keep = {k: shared_memory.SharedMemory(name=n) for k, (n, _, _) in arg["bufs"].items()}
             box = {k: np.ndarray(shape, dtype=dt, buffer=card_keep[k].buf)[slice(lo, hi) if k == "say" else slice(a, b)] for k, (_, shape, dt) in arg["bufs"].items()}
             box_nets, box_w = set(arg["nets"]), arg["widths"]
+            for k in box_nets:
+                let_go(pool.nets[k])
+            trim()
             conn.send(None)
         elif cmd == "rollout":  # D84: run T decisions with a local copy of the actor; results go to shared memory
             from allen_bot.lstm import Runner

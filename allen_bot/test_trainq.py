@@ -61,6 +61,16 @@ def test_a_big_league_needs_more_than_seven_bots():
     assert q.need(pool(46, 3).split()) < 4.5 and q.need([]) == q.need(["--workers", "6"]) > 4
 
 
+def test_workers_without_the_weights_need_less(tmp_path, monkeypatch):
+    """A worker with 46 bots: 800 MB with their weights, 359 without. Only where the code beside trainq.py does that, and the card plays."""
+    monkeypatch.delenv("ALLEN_CARD_PLAY", raising=False); a = pool(46).split()
+    assert q.lets_go(a) and 4 < q.need(a, q.GONE) < 4.4 and not q.lets_go([*a, "--overlap"]) and not q.lets_go([*a, "--rewind", "5"])
+    assert q.need(["--workers", "6", "--pool-ckpts", "self", "self"], q.GONE) == q.need(["--workers", "6", "--pool-ckpts", "a.pt", "b.pt"])
+    monkeypatch.setenv("ALLEN_CARD_PLAY", "0"); assert not q.lets_go(a); monkeypatch.delenv("ALLEN_CARD_PLAY")
+    monkeypatch.setattr(q, "__file__", str(tmp_path / "trainq.py")); assert not q.lets_go(a)
+    (tmp_path / "cardplay.py").write_text("def widths(net): pass\n"); assert not q.lets_go(a)  # trainq.py copied into an older folder
+
+
 def test_two_big_leagues_never_together(monkeypatch):
     """2026-12-30, 16:00: ST_1 and ST_2, 46 bots each, in 12 GB. The second came 90 s after the first, which had not taken all of its memory."""
     monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False); big, small = q.need(pool(46).split()), q.need(pool(7).split())
@@ -157,7 +167,7 @@ def test_the_one_who_waits_goes_when_its_owner_is_gone(tmp_path):
         if list(tmp_path.glob("train-*.json")): break
         time.sleep(0.1)
     s = subprocess.run([sys.executable, "-I", str(HERE)], env=env, capture_output=True, text=True).stdout
-    assert "waits    x" in s and "needed" in s and "6.8 GB, about" in s
+    assert "waits    x" in s and "needed" in s and "4.3 GB, about" in s
     owner.kill(); owner.wait()
     out, err = t.communicate(timeout=30)
     assert t.returncode == 1 and out.strip() == "0" and "x waits (train)" in err and not list(tmp_path.glob("train-*.json"))

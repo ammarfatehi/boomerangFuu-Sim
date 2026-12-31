@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 from multiprocessing.connection import wait
 
 import numpy as np
@@ -24,6 +25,27 @@ ROOM = 16  # opponents' rows come in steps of this
 
 def wanted(device) -> bool:
     return torch.device(device).type == "cuda" and os.environ.get("ALLEN_CARD_PLAY", "1") != "0"
+
+
+def plays(args, policy, device) -> bool:
+    """Whether a run with these arguments (train_ppo) has the card play for its workers. Known before the pool is made: the workers then keep no weights of the opponents."""
+    return wanted(device) and bool(args.rollout_workers) and args.workers > 1 and not (args.overlap or args.rewind or args.own_router or args.router_from or policy.oracle_actor)
+
+
+def let_go(net) -> None:
+    """An opponent in a worker whose moves come from the card: how it plays (its rules, its widths) stays, its weights go. They were 10 MB a net and worker (the weights, their
+    twin in Rust, a critic nobody asks), 2.6 GB for a league of 46. Asked all the same, such a net raises an error."""
+    if isinstance(net, torch.nn.Module):
+        net.fast, net.gone = None, True
+        for p in net.parameters():
+            p.data = torch.empty(0)
+
+
+def trim() -> None:
+    """What was let go goes back to the machine, not only to this process (Linux; elsewhere the system does as it likes)."""
+    if sys.platform == "linux":
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
 
 
 def widths(net) -> list[int]:

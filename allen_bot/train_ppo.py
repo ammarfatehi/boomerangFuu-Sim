@@ -26,7 +26,7 @@ import torch
 import torch.nn as nn
 
 from allen_bot import speedups
-from allen_bot.cardplay import widths
+from allen_bot.cardplay import plays as card_plays, widths
 from allen_bot.graphed import Later, Steps, Taped, fused, set_lr, wanted
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, AllenVecEnv
 from allen_bot.scenarios import scenario_jsons
@@ -1067,7 +1067,7 @@ def main() -> None:
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
                                 "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
-                                "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
+                                "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "card": card_plays(args, policy, device), "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
         else:
             env.pool, env.snapshot_prob = pool, args.snapshot_prob
         next_snap = args.snapshot_every
@@ -1167,8 +1167,7 @@ def main() -> None:
         saver = Saver(args.save_play, out.name, args.seed)
     if roll_mode:
         env.setup_rollouts(T, policy.mem_w, bool(args.rewind), 2 if args.overlap else 1)
-        from allen_bot.cardplay import wanted as card_wanted
-        if card_wanted(device) and not (args.overlap or args.rewind or args.own_router or args.router_from or policy.oracle_actor):
+        if card_plays(args, policy, device):
             env.play_on_card(policy)
         print(f"rollout workers: {args.workers} processes, the nets " + ("on the card, all matches at once" if env.card else "in each of them") + f", T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
