@@ -21,7 +21,9 @@ from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor, put_seat, put_shield
 from allen_bot.pushes import put_push
 from allen_bot.edges import put_edges
+from allen_bot.bodyroute import put_route
 from allen_bot.discway import put_way
+from allen_bot.zonenav import PATH_DIM
 from allen_bot.maptruth import RAYS, put_edge
 from allen_bot.memory import split_memory
 from allen_bot.menu import decode as decode_menu, holding
@@ -477,6 +479,10 @@ class SnapshotPool:
             q = np.nonzero(tru & sh[at])[0]
             f[q] = put_shield(f[q], raw[q], np.repeat(env.vec.get_shields(), K, axis=0)[q])
         feat[tru, :own] = f[tru]
+        ro = np.array([bool((getattr(n, "arch", None) or {}).get("route")) for n in self.nets])  # D272
+        if ro.any():
+            q = np.nonzero(tru & ro[at])[0]
+            feat[q, base - PATH_DIM:base] = put_route(feat[q, base - PATH_DIM:base], env.raw277[:, L:L + K].reshape(M, -1)[q], env.zonenav, ai[q], self.live_map, q, pb[q], mw[q])
         if feat.shape[1] > base:
             feat[tru, base:] = self.fe_t.rec_out[tru]
 

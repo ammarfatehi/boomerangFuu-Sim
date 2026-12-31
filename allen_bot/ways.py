@@ -3,6 +3,7 @@
 zonenav.py looks between its cells with a point: its way can lead into a corner or a gap where he sticks for good (walked out from random places: 4 to 6% of the ways on rooms, maze and square).
 Here two cells are neighbours only if a body gets from one to the other, and the next cell to walk to is one his body reaches from where he stands now. So each step makes the way that is left
 shorter by its own length, and he cannot get stuck or go in circles.
+D272: `route` is the same for the arrow to the enemy and to the area that stays (bodyroute.py), and the navigator's tables stand on these steps too (routes.py, body=True).
 
 Same cells as nav.py (1 unit, not over water). Gates stand where they are now, pots that are whole are walls. If that leaves no way: through the switch that opens one; then through pots."""
 from __future__ import annotations
@@ -23,6 +24,7 @@ STEPS = [(1, 0), (0, 1), (1, 1), (1, -1), (-1, 0), (0, -1), (-1, -1), (-1, 1)]  
 SAMPLE, LINE = np.linspace(0.0, 1.0, 13), np.linspace(0.0, 1.0, 25)
 WIN = np.stack(np.meshgrid(np.arange(-2, 3), np.arange(-2, 3), indexing="ij"), -1).reshape(-1, 2)
 SWITCH_REACH, INF = 1.4, np.float32(np.inf)
+POT, AHEAD = 4.0, 1.3  # `route`: a way through pots has to be this much shorter than the one around; so close in front of him there is something to slash
 GRAIN = 4  # places of discs are rounded to 1 / GRAIN: off by .177 at most
 REACH = PICKUP - 0.177
 
@@ -78,7 +80,7 @@ class Ways:
         self.org, self.shape = np.asarray(nav.org, np.float32), np.asarray(nav.shape, np.int64)
         self.dots = ((self.shape + 2) / FINE).astype(np.int64)
         self.has = np.array([f is not None for f in self.floors])
-        self.wet = np.zeros((len(self.floors), 2, *self.dots.max(0)), bool)
+        self.wet = np.zeros((len(self.floors), 1 + SHORE, *self.dots.max(0)), bool)
         for a in np.nonzero(self.has)[0]:
             self.wet[a][:, :self.dots[a][0], :self.dots[a][1]] = self._water(a)
 
@@ -99,16 +101,16 @@ class Ways:
         return i[..., 0], i[..., 1]
 
     def _water(self, a: int) -> np.ndarray:
-        """(2, x, y): where he falls, and that with SHORE around it"""
+        """(1 + SHORE, x, y): where he falls, and that with 1 .. SHORE dots around it"""
         from allen_bot.livemap import PLAYER_R, LiveMap
         n, p = self.dots[a], self._places(a).reshape(-1, 2)
         off, wall = LiveMap._around(SimpleNamespace(ai=np.array([a]), floors=self.floors), np.zeros(len(p), np.int64), p, PLAYER_R * 1.15)
         w = (off.sum(1) + (off[:, :1] & wall)[:, 1:].sum(1) > 8).reshape(n)  # LiveMap.over_hazard
         big = np.pad(w, SHORE)
-        return np.stack([w, np.any([big[SHORE + i:SHORE + i + n[0], SHORE + j:SHORE + j + n[1]] for i in range(-SHORE, SHORE + 1) for j in range(-SHORE, SHORE + 1)], 0)])
+        return np.stack([np.any([big[SHORE + i:SHORE + i + n[0], SHORE + j:SHORE + j + n[1]] for i in range(-k, k + 1) for j in range(-k, k + 1)], 0) for k in range(1 + SHORE)])
 
     def _falls(self, a, p: np.ndarray, near) -> np.ndarray:
-        """near: 0 = would he fall at p, 1 = is he about to. a: the map, or the map of each place"""
+        """near: 0 = would he fall at p, up to SHORE = is he that many dots from it. a: the map, or the map of each place"""
         return self.wet[(a, near, *self._dot(a, p))]
 
     def clear(self, ai, walls, rows, p, u, far) -> np.ndarray:
@@ -127,7 +129,8 @@ class Ways:
             q = np.repeat(np.arange(j.size), n)
             k = np.arange(len(q)) - np.repeat(np.cumsum(n) - n, n) + 1
             at = p[j[q]] + u[j[q]] * np.minimum(k * FINE, far[j[q]])[:, None]
-            free[j[q[self._falls(ai[j[q]], at, 1 - self._falls(ai[j], p[j], 1)[q].astype(np.int64))]]] = False  # who stands at the shore already may walk along it
+            near = sum(~self._falls(ai[j], p[j], k + 1) for k in range(SHORE)).astype(np.int64)  # who stands at the shore already may walk along it, but no nearer to the water (D272)
+            free[j[q[self._falls(ai[j[q]], at, near[q])]]] = False
         return free
 
     def straight(self, ai, walls, rows, me, off) -> np.ndarray:
@@ -156,11 +159,11 @@ class Ways:
             if self.has[a]:
                 p = P.reshape(-1, 2)
                 off, _ = LiveMap._around(SimpleNamespace(ai=np.array([a]), floors=self.floors), np.zeros(len(p), np.int64), p, 0.5)
-                can &= ~(off[:, 0] | self._falls(a, p, 1)).reshape(P.shape[:4]).any(-1)  # the middle of his body stays on the floor
+                can &= ~(off[:, 0] | self._falls(a, p, SHORE)).reshape(P.shape[:4]).any(-1)  # the middle of his body stays on the floor
             shapes = [q.get("shape", q) if q.get("blocks_movement", True) else None for q in mi.get("breakable_props") or []]
             x = self._places(a)
             touch = [None if s is None else _near(x[..., 0], x[..., 1], s) for s in shapes]
-            self.base[a] = (P, can, [None if s is None else self._shut(a, [s]) for s in shapes], np.any([self.wet[a, 1, :x.shape[0], :x.shape[1]]] + [_near(x[..., 0], x[..., 1], s) for s in still], 0), touch)
+            self.base[a] = (P, can, [None if s is None else self._shut(a, [s]) for s in shapes], np.any([self.wet[a, SHORE, :x.shape[0], :x.shape[1]]] + [_near(x[..., 0], x[..., 1], s) for s in still], 0), touch)
         return self.base[a]
 
     def _edges(self, a: int, gates: tuple, bits: int) -> tuple:
@@ -222,13 +225,32 @@ class Ways:
         return f
 
     def _disc(self, key: tuple, e: np.ndarray, q) -> np.ndarray:
-        """How far it is to a disc at q, and the nearest cell to it if he can't pick it up from any (else -1)"""
+        """How far it is to a disc at q, and the nearest cell to it if he can't pick it up from any (else -1). q a tuple (i0, i1, j0, j1): to any of these cells"""
+        if isinstance(q, tuple):
+            f = self.goals.get((key, q))
+            if f is None:
+                on = np.zeros(e.shape, bool)
+                on[q[0]:q[1] + 1, q[2]:q[3] + 1] = True
+                if not (on & (e > 0)).any():  # filled up by a gate (Square, always): the cells nearest to it
+                    i, j = np.indices(e.shape)
+                    d = np.where(e > 0, np.hypot(np.maximum(np.maximum(q[0] - i, i - q[1]), 0), np.maximum(np.maximum(q[2] - j, j - q[3]), 0)), np.inf)
+                    on = d <= d.min()
+                f = self._keep(self.goals, (key, q), (self._to(key, e, [(int(c), 0.0) for c in np.flatnonzero(on & (e > 0))]), -1), 32768)
+            return f
         k = (key, round(float(q[0]) * GRAIN), round(float(q[1]) * GRAIN))
         f = self.goals.get(k)
         if f is None:
             goal = self._goal(key, e, np.array(k[1:], np.float32) / GRAIN)
             f = self._keep(self.goals, k, (self._to(key, e, [g[:2] for g in goal]), goal[0][0] if goal and len(goal[0]) == 3 else -1), 32768)
         return f
+
+    def inside(self, a: int, me, cells: tuple, pb, mw) -> bool:
+        """Is he in one of these cells, or as near to them as one can get?"""
+        i, j = self.nav._cellij(a, me)
+        if cells[0] <= i <= cells[1] and cells[2] <= j <= cells[3]:
+            return True
+        key, e = self._edges(a, *self._now(a, pb, mw))
+        return bool(self._disc(key, e, cells)[0].reshape(e.shape[0] + 4, -1)[i + 2, j + 2] == 0)
 
     def _goal(self, key: tuple, e: np.ndarray, q: np.ndarray) -> list:
         """The cells to go to for a disc at q: those from which he reaches it; else those from which he can walk straight to it; else (it lies in the water) the nearest one."""
@@ -282,13 +304,47 @@ class Ways:
             todo = todo[~got]
         return u, far
 
-    def to(self, ai, me, q, pb, mw, walls, rows) -> tuple[np.ndarray, np.ndarray]:
+    def route(self, ai, me, q, pb, mw, walls, rows) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """D272: as `to` (q: places or tuples of cells), but through a pot where that is clearly shorter -> direction, length, is there something to slash right in front of him: a switch he needs or a pot"""
+        slash = np.zeros(len(ai), bool)
+        u, far = self.to(ai, me, q, pb, mw, walls, rows, slash)
+        some = np.array([m for m, a in enumerate(ai.tolist()) if self.nav.crates[a] and self._now(a, pb[m], mw[m])[1]], np.int64)
+        if some.size == 0:
+            return u, far, slash
+        b = self.no_pots(walls)
+        F, near = zip(*(self._disc(*self._edges(int(ai[m]), self._now(int(ai[m]), pb[m], mw[m])[0], 0), q[m]) for m in some))
+        u2, far2 = self._next(b, rows[some], ai[some], me[some], F)
+        k = np.isfinite(far2) & (np.array(near) < 0) & (far2 + POT < far[some])
+        u[some[k]], far[some[k]], slash[some[k]] = u2[k], far2[k], False
+        k = some[np.isfinite(far[some]) & ~slash[some]]
+        if k.size:
+            o = (rows[k], me[k, 0], me[k, 1], u[k, 0], u[k, 1], np.full(k.size, AHEAD, np.float32), BODY)
+            slash[k] = walls.cast(*o)[0] & ~b.cast(*o)[0]
+        return u, far, slash
+
+    def _now(self, a: int, pb, mw) -> tuple:
+        """How the gates and pots stand: ZoneNav._state"""
+        k = (a, pb.tobytes(), mw.tobytes())
+        return self.states.get(k) or self._keep(self.states, k, self.nav._state(a, pb, mw), 4096)
+
+    @staticmethod
+    def no_pots(walls):
+        """The same rows of the same maps with every pot broken"""
+        b = getattr(walls, "bare", None)
+        if b is None:
+            from allen_bot import fastpath
+            from allen_bot.livemap import LiveMap
+            b = walls.bare = LiveMap(walls.infos, walls.M)
+            if walls.fast is not None and b.fast is None:
+                fastpath.attach(b)
+        return b.sync(np.maximum(walls.ai, 0), walls.mw, np.ones((b.M, b.n_pr), np.float32))
+
+    def to(self, ai, me, q, pb, mw, walls, rows, slash=None) -> tuple[np.ndarray, np.ndarray]:
         """The way from me (K, 2) to a disc at q (K, 2) on maps ai (K,), gates mw and broken pots pb as they are now; walls: LiveMap, of which these are rows
-        -> direction (K, 2), length (K,): inf = no way"""
+        -> direction (K, 2), length (K,): inf = no way. slash (K,): set where he stands at the switch he needs"""
         st, F, near = [], [], np.zeros(len(ai), np.int64)
         for m, a in enumerate(ai.tolist()):
-            k = (a, pb[m].tobytes(), mw[m].tobytes())
-            s = self.states.get(k) or self._keep(self.states, k, self.nav._state(a, pb[m], mw[m]), 4096)
+            s = self._now(a, pb[m], mw[m])
             st.append(s)
             f, near[m] = self._disc(*self._edges(a, *s), q[m])
             F.append(f)
@@ -304,6 +360,8 @@ class Ways:
                     n = float(np.hypot(*off))
                     if n <= SWITCH_REACH and rest <= far[m] + SWITCH_REACH:  # he stands at it: towards it
                         u[m], far[m] = off / max(n, 1e-5), rest
+                        if slash is not None:
+                            slash[m] = True
         left = np.array([m for m in np.nonzero(~np.isfinite(far))[0] if st[m][1]], np.int64)
         if left.size:  # only pots shut him off: through them
             if self.bare is None or self.bare.M < left.size:
@@ -324,7 +382,7 @@ class Ways:
     def _by_switch(self, a: int, gates: tuple, bits: int, q) -> tuple:
         """For a disc behind a gate -> how far it is by way of a switch (as _to), [(where the switch is, how far it is from there)]"""
         key, e = self._edges(a, gates, bits)
-        k = ("switch", key, round(float(q[0]) * GRAIN), round(float(q[1]) * GRAIN))
+        k = ("switch", key, q) if isinstance(q, tuple) else ("switch", key, round(float(q[0]) * GRAIN), round(float(q[1]) * GRAIN))
         f = self.goals.get(k)
         if f is None:
             goal, stand = {}, []

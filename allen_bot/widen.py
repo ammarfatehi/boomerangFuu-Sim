@@ -122,6 +122,9 @@ if __name__ == "__main__":
     if sys.argv[3] == "map":  # OUT.pt IN.pt map: the same weights, from now on with the map as it really ends (D243). It plays a little differently at open borders until it has learned them
         src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.map_truth" not in src
         torch.save(src | {"actor_enc.map_truth": torch.tensor(1.0)}, sys.argv[1]); print("sees where the map ends:", sys.argv[1]); sys.exit()
+    if sys.argv[3] == "route":  # OUT.pt IN.pt route: the same weights, from now on the arrow to the enemy and the navigator only lead where his body fits (D272)
+        src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.body_route" not in src
+        torch.save(src | {"actor_enc.body_route": torch.tensor(1.0)}, sys.argv[1]); print("led only where its body fits:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "way":  # OUT.pt IN.pt way: the same weights, from now on the direction to its own disc is the way to walk there (D270). It plays differently from the start wherever a wall or water is between
         src = torch.load(sys.argv[2], map_location="cpu", weights_only=True); assert "actor_enc.true_inputs" in src and "actor_enc.disc_way" not in src
         torch.save(src | {"actor_enc.disc_way": torch.tensor(1.0)}, sys.argv[1]); print("shown the way to its disc:", sys.argv[1]); sys.exit()
