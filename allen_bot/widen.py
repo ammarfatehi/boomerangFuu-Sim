@@ -84,7 +84,9 @@ def add_edge(sd: dict) -> dict:
     """D264: the same net, told where each dash lands. The weights of the new inputs start at 0: move for move as before."""
     from allen_bot.edges import EDGE_W
     if "actor_enc.edge_input" in sd: raise ValueError("it is told already")
-    out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"; out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], EDGE_W)], 1); out["actor_enc.edge_input"] = torch.tensor(1.0)
+    out = {k: v.clone() for k, v in sd.items()}
+    for e in ["actor_enc."] + ["actor_enc.router.enc."] * ("actor_enc.router.head.weight" in sd):  # the auto router's net reads the same inputs
+        t = e + "trunk.0.weight"; out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], EDGE_W)], 1); out[e + "edge_input"] = torch.tensor(1.0)
     return out
 
 

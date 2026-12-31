@@ -182,7 +182,7 @@ def add(a, B) -> int:
 
 
 def sit(a, B, m: str, src: str, path: str, label: str, key: str, data: bytes, say) -> int:
-    code = subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=tar.gz", "HEAD", "allen_bot"], cwd=B.ROOT, capture_output=True, check=True).stdout
+    code = subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=tar.gz", "HEAD", "allen_bot", "sim_core"], cwd=B.ROOT, capture_output=True, check=True).stdout
     job = dict(id=key, label=label, net=f"~/.bfu/seat/{key}.pt", code="~/.bfu/seat/code.tar", character=a.character, commit=B.git("rev-parse", "--short", "HEAD"), source=f"{src}:{path}", register=not a.no_register)
     me = Path(__file__).read_bytes()
     if m == "pc":
@@ -190,11 +190,11 @@ def sit(a, B, m: str, src: str, path: str, label: str, key: str, data: bytes, sa
         d.mkdir(parents=True, exist_ok=True)
         for n, b in ((f"{key}.pt", data), ("code.tar", code), ("bfu_play.py", me)):
             (d / n).write_bytes(b)
-        r = subprocess.run([f"{GAME[m]}/.venv/Scripts/python.exe", "-W", "ignore", str(d / "bfu_play.py"), "seat", json.dumps(job)], cwd=GAME[m], capture_output=True, timeout=400, env={**os.environ, "PYTHONPATH": GAME[m], "OMP_NUM_THREADS": "1"})
+        r = subprocess.run([f"{GAME[m]}/.venv/Scripts/python.exe", "-W", "ignore", str(d / "bfu_play.py"), "seat", json.dumps(job)], cwd=GAME[m], capture_output=True, timeout=900, env={**os.environ, "PYTHONPATH": GAME[m], "OMP_NUM_THREADS": "1"})
     else:
         for n, b in ((f"{key}.pt", data), ("code.tar", code), ("bfu_play.py", me)):
             B.put(m, f"~/.bfu/seat/{n}", b)
-        r = B.on(m, f"cd {GAME[m]} && source {B.VENV[m]}/bin/activate && PYTHONPATH=. OMP_NUM_THREADS=1 python -W ignore ~/.bfu/seat/bfu_play.py seat {B.shlex.quote(json.dumps(job))}", t=400)
+        r = B.on(m, f"cd {GAME[m]} && source {B.VENV[m]}/bin/activate && PYTHONPATH=. OMP_NUM_THREADS=1 python -W ignore ~/.bfu/seat/bfu_play.py seat {B.shlex.quote(json.dumps(job))}", t=900)
     try:
         x = json.loads(B.text(r).strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -202,7 +202,9 @@ def sit(a, B, m: str, src: str, path: str, label: str, key: str, data: bytes, sa
     say(f"tried in {x['rounds']} rounds against a simple bot: won {x['won']}, {x['ms']} ms a decision (99 of 100 under {x['ms99']})")
     if x["problems"]:
         raise B.Bad("the bot plays wrongly, not put into the list: " + "; ".join(x["problems"]))
-    if x["ms"] > SLOW:
+    if x["slow"]:
+        say(f"SLOW: it runs on numpy, about ten times slower than it could: {x['slow']}")
+    elif x["ms"] > SLOW:
         say("SLOW: the game may stutter with it")
     if not job["register"]:
         return 0
@@ -276,6 +278,30 @@ def watch(minutes: float = 10) -> int:
 
 
 # ------------------------------------------------------------------------------------------------- where the game runs
+def library(src: Path, home: Path) -> Path:
+    """Our Rust code (sim_core/) compiled for this machine, for the bot's own use (rustcore.py): the game's simulator is that of main and has none of it. Built once for every
+    state of the code, one to three minutes; then it lies in ~/.bfu/lib."""
+    files = sorted(p for p in src.rglob("*") if p.is_file() and "target" not in p.relative_to(src).parts)
+    h = hashlib.sha256(sys.version.encode())
+    for p in files:
+        h.update(p.relative_to(src).as_posix().encode() + p.read_bytes().replace(b"\r\n", b"\n"))
+    made, ext = {"win32": ("sim_core.dll", ".pyd"), "darwin": ("libsim_core.dylib", ".so")}.get(sys.platform, ("libsim_core.so", ".so"))
+    lib = home / "lib" / f"{h.hexdigest()[:12]}{ext}"
+    if lib.exists():
+        return lib
+    lib.parent.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "PYO3_PYTHON": sys.executable, "PATH": f"{Path.home() / '.cargo/bin'}{os.pathsep}{os.environ['PATH']}"}
+    if sys.platform == "darwin":
+        env["RUSTFLAGS"] = "-C link-arg=-undefined -C link-arg=dynamic_lookup"  # Python's functions are found when it is loaded
+    r = subprocess.run([shutil.which("cargo", path=env["PATH"]) or "cargo", "build", "--release", "--manifest-path", str(src / "Cargo.toml"), "--target-dir", str(home / "lib/target")], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    if r.returncode:
+        raise OSError("the Rust code does not build: " + " / ".join([x for x in r.stderr.splitlines() if x.startswith("error")][:3] or r.stderr.splitlines()[-3:]))
+    part = lib.with_suffix(".part")
+    shutil.copyfile(home / "lib/target/release" / made, part)
+    os.replace(part, lib)
+    return lib
+
+
 def seat(j: dict) -> dict:
     home, key = Path.home() / ".bfu", j["id"]
     tag = hashlib.sha256(Path(os.path.expanduser(j["net"])).read_bytes() + j["commit"].encode()).hexdigest()[:6]
@@ -292,6 +318,12 @@ def seat(j: dict) -> dict:
     for f in new.rglob("*.py"):
         s = f.read_text(encoding="utf-8")
         f.write_text(re.sub(r"\ballen_bot\b", pack, s), encoding="utf-8", newline="\n")
+    slow = ""
+    try:
+        lib = library(tmp / "sim_core", home)
+        shutil.copyfile(lib, new / f"_sim_core{lib.suffix}")
+    except (OSError, subprocess.SubprocessError) as e:
+        slow = str(e)[-300:]  # it plays all the same
     npz = home / "models" / f"{key}.npz"
     npz.parent.mkdir(exist_ok=True)
     sys.path[:0] = [str(tmp), os.getcwd()]
@@ -305,7 +337,7 @@ def seat(j: dict) -> dict:
     x = trial(tried, tmp / "bots.json")
     f = home / "bots.json"
     d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"bots": []}
-    x.update(name=e["name"], others=any(b["id"] != key for b in d["bots"]))
+    x.update(name=e["name"], slow=slow or x["slow"], others=any(b["id"] != key for b in d["bots"]))
     if j["register"] and not x["problems"]:
         os.replace(part, npz)
         shutil.rmtree(out, ignore_errors=True)
@@ -362,7 +394,8 @@ def rounds(key: str) -> dict:
     from scripts.check_bot import Spy
     from tournament.backends import SimBackend
     from training.agents import load_agent
-    spy, be, won, n = Spy(load_agent(f"reg:{key}")), SimBackend(record_replays=False), 0, 0
+    bot = load_agent(f"reg:{key}")
+    spy, be, won, n = Spy(bot), SimBackend(record_replays=False), 0, 0
     for i, arena in enumerate(("rooms", "maze", "enclosed", "temple")):
         for me in (0, 1):
             seats = [spy, load_agent("bot:chaser")] if me == 0 else [load_agent("bot:chaser"), spy]
@@ -372,7 +405,8 @@ def rounds(key: str) -> dict:
     t = sorted(spy.times)
     # the game never opens a bot's folder by the name allen_bot: two bots would share it
     odd = [f"it loaded {m}" for m in sys.modules if m.split(".")[0] == "allen_bot"][:1]
-    return dict(rounds=n, won=won, ms=round(t[len(t) // 2], 1), ms99=round(t[int(len(t) * .99)], 1), problems=spy.problems[:3] + odd + (["it never moved"] if not spy.acts else []))
+    return dict(rounds=n, won=won, ms=round(t[len(t) * 3 // 4], 1), ms99=round(t[int(len(t) * .99)], 1), problems=spy.problems[:3] + odd + (["it never moved"] if not spy.acts else []),
+                slow="it does not find its compiled code" if getattr(bot, "fast", 0) is None else "")
 
 
 if __name__ == "__main__":

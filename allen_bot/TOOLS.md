@@ -18,6 +18,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | bring the game on the laptop up to date | `bfu game`; `bfu status` says which commit it has and when it is behind |
 | know who is in the league, or put a bot in | `bfu league`; `bfu league add NAME=laptop:~/.../net.pt --box "slash many close open"`. The list is `league.toml`; in a plan `[pool] league = 1` stands for everybody |
 | know whether a bot still plays its style after training | `bfu style NAME`: every saved net against its parent, and the strongest that keeps it |
+| get a new speedup into the trainings that already wait in line | `bfu speedup` (`bfu start` does it by itself) |
 | write a section into DESIGN_LOG.md | `bfu log "TITLE"` gives you the heading with a number nobody else gets |
 | all options of one of them | `bfu help start` |
 
@@ -55,6 +56,10 @@ The same plan again goes on where it broke off.
 Two trainings with the same settings end about 2.3 points apart by luck (66 runs of 30 kinds). That is in the margin, so one run against one run shows nothing under 6.5 points; three against three, 3.6; six against six, 2.4.
 "CAN'T TELL" means just that: not "no difference", and not "a little better".
 
+## Speedups reach every training
+A change that makes something faster and leaves the results as they are is ONE commit, with `LEVEL = N` in `speedups.py`, `## Speed N` in DESIGN_LOG.md and the last line `Speedup: N`. Merge it, push it, run `bfu speedup`.
+Trainings that wait in line then get this commit and nothing else of the newer code, so a comparison keeps its recipe; what trains goes on as it is. After that no training starts on older code on that machine.
+
 ## What bfu uses, and what stays by hand
 | File | What it is |
 |---|---|
@@ -68,6 +73,8 @@ Two trainings with the same settings end about 2.3 points apart by luck (66 runs
 | `quickexam.py`, `avgnet.py` | the exam against the submitted bots, and the mean of a run's last nets |
 | `loop.sh`, `rwq.sh` | the league loop of D213 with randomly paid bots |
 | `ideas.py`, `IDEAS.md` | every idea of Allen's is a row before any work |
+| `bottest.py` | how long the match bot thinks, and whether two versions decide the same in the same recorded rounds |
+| `fastbot.py` | the match bot on the compiled code, by itself wherever that is there; `ALLEN_BOT_NUMPY=1`: without. `bfu play` and `bfu add` take the compiled code along |
 | `speedtest.py`, `speedups.py` | how fast a training is, and that a folder has the newest speedups |
 
 The queue scripts of December (`tsq.sh`, `wsq.sh`, `lstmtrain.sh`, `league.sh` and 29 others) are gone, because they kept being copied with their old settings. To look one up: `git show 99170c8:allen_bot/tsq.sh`.

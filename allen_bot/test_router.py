@@ -103,3 +103,20 @@ def test_a_taught_router_goes_in_as_it_is(tmp_path):
     torch.save({"kind": "inside", "router": {}, "net": "x"}, tmp_path / "i.pt")
     import pytest
     with pytest.raises(ValueError): taught(b.actor_enc.router, str(tmp_path / "i.pt"))
+
+
+def test_a_bot_with_a_router_has_the_standard_inputs_too(tmp_path):
+    """D269: from scratch, taught later, and with a router taught by rated places; the match bot says the same."""
+    from allen_bot import standard as S, submission_v2 as M; from allen_bot.edges import EDGE_AT, EDGE_W; from allen_bot.features import SEAT_AT; from allen_bot.pushes import PUSH_AT; from allen_bot.router import taught
+    old = _net(w=8, seer=32); new = AllenPolicy.from_checkpoint(S.taught(old.state_dict()), obs_dim=D, critic_priv_dim=PRIV_TOTAL_DIM); assert not S.missing(new.state_dict()) and new.router
+    o = torch.randn(6, D); quiet = [SEAT_AT, *PUSH_AT, *range(EDGE_AT, EDGE_AT + EDGE_W)]; o[:, quiet] = 0; loud = o.clone(); loud[:, quiet] = 1; st = lambda p: torch.zeros(2, 6, p.mem_w)
+    for x in (o, loud): torch.testing.assert_close(old.actor_enc.router.step(o, st(old)[..., 16:])[0], new.actor_enc.router.step(x, st(new)[..., 16:])[0], atol=1e-5, rtol=0)  # as before until it learns
+    fresh = AllenPolicy(obs_dim=D, critic_priv_dim=PRIV_TOTAL_DIM, **{**old.arch, "seat": True, "push": True, "edge": True, "clock": True, "map": True}); r = fresh.actor_enc.router
+    assert r.enc.trunk[0].in_features == fresh.actor_enc.trunk[0].in_features and hasattr(r.enc, "edge_input")
+    with torch.no_grad(): r.enc.trunk[0].weight[:, -EDGE_W:].normal_(); r.head.weight.normal_()
+    assert (r.step(o, st(fresh)[..., 16:])[0] - r.step(loud, st(fresh)[..., 16:])[0]).abs().max() > .01  # it does hear them
+    sd = fresh.state_dict(); np.savez(tmp_path / "n.npz", **{k: v.numpy() for k, v in sd.items() if k.startswith(("actor_enc.", "actor_heads."))}); b = M.AllenBotV2(tmp_path / "n.npz")
+    for x in loud: b._hc_place = None; np.testing.assert_allclose(b._place(x.numpy()), r.head(r.core(r.enc(x[None])[None], torch.zeros(2, 1, 8))[0][0])[0].detach(), atol=2e-3)
+    a, c = _net(seer=32), AllenPolicy(obs_dim=D, critic_priv_dim=PRIV_TOTAL_DIM, **{**_net(seer=32).arch, "seat": True, "push": True, "edge": True})
+    torch.save({"kind": "own", "router": a.actor_enc.router.state_dict(), "net": "x"}, tmp_path / "r.pt"); taught(c.actor_enc.router, str(tmp_path / "r.pt"), sharp=1.0, unheard=(SEAT_AT, *PUSH_AT))
+    for x in (o, loud): torch.testing.assert_close(a.actor_enc.router.step(o, None)[0], c.actor_enc.router.step(x, None)[0], atol=1e-5, rtol=0)

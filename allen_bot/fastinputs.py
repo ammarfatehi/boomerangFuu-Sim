@@ -8,17 +8,15 @@ import os
 
 import numpy as np
 
+from allen_bot.rustcore import core
+
 F = np.float32
 
 
 def available() -> bool:
     if "0" in (os.environ.get("ALLEN_FAST_FEATS", "1"), os.environ.get("ALLEN_FAST_PATH", "1"), os.environ.get("ALLEN_FAST_INPUTS", "1")):
         return False
-    try:
-        from bfu_sim import _sim_core
-    except Exception:
-        return False
-    return hasattr(_sim_core, "AllenInputs")
+    return hasattr(core(), "AllenInputs")
 
 
 def _tables() -> dict[str, np.ndarray]:
@@ -32,7 +30,7 @@ class Fast:
     __slots__ = ("core", "with_rec")  # no __dict__: midstart looks for arrays there
 
     def __init__(self, fe, rec, live, walls) -> None:
-        from bfu_sim._sim_core import AllenInputs
+        AllenInputs = core().AllenInputs
         fix = fe.fix
         self.with_rec = rec is not None
         if fix is not None:
@@ -50,7 +48,7 @@ class Fast:
             raise ValueError("fastinputs: attached with a RecallTracker, called without it (or the other way round)")
         alive = np.ones(M, bool) if alive is None else c(alive, bool)
         side = np.zeros((M, 11), F) if side is None else c(side, F).reshape(M, 11)
-        out, more = self.core.transform(obs, c(wh, F).reshape(M, 2), alive, c(ai, np.int64), c(centers, F).reshape(M, 2), side, None if held is None else c(held, bool))
+        out, more = self.core.transform(obs, c(wh, F).reshape(M, 2), alive, np.zeros(M, np.int64) if ai is None else c(ai, np.int64), c(centers, F).reshape(M, 2), side, None if held is None else c(held, bool))
         fe.raw = obs
         if more is not None:
             fe.raw, rec, fe.can_slash, fe.can_throw = more
@@ -72,7 +70,7 @@ class FastRecall:
     __slots__ = ("core",)
 
     def __init__(self, rec) -> None:
-        from bfu_sim._sim_core import AllenRecall
+        AllenRecall = core().AllenRecall
         self.core = AllenRecall(rec.M, rec.dt, vars(rec))
 
     def update(self, raw, held, wh, alive) -> np.ndarray:

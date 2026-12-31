@@ -1165,8 +1165,10 @@ def main() -> None:
         rated = Rated()
     coach, place_stats = None, {}
     if args.router_from:
+        from allen_bot.features import SEAT_AT
+        from allen_bot.pushes import PUSH_AT
         from allen_bot.router import taught
-        taught(policy.actor_enc.router, args.router_from); print(f"auto router: taught by rated places, fixed ({args.router_from})", flush=True)
+        taught(policy.actor_enc.router, args.router_from, unheard=(*[SEAT_AT] * args.seat_input, *PUSH_AT * args.push_input)); print(f"auto router: taught by rated places, fixed ({args.router_from})", flush=True)
     elif args.own_router:
         from allen_bot.router import Coach
         coach = Coach(policy.actor_enc.router, T, args.gamma, args.goal_ent)

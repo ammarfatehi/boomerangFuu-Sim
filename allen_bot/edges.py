@@ -60,10 +60,15 @@ class Field:
         return self.d[j, m, i[:, 1], i[:, 0]]
 
 
+def field(walls) -> Field:
+    """The Field of a LiveMap, made when somebody first asks (a tenth of a second or two)"""
+    if getattr(walls, "edge_field", None) is None: walls.edge_field = Field(walls)
+    return walls.edge_field
+
+
 def near(walls, rows, p, lo, hi, border, begun) -> np.ndarray:
     """(K,) 1 = at the drop or the border that kills now, 0 = REACH or more away"""
-    if getattr(walls, "edge_field", None) is None: walls.edge_field = Field(walls)
-    f, m = walls.edge_field, walls.ai[rows]; d = f.at(0, m, p)
+    f, m = field(walls), walls.ai[rows]; d = f.at(0, m, p)
     d = np.minimum(d, np.where(begun, np.clip(np.minimum(p - lo, hi - p).min(-1), 0, REACH), np.where(border, f.at(1, m, p), REACH)))
     return (1.0 - d / REACH).astype(np.float32)
 
@@ -73,6 +78,7 @@ def edge_numbers(walls, rows, me, foe, there, lo, hi, border, begun) -> np.ndarr
     from allen_bot.dashahead import paths
     R = len(rows)
     if R == 0: return np.zeros((0, EDGE_W), np.float32)
+    if getattr(walls, "fast", None) is not None and walls.fast.falls: return walls.fast.edges(walls, rows, me, foe, there, lo, hi, border, begun)
     line, wet = paths(walls, rows, me, foe, there); x = np.concatenate([line[:, LOOK], line[:, -1:]], 1).astype(np.float32); n = x.shape[1]; q = np.repeat(np.arange(R), 8 * n)
     v = near(walls, rows[q], x.reshape(-1, 2), lo[q], hi[q], border[q], begun[q]).reshape(-1, n)
     return np.concatenate([np.where(wet, 1.0, 0.8 * v[:, -1]).reshape(R, 8), v.max(1).reshape(R, 8)], 1).astype(np.float32)

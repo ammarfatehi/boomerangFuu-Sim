@@ -11,7 +11,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-MOST = 8 if sys.platform == "darwin" else 1 << 30  # rows: above this torch is faster on the Mac (Apple's matrix unit)
+MOST = 8 if sys.platform == "darwin" else 1 << 30  # rows: above this torch is faster on a Mac whose simulator cannot use Apple's matrix unit yet (`AllenNet.blas`)
+BLAS = int(os.environ.get("ALLEN_NET_BLAS", "8"))  # Mac: rows from which on the dense layers use it; 0: never
 
 
 def available() -> bool:
@@ -71,6 +72,8 @@ class FastNet:
                               F.PATH_START, F.PATH_DIM, *((F.TOTAL_FEAT_DIM_PATH, REC_ME, REC_OPP, REC_DISC) if rec else (0, 0, 0, 0))],
                              _mat(e.self_enc[0]), ent(e.opp_enc), ent(e.disc_enc), pic(g.near, g.near_fc, NEAR_N), pic(g.far, g.far_fc, FAR_N), [_mat(m) for m in e.trunk[0::2]], core,
                              [_mat(m) for m in p.actor_heads], self.n_extra, *([res] if res else []))
+        if BLAS and hasattr(AllenNet, "blas") and self.core.blas(BLAS):
+            self.most = 1 << 30
 
     def run(self, obs: torch.Tensor, state: torch.Tensor | None = None) -> tuple[list[torch.Tensor], torch.Tensor | None]:
         """What the heads say, before the rules of the menu; and the new memory."""
