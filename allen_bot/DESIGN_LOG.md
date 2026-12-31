@@ -5547,6 +5547,22 @@ Reported beside it: the same on Maze, rounds won against ALW_1 (GA_pat 10%, SK_1
 **Runs, laptop, `bfu-edg`, one seed each, one after the other:** EM_1 = PC_s55, 4M, six maps with Rooms and Square twice, half its time against MK_push, the rest the usual six. EDGE_1 = MK_push, 10M, six maps, pay unchanged (a map kill 1.0, any other .1), `--pool-live` against 41 bots (the 44 of D234 without the three tournament bots) + GP_far + EM_1.
 **Marks, before the runs:** EM_1 on Rooms + Square against MK_push (PC_s55: 0 of 96): 25% or more = it learned to defend; against PC_s55 on six maps 45% or more = nothing lost. EDGE_1 against the tournament bots, the same 60 rounds each as MK_push (a draw = half: Ammar 42%, Ian 11%, Chiraag 24%, mean 26%): 36% or more on average = better. One seed: a sign, not a proof.
 
+### D264, results (2026-12-31)
+**EM_1, the main bot after 4M** (average of 3M and the end; wins, draws not counted): against MK_push on Rooms + Square 59% (PC_s55 1%), on six maps 70% (27%); against PC_s55 56%, 15% draws. Falls or border deaths a round against MK_push on Rooms + Square: 16 of 93, was 282 of 287. **Both marks passed.** No twin without the input, so input or practice against MK_push: not known.
+**EDGE_1, MK_push after 10M on the league** (average of 8M, 9M, end; a draw = half): in training against the 43 from 38% (1M) to 60% (9.5M).
+
+| draw = half | MK_push | EDGE_1 | PC_s55 |
+|---|---|---|---|
+| Ammar, 60 rounds | 42% | 55% | 91% |
+| Ian, 60 | 11% | 26% | 53% |
+| Chiraag, 60 | 24% | 48% | 69% |
+| **mean** | **26%** | **43%** | 71% |
+| ten of our bots neither has met (T6 six, TH_s4, GA_far, KC_s5, RE_many), 720 | 34% | **60%**, better against 10 of 10 | |
+| of its wins there, by water, cliff, border or gate | 118 of 170 (69%) | 100 of 352 (28%) | |
+| own deaths that way there | 104 of 720 | 51 of 720 | |
+
+**Mark (36%) passed.** It did not learn more map kills (118 -> 100), it learned to win by discs and slashes as well: as a practice bot "kills with the map" it is less of a kind than MK_push. EM_1 is still ahead of it (EDGE_1 wins 45%, 19% draws; MK_push 11%). Gate passed. Nets on the laptop: `~/src/bfu-edg/n/EM_1.pt`, `EDGE_1.pt`.
+
 ## D265 (2026-12-30): One command, bfu, to train, look, judge and play; the old launch scripts are gone
 
 Allen: "are there things that should really be made as scripts, things that we do often [...] so that it can consistently be done both quickly and correctly", then "Build all four", and "maybe we should delete some stuff or rename some stuff or abstract some stuff just to make sure that we use the scripts and don't try to hack it".
