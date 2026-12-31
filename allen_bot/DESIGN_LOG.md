@@ -5901,6 +5901,28 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 **Marks, before the runs.** Scored as L80, NL, NT: practice six and exam three, 240 rounds each, seed 9900000. Staying on the enemy beats a learning router if it is 3.5 or more above NL in the mean of both; it goes into the real recipe in place of NT if it is 3.5 or more above NT, or level with it (simpler) and not more than 1 under L80's 75.9.
 **Old navigator on purpose:** the Quality session is repairing the arrow and the routes; NL and NT ran on the old ones, so these runs do too.
 
+**Result (2026-12-31), scored as said above, 240 rounds a pairing, the same rounds for all:**
+| | seeds 7, 8, 9 | practice six | exam three | mean |
+|---|---|---|---|---|
+| L80, no router | 76.0 75.9 75.9 | 88.5 | 63.3 | 75.9 |
+| NL, learns along | 74.6 68.9 72.6 | 88.5 | 55.6 | 72.0 |
+| NT, taught, 13 places | 80.0 81.4 73.3 | 91.9 | 64.6 | 78.2 |
+| **ES, always the enemy** | 76.0 69.3 72.3 | 89.0 | 56.1 | **72.5** |
+| **ED, the enemy, or its own disc when it has none** | 79.0 72.0 81.1 | 91.0 | 63.8 | **77.4** |
+- **ES fails:** level with the learning router, 5.7 under NT. **ED passes:** 5.4 above NL, level with NT (-.8), simpler, not under L80. **ED takes NT's place in the real recipe.**
+- **Still open: no router is shown to beat having none.** NT is 2.3 and ED 1.5 above L80, and luck between two threes is about 3.5.
+- ES loses most against Ammar (70 against 84): slashed in 22% of the rounds there, ED in 12%.
+**Raised so, or played so? The routers of ES and ED differ in one tensor, so each net also played with the other's** (same rounds; +- is the luck of the rounds only, not of the training):
+| | seeds 7, 8, 9 | mean |
+|---|---|---|
+| ES sent to enemy-or-disc, minus its own way | +.9 +.1 -.2 | +.3 +- .6 |
+| ED its own way, minus always the enemy | +2.9 +.8 +1.6 | **+1.8 +- .9** |
+| both sent to always the enemy: raised on ED minus raised on ES | +.1 +1.9 +7.2 | +3.1 +- 1.5 |
+- **ES has learned to ignore the arrow:** it never changed while it learned, so sending the net to its disc now changes nothing. ED uses it, and that is worth about 2 points in play.
+- The rest of the gap, about 3, comes from how it was raised, but one seed of three carries most of it: ANALYSIS (medium), could be luck of the training.
+- **So for Allen's question:** changing targets is not bad. The one change that is needed is "fetch your disc when you have none". The learning router was bad because it hardly learned, not because it changed.
+Scored with the quick exam of Speed 15: 480 of 480 rounds the same as with the old one (NT_7 against ns_s2 and Self-play A). `plan router3` says "stopped by hand": only its own slow scoring was stopped, all six trainings are whole.
+
 ## Speed 12 (2026-12-31): no waiting for trials, a wrong plan ends in seconds, and a training on the PC takes a quarter less memory (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
 | | before | now |
 |---|---|---|
