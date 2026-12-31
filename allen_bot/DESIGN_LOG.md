@@ -5314,6 +5314,13 @@ Allen: "how can we force exploration even more?", literature first, then "ok".
 - *At 20M:* in if the exam mean is 5 or more ahead over the two pairs and ahead in both. Between 0 and 5, or ahead in one pair only: a third pair (seed 9), in at 4 or more over the three. Otherwise out. With exam seeds 3 apart (K2_s4 to s6) luck alone reaches 5 about one time in twenty, and a true gain of 5 is seen only about half the time: a small gain can be missed here.
 **When:** now, on the laptop (Allen gave it back on Dec 30): `~/src/bfu-walk` at 9ab418a, `walk_all.sh`. All four stop at 6M on the schedule of 20M (`--stop-at`); the first look is 240 rounds against each practice bot (without aimbot), the exam only reported.
 **Caught before the runs:** the gate before the run could not load its stand-in net: that older net has no menu but got the mark `walk_hold`. In warn mode the run would have gone on without its check. Fixed with a test; a broken check now stops this job.
+**First look at 6M (240 rounds a pairing): out by the mark.** Practice bots, held 78.0 and 82.6 (mean 80.3), plain 84.6 and 86.6 (85.6): 5.3 behind. Exam, only reported: held 49.4, 43.8, plain 54.0, 51.7. All four gates passed.
+**Why:**
+- Not the holding itself: the held nets play the same without it (80.3), the plain ones lose 1.1 with it (84.5). The training went worse.
+- The held nets hardly try anything any more: entropy over all decisions, counted as if each were free, .05 and .15 against .67 and .56.
+- ANALYSIS, fairly sure: with a walk under way the 17 walks counted as one choice, also for the entropy bonus. So the spread of directions was paid in about one walking decision of eight, and the net settled early. A test of "explore in stretches" with the pay for exploring cut is not a fair one. Also seen: a learning rate about 1.6 times higher, because the KL is averaged with decisions that cannot move.
+**Second try, one change:** the entropy bonus counts all 53 moves at every decision. Two held nets, seeds 7 and 8, against the same plain ones (their code path is unchanged), 6M, the same rounds.
+**Mark, before the run:** the mean against the practice bots above 85.6, or held walking is closed. Cause check: entropy as if free at least .4, else the change did not do what it is for.
 
 ## D256 (2026-12-30): the two "many dashes, up close" boxes, with the recipe of D250 (row 145; Allen: "go")
 **Recipe:** a start that already makes some of these kills, enemies against whom the pay comes in (counted first), a price only below that pay, then the marks.

@@ -225,11 +225,12 @@ def walk_on(move, logits, kept, left, hold: int):
 
 
 def walked_on(logits, move, free, logp, entropy):
-    """Log-prob and entropy of the 53 where a walk may be under way: with free False all walks are one choice, "go on". logits: normalized (Categorical.logits)."""
+    """Log-prob and entropy of the 53 where a walk may be under way: with free False all walks are one choice, "go on". logits: normalized (Categorical.logits).
+    The entropy stays that of all 53 (D253): it is only the bonus for staying random. Counted as one choice, the direction earned it in one decision of eight, and held nets stopped trying anything (.05 to .15 against .6)."""
     import torch
     g = logits[:, :GO]
     go = torch.logsumexp(g, -1)
-    return torch.where(free | (move >= GO), logp, go), torch.where(free, entropy, entropy + (g.exp() * g).sum(-1) - go.exp() * go)
+    return torch.where(free | (move >= GO), logp, go), entropy
 
 
 GROUPS = [(0, 17), (17, 25), (25, 33), (33, 51), (51, 52), (52, 53)]  # D192: go (16 directions or stand), dash, slash, throw, charge, recall

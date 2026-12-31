@@ -74,7 +74,7 @@ def test_the_first_move_of_a_round_is_free_and_one_decision_changes_nothing():
         assert d.tolist() == [k, 30 + k] and free.all()
 
 
-def test_log_prob_and_entropy_are_those_of_a_menu_with_one_walk():
+def test_log_prob_is_that_of_a_menu_with_one_walk_and_the_entropy_of_all():
     torch.manual_seed(0)
     lg = torch.randn(400, N_MOVES, dtype=torch.float64) * 3
     lg = lg.masked_fill(torch.rand_like(lg) < 0.4, -1e8)
@@ -89,7 +89,7 @@ def test_log_prob_and_entropy_are_those_of_a_menu_with_one_walk():
     a = full.sample()
     lp, en = joint_logp_entropy([full, *rest], torch.stack([a, *(torch.zeros_like(a),) * 3], -1), free)
     assert torch.allclose(lp, torch.where(free, full.log_prob(a), one.log_prob((a - GO + 1).clamp_min(0))))
-    assert torch.allclose(en, torch.where(free, full.entropy(), one.entropy()))
+    assert torch.allclose(en, full.entropy())  # D253: the bonus for staying random is paid at every decision
     (lp.sum() + en.sum()).backward()
     assert torch.isfinite(lg.grad).all()
 
