@@ -5990,3 +5990,13 @@ The recorded step ends where the step job by job ends, to 1e-4 of the way learne
 **Tests play against the compiled Mick and Juker**, as every training does (`ALLEN_RUST_BOTS=1` in `conftest.py`; `test_rust_bots.py` still holds them against the Python ones).
 `bfu status` now says what a check waits for.
 **A mistake on the way:** the switch for the tables was first called `KEEP`, the name of the head start in `goals.py`, and would have changed which places a bot chooses. `test_only_places_there_are_and_the_head_start` found it.
+
+## Speed 15 (2026-12-31): the last check and the exams of router bots play many rounds at once too, and the places cost a third less in training
+**What took the time:** the quick exam (`quickexam.py`) did not know bots that choose where to walk (`--goals`, `--own-router`, `--seer`, `--dash-ahead`). It said "plays one row at a time", and all their rounds went through the slow match bot, in the last check of every training and in every exam. And in training, `goals.refresh` asked for each of 13 places by itself whether a crate stands in the way.
+| laptop | before | now |
+|---|---|---|
+| last check of a router bot (ROUTER_1, 400 rounds, 4 processes; one run each) | 297 s, 574 s of cores | 126 s, 234 s of cores |
+| the places of 128 players, a decision | 9.6, 9.1 ms | 6.4, 6.3 ms |
+| a step of a training environment of a router bot, 128 matches | 26.3, 26.0 ms | 22.9 ms |
+**The same?** The check plays 48 of its rounds in the real harness as well: 48 of 48 the same, and its verdict is the same as the old way's (.208 against .207). `test_router_bots_play_the_rounds_of_the_harness`: made-up nets with an auto router, a prediction net, dash inputs and a router with a memory, sampled and greedy: winner and length of every round as in the harness. `test_a_crate_in_the_way_is_the_same_for_one_place_and_for_all`: the crate question against the old formula, 4,000 spots a map.
+**What is left in that check:** the 48 rounds in the harness, one at a time in numpy, on purpose: they show that the fast code is right.

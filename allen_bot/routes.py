@@ -326,12 +326,15 @@ class Routes:
         return self.of[c, ij[:, 0].clip(0, self.shape[0] - 1) * self.shape[1] + ij[:, 1].clip(0, self.shape[1] - 1)]
 
     def crate_ahead(self, me, to, pb) -> np.ndarray:
-        """Is a crate that still stands on the first 2 units of the way there. me, to (B, 2), pb (B, props) 1 = broken."""
-        hit = np.zeros(len(me), bool)
-        v = to - me; l = np.linalg.norm(v, axis=-1); u = v / np.maximum(l, 1e-6)[:, None]
+        """Is a crate that still stands on the first 2 units of the way there. me (B, 2), to (B, 2) or (B, G, 2): G places at once, pb (B, props) 1 = broken."""
+        if to.ndim == 2:
+            return self.crate_ahead(me, to[:, None], pb)[:, 0]
+        v = to - me[:, None]; l = np.linalg.norm(v, axis=-1); u = v / np.maximum(l, 1e-6)[..., None]; hit = np.zeros(l.shape, bool); far = np.minimum(2.0, l)
         for c, r, k in self.crates:
-            w = c - me; along = (w * u).sum(-1); side = np.abs(w[:, 0] * u[:, 1] - w[:, 1] * u[:, 0])
-            hit |= (along > -0.2) & (along < np.minimum(2.0, l) + r) & (side < r + 0.9 * PLAYER_R) & ~(pb[:, k] > 0.5)
+            w = c - me; i = np.nonzero(~(pb[:, k] > 0.5) & (np.abs(w).max(-1) < 2.1 + 2 * r + PLAYER_R))[0]  # only who is near it: one further away is out of reach either way
+            if len(i):
+                x, y, a, b = w[i, 0, None], w[i, 1, None], u[i, :, 0], u[i, :, 1]; along = x * a + y * b
+                hit[i] |= (along > -0.2) & (along < far[i] + r) & (np.abs(x * b - y * a) < r + 0.9 * PLAYER_R)
         return hit & (l > 1e-3)
 
 

@@ -83,6 +83,26 @@ def test_the_rounds_are_those_of_the_harness(harness, exact):
     assert quick(who, jobs, 7, exact) == old
 
 
+@pytest.fixture(scope="module")
+def routed(nets, tmp_path_factory):
+    """Bots that choose where to walk, with an auto router and a prediction net of their own; one is also told where a dash ends, and its router remembers"""
+    from allen_bot.test_fastbot import with_places
+    d, who = tmp_path_factory.mktemp("routed"), {"a": ("net", nets["a"], False), "mick": ("bot", "mick")}
+    for seed, name in enumerate(("router", "router_all")):
+        S.export(with_places(d, name, 11 + seed), str(d / f"{name}.npz"))
+        who[name], who[name + "@g"] = ("net", str(d / f"{name}.npz"), False), ("net", str(d / f"{name}.npz"), True)
+    jobs = [(x, y, k, 7000 + 11 * k + 100 * i) for i, (x, y) in enumerate((("router", "mick"), ("router_all", "a"), ("router_all@g", "router"))) for k in range(i, 12, 3)]
+    return who, jobs, by_harness(who, jobs)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_router_bots_play_the_rounds_of_the_harness(routed, exact, capsys):
+    """Speed 15: they played one row at a time, 400 rounds of a check and all of an exam"""
+    who, jobs, old = routed
+    assert len({t for _, t in old.values()}) > 8 and quick(who, jobs, 5, exact) == old
+    assert "one row at a time" not in capsys.readouterr().out
+
+
 def test_a_net_with_a_part_that_is_not_ported_plays_alone(nets, capsys):
     who = {"a": ("net", nets["a"], False), "alone": ("net", nets["alone"], False)}
     jobs = [("alone", "a", k, 900 + k) for k in range(2)]

@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from allen_bot import goals as G
+from allen_bot.nav import PLAYER_R
 from allen_bot.recall import DASH_W, GOAL_W, REC_W, split_rec
 from allen_bot.test_menu import _env
 
@@ -201,3 +202,22 @@ def test_kept_tables_are_the_ones_worked_out(env, tmp_path, monkeypatch):
     files()[0].write_bytes(files()[0].read_bytes()[:1000]); same(G.kept(mi).D, new.D); assert len(files()) == 1  # half a file
     other = {**mi, "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 0.5}}; G.kept(other); assert len(files()) == 2
     monkeypatch.setattr(G, "FROM_DISK", False); monkeypatch.setattr(G, "_tables", {}); G.table({**mi, "arena_id": "x", "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 1}}); assert len(files()) == 2
+
+
+def test_a_crate_in_the_way_is_the_same_for_one_place_and_for_all(env):
+    """Speed 15: all places at once and only the crates near him, against the formula as it was"""
+    g, seen = np.random.default_rng(4), 0
+    for mi in env.arena_infos:
+        t = G.table(mi, env.goals.body)
+        if not t.crates:
+            continue
+        n = 4000; b = mi["bounds"]; me = np.stack([g.uniform(b["min_x"], b["max_x"], n), g.uniform(b["min_y"], b["max_y"], n)], -1).astype(np.float32)
+        near = g.integers(0, len(t.crates), n); me[::2] = (np.array([t.crates[k][0] for k in near]) + g.normal(0, 1.5, (n, 2)))[::2]  # half of them beside a crate
+        to = (me[:, None] + g.normal(0, 3, (n, G.N_GOALS, 2))).astype(np.float32); to[::7, 0] = me[::7]; pb = (g.random((n, len(mi["breakable_props"]))) < .3).astype(np.float32); want = np.zeros(to.shape[:2], bool)
+        for k in range(G.N_GOALS):
+            v = to[:, k] - me; l = np.linalg.norm(v, axis=-1); u = v / np.maximum(l, 1e-6)[:, None]
+            for c, r, j in t.crates:
+                w = c - me; along = (w * u).sum(-1); side = np.abs(w[:, 0] * u[:, 1] - w[:, 1] * u[:, 0])
+                want[:, k] |= (along > -0.2) & (along < np.minimum(2.0, l) + r) & (side < r + 0.9 * PLAYER_R) & ~(pb[:, j] > 0.5) & (l > 1e-3)
+        assert np.array_equal(t.crate_ahead(me, to, pb), want) and np.array_equal(t.crate_ahead(me, to[:, 3], pb), want[:, 3]); seen += int(want.sum())
+    assert seen > 1000

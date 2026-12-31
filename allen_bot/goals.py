@@ -101,7 +101,7 @@ class Goals:
         return q if q.any() else None
 
     def refresh(self, ai, feat, wh, center, side, dyn, reset=None, walls=None) -> np.ndarray:
-        """ai (M,) arena, feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
+        """ai (M,) arena (-1: nobody plays in this row, quickexam.py), feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
         dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player), walls: LiveMap with a row per player (for FIT) -> the GOAL_W inputs"""
         M = self.M; mw, sw, pb = dyn; sudden = side[:, 4] > 0.5
         i, g = np.arange(M), np.maximum(self.seen, 0); lv = self.lever[i, g]
@@ -118,7 +118,7 @@ class Goals:
         if self.body:
             from allen_bot.ways import PICKUP, REACH as MEET, Ways
             live = Ways.no_pots(walls); me = me.astype(np.float32); self.then = live, []  # pots are to be slashed: the flag says when. then: for pay()
-        for a in np.unique(ai):
+        for a in np.unique(ai[ai >= 0]):
             t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); (i, lines) = t.stand(c, live, m, me[m]) if self.body else (t.cell(c, me[m]), None); f = t.cell(c, foe[m]); j = np.arange(len(m))
             own, his, see = t.D[c, i], t.D[c, f], t.S[c, f]
             fc = np.linalg.norm(t.cells[None] - foe[m][:, None], axis=-1); near = own < REACH; calm = there[m] & ~sudden[m]
@@ -160,8 +160,7 @@ class Goals:
                 u = straight[:, g] if self.body else (d[:, g] < LOOK) & (kind[:, g] == 0)
                 p[u, g] = q_[u]
             if t.crates:
-                for g in range(N_GOALS):
-                    self.crate[m, g] = o[:, g] & ~self.jump[m, g] & t.crate_ahead(me[m], p[:, g], pb[m])
+                self.crate[m] = o & ~self.jump[m] & t.crate_ahead(me[m], p, pb[m])
                 if self.body: k, g = np.nonzero(o & ~self.jump[m] & ~self.crate[m]); self.crate[m[k], g] = t.crate_touched(me[m[k]], p[k, g], pb[m[k]], walls, live, m[k])
             ok[m], dist[m], nxt[m] = o, np.where(np.isfinite(d), d, 40.0), p
         self.new[:] = False
