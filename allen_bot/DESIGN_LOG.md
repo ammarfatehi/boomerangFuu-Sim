@@ -5332,6 +5332,10 @@ Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known
 
 **Changed (2026-12-30): .90 is the default for nets from scratch.** Allen: "why don't we just keep lambda at 0.9 then? It seems like a strict increase in benefit." Right: the mark of 3 was a mark for spending more runs, but switching costs nothing, and .90 was ahead in practice and in the exam with every seed. `xs.sh`: `LAMBDA`, .90 without a start net, .95 with one (`INIT` or `--init`), because continuing was not tested. Seen to 6M only. **A comparison from scratch needs its control at the same lambda:** the old controls (Wplain, KC, CK ...) are .95, set `LAMBDA=0.95` to compare with them.
 
+**Lower still: .85 and .80 (row 162; Allen: "Should we also test like 0.85 and 0.8 for lambda?").** Practice rose with every step down (.98 84.6, .95 85.1, .90 87.2), so the top may lie below .90. A result is credited back over about .33 s at .90, .22 s at .85, .17 s at .80; the rest reaches a move through the critic.
+**Test:** L85_7 to _9, L80_7 to _9, everything else as L90_7 to _9 (seeds 7, 8, 9, 6M, the same folder and code, the same rounds), `lam3.sh`, laptop, behind the two hazard runs.
+**Mark, before the runs** (switching is free, so it is lower than the last one, but not zero: single seeds differ by 1 to 3 points): a value becomes the default from scratch if its practice mean is 1 or more above .90's 87.2, it is ahead with at least two of three seeds, and its exam mean is not more than 2 under .90's 58.5. If both pass, the higher practice mean. Else .90 stays.
+
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
 **What:** `--move-hold 8` with the menu: a chosen walk goes on for 8 decisions (.26 s); a dash, slash, throw, charge or recall goes through at once.
