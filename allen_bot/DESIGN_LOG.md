@@ -5771,6 +5771,19 @@ Both marks missed (4 above SC10 against strangers: it is 1.1 below; 3 above the 
 - **Limits:** the kept save is the best of eight, so its number is a little too kind. Only G1_SLASH is ahead with its average as well; G1_THROW and G1_RECALL are "not worse, probably a little better". More steps did not help G1_THROW: 73% at 3M, 50% at 5M.
 - **G1_RECALL sits on the line:** 4 of its 7 saves killed more by a straight throw than by recall. Bots of recall boxes need `bfu style` before they enter the league, which the plan of Gen 1 does for every bot anyway.
 
+**Questions 3 and 4, result (2026-12-31, plan q_mix on the PC).** PC_s55 + 4M, three seeds an arm, averaged nets, 240 rounds a pair, wins. BASE = practice bots only; the others give half of the time to league bots.
+| | eight of our bots no arm met | Ammar | Chiraag | Self-play A | exam |
+|---|---|---|---|---|---|
+| BASE | 31.8 | 83 | 64 | 46 | 64.3 |
+| ALIKE (six of one kind) | 41.8 | 76 | 62 | 58 | 65.3 |
+| UNLIKE (six of six kinds) | 45.4 | 84 | 68 | 50 | 67.6 |
+| NEAR (two like Self-play A) | 38.8 | 76 | 65 | **66** | 68.8 |
+| FAR (two unlike it) | 37.2 | 82 | 65 | 47 | 64.7 |
+- **3. Unlike against alike: not shown.** 3.6 ahead on the eight, margin 3.8. **Any meta bots at all: a clear gain there**, 10.0 (ALIKE) and 13.6 (UNLIKE) over BASE; in the exam neither is outside the margin of 4.2.
+- **4. Practice against bots that fight like Self-play A helps against Self-play A: yes.** NEAR is 18.7 +- 7.4 above FAR and 19.7 +- 8.1 above BASE there, in 3 of 3 seeds, and 3.2 below FAR against the other two (inside the margin): the gain is where the likeness is.
+- **Limits:** NEAR was chosen by its distance to an exam bot, so its exam number is no longer a test for that arm. PC_s55 only, 4M only.
+- **What it means for the league (ANALYSIS, medium):** a style in the league teaches against that style, so cover the styles; more bots of a kind we have add little is NOT shown by this.
+
 ## Speed 11 (2026-12-31): checks beside the training, tests on the laptop (Allen: "we are gonna run sooooo many tests in other sessions that this matters a ton")
 1. **A check that can only warn no longer stands in front of the training** (`xs.sh`). Plans run with `PREFLIGHT=warn`, so its answer never stopped a run, yet every run waited for it, one check at a time for the whole machine: from the launch to
    the first step 4.0 min at the median on the PC and 1.8 on the laptop (30 December, waiting for a place included), with places for trainings free meanwhile. Now it goes on beside the run, and the check after the run waits for it.
