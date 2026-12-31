@@ -1,6 +1,6 @@
 name  = "std_try"
 where = "laptop"
-why   = "D268: do the standard inputs and the league list work in real trainings, and what do they cost in speed? Minutes, no result about strength"
+why   = "D269: do the standard inputs and the league list work in real trainings, and what do they cost in speed? Minutes, no result about strength"
 steps = 300_000
 trial = 0
 test  = ["--map-truth", "--dash-clock", "--seat-input", "--push-input", "--edge-input", "--true-critic", "--init", "--shaping-anneal", "--goals", "--own-router", "--seer", "--router-lstm", "--gae-lambda"]

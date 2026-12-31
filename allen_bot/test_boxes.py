@@ -54,7 +54,8 @@ def test_league_in_a_plan_is_the_practice_bots_and_the_whole_list():
     assert T.surroundings(p)["POOLW"] == "--pool-live" and T.surroundings({**p, "args": []})["POOLW"].startswith("--pool-weights 2 2")
 
 
-def test_a_real_match_is_counted(tmp_path):
+def test_a_real_match_is_counted(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALLEN_ARENAS", B.MAPS)
     import torch
     from allen_bot.features import TOTAL_FEAT_DIM_PATH
     from allen_bot.policy import AllenPolicy
@@ -67,4 +68,5 @@ def test_a_real_match_is_counted(tmp_path):
     torch.save(taught(AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, menu=True, rel=True, true=True, lstm=8, hidden=32).state_dict()), f)
     q = B.play((str(f), f"past:{f}", 500, 3, 16))
     assert q["rounds"] > 5 and q["ticks"] > 5000 and q["dashes"] > 20 and q["won"] + q["drawn"] <= q["rounds"]
-    assert len(q["kills"]) >= q["won"] * .8 and all(w in B.WEAPONS and d >= 0 and 0 <= s <= 1 for w, d, s in q["kills"])
+    assert q["game_kills"] >= 2 and len(q["kills"]) == q["game_kills"]  # each kill in one box, none in two
+    assert all(w in B.WEAPONS and d >= 0 and 0 <= s <= 1 for w, d, s in q["kills"])

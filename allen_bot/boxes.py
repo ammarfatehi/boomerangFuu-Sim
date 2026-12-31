@@ -1,7 +1,7 @@
 """How does a net fight, and is it still the bot it was? The five-column grid of D266 (weapon, dashes, distance, walls), counted by the training's own `box_` rewards, so that the count and the pay cannot disagree.
    python -m allen_bot.boxes PROCS OUT.json PARENT.pt NET.pt [NET.pt ..] [--foes past:NET.pt ..] [--steps 1200] [--seeds 11]
 The parent comes first. For every other net: its box, how strong it is, and whether it KEEPS its parent's style. `bfu style PLAN` calls this.
-Four foes that fight unlike each other, not PC_s55 alone, whom the boxes in league.toml are measured against (that box is shown too): Edge bot 2 killed PC_s55 with the map in 49% of its kills and ten others in 28% (D268)."""
+Four foes that fight unlike each other, not PC_s55 alone, whom the boxes in league.toml are measured against (that box is shown too): Edge bot 2 killed PC_s55 with the map in 49% of its kills and ten others in 28% (D269)."""
 import argparse
 import json
 import os
@@ -15,7 +15,7 @@ FOES = tuple(f"past:~/.bfu/league/{n}.pt" for n in ("PC_s55", "ALW_1", "SA_118",
 MAPS = "rooms,maze,enclosed,square,temple,pinball"
 # side of the line, and how far it has to be across to count as another style: about three standard errors of 100 kills
 LINES = dict(dashes=(25.0, 5.0), close=(50.0, 15.0), wall=(45.0, 15.0))
-HALF = 0.5  # it keeps at least this much of its parent's main weapon: Edge bot 2 went from 82% map kills to 37% and the map was still first (D268)
+HALF = 0.5  # it keeps at least this much of its parent's main weapon: Edge bot 2 went from 82% map kills to 37% and the map was still first (D269)
 
 
 def play(job) -> dict:
@@ -36,7 +36,7 @@ def play(job) -> dict:
     finally:
         E.AllenVecEnv.__init__ = old
     was = [np.zeros(n, bool)]
-    run, real, q = Runner(p, n), env._bias_pay, dict(net=net, foe=foe, seed=seed, rounds=0, won=0, drawn=0, ticks=0, dashes=0, kills=[])
+    run, real, q = Runner(p, n), env._bias_pay, dict(net=net, foe=foe, seed=seed, rounds=0, won=0, drawn=0, ticks=0, dashes=0, game_kills=0, kills=[])
 
     def spy(stats, obs2, up, alive_now, live, wh, fin):
         env.kill_box = None
@@ -46,6 +46,7 @@ def play(job) -> dict:
         on = obs2[:, 0, 9] > 0.5
         q["dashes"] += int((live & (~fin & on & ~was[0] | fin & (stats[:, 0, 13] > 0))).sum())  # when a round ends, obs2 is of the next one
         was[0] = on & ~fin
+        q["game_kills"] += int(kill.sum())
         if kill.any() and env.kill_box is not None:
             how, far, wall = env.kill_box
             for w in WEAPONS:
