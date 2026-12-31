@@ -61,7 +61,17 @@ def play(a, B) -> int:
     key = re.sub(r"[^a-z0-9_]", "_", label.lower())
     data = B.fetch(src, path)
     say(f"{label}: {src}:{path}, {len(data) / 1e6:.1f} MB")
-    code = subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "HEAD", "allen_bot"], cwd=B.ROOT, capture_output=True, check=True).stdout
+    halted = not (a.no_pause or a.no_register) and halt(m, B, say)  # first: beside two trainings the rest took 107 s, alone 28
+    try:
+        return sit(a, B, m, src, path, label, key, data, say)
+    except BaseException:
+        if halted:
+            say(f"no game, so the trainings go on ({B.there(m, 'resume')} processes)")
+        raise
+
+
+def sit(a, B, m: str, src: str, path: str, label: str, key: str, data: bytes, say) -> int:
+    code = subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=tar.gz", "HEAD", "allen_bot"], cwd=B.ROOT, capture_output=True, check=True).stdout
     job = dict(id=key, label=label, net=f"~/.bfu/seat/{key}.pt", code="~/.bfu/seat/code.tar", character=a.character, commit=B.git("rev-parse", "--short", "HEAD"), source=f"{src}:{path}", register=not a.no_register)
     me = Path(__file__).read_bytes()
     if m == "pc":
@@ -89,8 +99,6 @@ def play(a, B) -> int:
     server(m, B, say)
     if x["name"] not in json.dumps(json.loads(web(m, "api/bots", B)), ensure_ascii=False):
         raise B.Bad("the game runs, but does not list the bot")
-    if not a.no_pause:
-        halt(m, B, say)
     if not a.no_open:
         if m == "laptop":
             B.on(m, f"open -a 'Google Chrome' '{URL}'")
@@ -123,19 +131,21 @@ def server(m: str, B, say) -> None:
     raise B.Bad(f"the game's server does not start on the {m}")
 
 
-def halt(m: str, B, say) -> None:
+def halt(m: str, B, say) -> bool:
     """The trainings of that machine stop while the game is open. What was halted before stays so."""
     for f in ("bfu_there.py", "trainq.py"):
         B.put(m, f"~/.bfu_runs/bin/{f}", (B.HERE / f).read_bytes().replace(b"\r\n", b"\n"))
     n = B.there(m, "pause")
     if not n:
-        return say("nothing trains there")
+        say("nothing trains there")
+        return False
     say(f"halted the trainings ({n} processes)")
     # the game of the PC runs in Windows, where WSL cannot see who has it open: there the watch is kept by Windows
     if m == "laptop":
         B.on(m, f"cd ~ && (nohup {B.VENV[m]}/bin/python -I ~/.bfu_runs/bin/bfu_there.py resume 10 > ~/.bfu_runs/resume.log 2>&1 < /dev/null &)")
     else:
         subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "watch"], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
 
 
 def watch(minutes: float = 10) -> int:
@@ -201,6 +211,7 @@ def seat(j: dict) -> dict:
         os.replace(f.with_suffix(".part"), f)
     part.unlink(missing_ok=True)
     shutil.rmtree(tmp, ignore_errors=True)
+    Path(os.path.expanduser(j["net"])).unlink()
     return x
 
 
