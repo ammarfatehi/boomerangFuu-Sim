@@ -320,13 +320,13 @@ def start(a) -> int:
     old = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
     if old and old["alive"]:
         raise Bad(f"the plan {plan['name']} is running there already: {old['state']}, {old['say']}")
-    exists = on(m, f"test -e {folder}").returncode == 0
+    seen = text(on(m, f'cd {folder} 2>/dev/null || exit; echo there; for x in {" ".join(plan["runs"])}; do [ -f runs/xs/$x/final.pt ] && [ ! -f runs/xs/$x/STOPPED.txt ] && echo $x; done')).split()
+    exists, ready = bool(seen), seen[1:]
     if exists and not old:
         raise Bad(f"{folder} exists on the {m} and is not from a plan: take another name")
-    ready = [n for n, x in ((old or {}).get("runs") or {}).items() if x.get("state") == "done"]
     plan["commit"] = git("rev-parse", "--short", "HEAD")
     if exists and ready and old.get("commit") != plan["commit"]:
-        say(f"goes on in {folder} with its code of {old['commit']}: {', '.join(ready)} finished on that")
+        say(f"goes on in {folder} with its code of {old['commit']}, as {', '.join(ready)} finished on that. For the new code take another name")
         plan["commit"] = old["commit"]
     else:
         say(f"{folder} on the {m} gets {plan['commit']}")
