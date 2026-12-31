@@ -147,6 +147,22 @@ def test_the_net_that_plays_the_gate_for_a_run_from_scratch_loads(tmp_path):
         assert AllenBotV2(weights_path=tmp_path / "a.npz").move_hold == 8
 
 
+def test_the_watcher_beside_a_held_run_plays_its_net_as_it_was_trained(tmp_path, monkeypatch):
+    """At 2M the watcher plays the run's own net. It refused a held one, ended there, and the run went on unwatched."""
+    from allen_bot import movehold, preflight
+    env, p = preflight._duel(*_saved(tmp_path, 8), 4)
+    seen, was = [], movehold.MoveHold.apply
+    monkeypatch.setattr(movehold.MoveHold, "apply", lambda self, d, *a, **k: seen.append(self.hold) or was(self, d, *a, **k))
+    preflight._play(env, p, 40)
+    assert seen == [8] * 40 and 0 <= preflight.locked_share(_saved(tmp_path, 8)[0], N=4, steps=20) <= 1
+
+
+def _saved(tmp_path, hold):
+    from allen_bot.env import AllenVecEnv
+    torch.save(net(AllenVecEnv(num_envs=2, seed=1, **KW), hold).state_dict(), tmp_path / "w.pt")
+    return str(tmp_path / "w.pt"), "mickbot"
+
+
 def test_nothing_plays_such_a_net_without_holding():
     from allen_bot.env import AllenVecEnv
     env = AllenVecEnv(num_envs=2, seed=1, **KW)

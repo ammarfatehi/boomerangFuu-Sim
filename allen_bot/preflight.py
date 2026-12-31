@@ -145,17 +145,24 @@ def _duel(net: str, opp: str, N: int, seed: int = 9, early: bool = True, flip: f
 def _play(env, p, steps: int, each=None) -> list[float]:
     import torch
     from allen_bot.lstm import Runner
-    W, run = [], Runner(p, env.num_agents)
+    from allen_bot.movehold import MoveHold
+    W, run, hold = [], Runner(p, env.num_agents, holds=True), MoveHold(env.num_agents, p.hold, p.menu)
     with torch.no_grad():
         for t in range(steps):
             o, was = torch.from_numpy(np.array(env.learner_obs())), run.state
-            P = [torch.softmax(x, -1) for x in run.logits(o)]
+            lg = run.logits(o)
+            P = [torch.softmax(x, -1) for x in lg]
             now = run.state
             if each is not None:
                 run.state = was  # `each` may ask again with other inputs
                 each(t, o, P, run)
                 run.state = now
-            env.step(np.stack([torch.multinomial(x, 1)[:, 0].numpy() for x in P], -1))
+            act = np.stack([torch.multinomial(x, 1)[:, 0].numpy() for x in P], -1)
+            if p.hold > 1:  # D253: as gate.py does, or the watcher beside a held run ends with an error at 2M
+                act[:, 0], _ = hold.apply(act[:, 0], logits=lg[0].numpy())
+            env.step(act)
+            if p.hold > 1:
+                hold.reset(env.ended)
             run.reset(env.ended)
             W += [i["win"] for i in env.pop_infos()]
     return W
