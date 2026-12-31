@@ -1008,8 +1008,11 @@ def main() -> None:
     print(f"critic map input: {critic_grid}", flush=True)
     policy = AllenPolicy(obs_dim=env.obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=critic_grid,
                          oracle_actor=args.oracle_actor or (init_sd is not None and is_oracle(init_sd)), **arch).to(device)
+    from allen_bot.features import SEAT_AT
+    from allen_bot.pushes import PUSH_AT
+    new_places = (*[SEAT_AT] * bool(args.seat_input), *PUSH_AT * bool(args.push_input))  # D269: finished nets inside this one, taught before these inputs, do not listen there
     if args.seer:
-        policy.actor_enc.seer.take(args.seer)
+        policy.actor_enc.seer.take(args.seer, unheard=new_places)
         print(f"what happens next comes from {args.seer}", flush=True)
     if args.input_scales and not args.init:  # with --init the checkpoint brings them
         policy.set_input_scales(np.load(args.input_scales))
@@ -1175,7 +1178,7 @@ def main() -> None:
     coach, place_stats = None, {}
     if args.router_from:
         from allen_bot.router import taught
-        taught(policy.actor_enc.router, args.router_from); print(f"auto router: taught by rated places, fixed ({args.router_from})", flush=True)
+        taught(policy.actor_enc.router, args.router_from, unheard=new_places); print(f"auto router: taught by rated places, fixed ({args.router_from})", flush=True)
     elif args.own_router:
         from allen_bot.router import Coach
         coach = Coach(policy.actor_enc.router, T, args.gamma, args.goal_ent)

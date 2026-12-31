@@ -8,6 +8,8 @@
   bfu play NET              Allen plays against this net on the laptop (or --on pc)                 (bfu help play)
   bfu add BOT [BOT ...]     puts bots into the list Allen picks from: our nets, or ian, chiraag, ammar      (bfu help add)
   bfu game                  puts the newest version of the game (origin/main) on the laptop; status, add and play say when it is behind
+  bfu league                who is in the league, and the same nets on both machines; `bfu league add` puts one in
+  bfu style NAME            do the bots of a plan still play their style? Every saved net, and the strongest one that does
   bfu speedup               trainings that wait in line get the newest speedups, and nothing else of the newer code; `bfu start` does it too     (bfu help speedup)
   bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
 
@@ -60,6 +62,7 @@ HELP = {
 
   [pool]                              # opponent = weight
   practice = 1                        # the seven practice bots with their usual weights
+  league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. With args = "--pool-live" it plays most against those it loses to
   "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2      # pc: or laptop: = where the net is; it is copied if need be
 
   [all]                               # for every run; without it, the main bot's recipe
@@ -101,6 +104,14 @@ Each is tried in real rounds, then it is in the list of bots of the game. Nothin
 
 Builds the viewer of origin/main, puts it and the server on the laptop (~/src/bfu-play), waits for the end of a round being played, starts the server again and writes the commit into COMMIT there.
 --check: only says which commit the laptop has and what it lacks. Never copy single files there by hand: until 2026-12-31 nothing said which version it was, and it stood 8 days still.""",
+    "league": """bfu league                      shows the list, and copies what a machine lacks
+bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [--gen 0] [--win 61] [--flagship]
+
+allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for everybody in it. The nets lie in ~/.bfu/league on both machines. The tournament bots (Ian, Ammar, Chiraag) are the test and are refused.""",
+    "style": """bfu style NAME
+
+Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 5 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
+gives its box. A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.""",
     "speedup": """bfu speedup [--on laptop|pc] [--folder bfu-NAME] [--check]
 
 Every folder in which a training will still start gets the speedups that came after it was made. Its recipe stays the one it was made with; what trains already goes on as it is.
@@ -249,7 +260,12 @@ def plan_of(d: dict) -> dict:
     for k, w in d["pool"].items():
         if isinstance(w, bool) or not isinstance(w, (int, float)) or w <= 0:
             raise Bad(f"[pool] {k}: its weight must be a number above 0")
-        pool.update({n: v * w for n, v in PRACTICE.items()} if k == "practice" else {k: w})
+        if k in ("practice", "league"):
+            pool.update({n: v * w for n, v in PRACTICE.items() if n not in pool})
+        if k == "league":
+            pool.update({n: v * w for n, v in _league().pool().items()})
+        elif k != "practice":
+            pool[k] = w
     env0, args0, drop0 = part("all", d.get("all", {}))
     runs: dict[str, dict] = {}
     for arm, a in d["arms"].items():
@@ -260,6 +276,12 @@ def plan_of(d: dict) -> dict:
         if not seeds or not all(isinstance(s, int) for s in seeds) or len(set(seeds)) < len(seeds):
             raise Bad(f"[arms.{arm}] seeds = [1, 2, ...], each once")
         e = {**KNOBS, **env0, **env}
+        if "PUSH" in e and not e.get("OLD_INPUTS"):
+            raise Bad('PUSH is gone: every net gets the same inputs (standard.py). A control without them says why: OLD_INPUTS = "against L80, which has none of them"')
+        if "OLD_INPUTS" in e:
+            if len(str(e["OLD_INPUTS"]).split()) < 3:
+                raise Bad('OLD_INPUTS = "why this net shall not have the inputs all others get", in a few words')
+            e["PUSH"] = 0  # for a folder with the code of before, where a plan goes on
         if d.get("idea"):
             e["IDEA"] = d["idea"]
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
@@ -278,6 +300,12 @@ def plan_of(d: dict) -> dict:
             raise Bad(f"[score] {', '.join(odd)}: unknown, it has {', '.join(SCORE)}")
         score = {**SCORE, **score}
     return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), runs=runs, score=score or None)
+
+
+def _league():
+    sys.path.insert(0, str(HERE))
+    import bfu_league
+    return bfu_league
 
 
 def _there():
@@ -338,6 +366,8 @@ def start(a) -> int:
     if r["battery"] is not None:
         say(f"note: the laptop is without its charger, at {r['battery']}%. At 50% it pauses until the charger is back; full load takes about 1% in 1.3 min")
     local = {k: k.split(":", 1)[-1] if k.startswith(("past:", m + ":")) else k for x in plan["runs"].values() for k in [*x["pool"], str(x["env"].get("INIT", ""))]}
+    if any("/.bfu/league/" in k for x in plan["runs"].values() for k in x["pool"]):
+        _league().sync(m, sys.modules[__name__], say)
     paths = {q for q in (re.sub(rf"^{m}:", "", q) for q in local.values()) if re.match(r"(~|/).*\.(pt|npz)$", q)}
     if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo '{q}'" for q in sorted(paths)))).split()):
         raise Bad(f"not on the {m}: {', '.join(gone)}. A net of the other machine gets its name in front: {MACHINES[m == 'pc']}:{gone[0]}")
@@ -540,6 +570,35 @@ def wait(a) -> int:
     return 3
 
 
+STYLE = r"""cd {folder} && source {venv}/bin/activate || exit 1
+export PYTHONPATH=. OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=
+P=$(python3 -I allen_bot/trainq.py take check style_{run} --pid $$ --total 0); [[ $P =~ ^[1-9]$ ]] || P=4
+trap 'python3 -I allen_bot/trainq.py give check --pid $$ > /dev/null' EXIT
+S=$(ls runs/xs/{run}/ckpt_*M.pt 2>/dev/null | sort -V); mkdir -p out n
+python -W ignore -m allen_bot.avgnet n/{run}_mean.pt $(echo $S | tr ' ' '\n' | tail -3 | head -2) runs/xs/{run}/final.pt > /dev/null || exit 1  # the mean of the last ones, as everywhere
+python -W ignore -m allen_bot.boxes $P out/style_{run}.json {parent} $S runs/xs/{run}/final.pt n/{run}_mean.pt 2>&1 | grep -v ^ALLEN_
+B=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["pick"] or "")' out/style_{run}.json) || exit 1
+[ -z "$B" ] || {{ cp "$B" n/{run}_kept.pt; echo "kept: {m}:{folder}/n/{run}_kept.pt"; }}"""
+
+
+def style(a) -> int:
+    m, p = find_plan(a.plan)
+    folder = f"~/src/bfu-{a.plan}"
+    plan = json.loads(text(on(m, f"cat {folder}/plan.json")))
+    left = 0
+    for n, r in plan["runs"].items():
+        parent = r["env"].get("INIT")
+        if not parent:
+            raise Bad(f"{n} began from nothing: it has no parent whose style it could keep")
+        print(f"\n{n}, from {parent.split('/')[-1]}", flush=True)
+        o = text(on(m, STYLE.format(folder=folder, venv=VENV[m], run=n, parent=parent, m=m), t=3600)).strip()
+        print(o, flush=True)
+        left += "PICK" not in o
+    if left:
+        raise Bad(f"{left} of {len(plan['runs'])} could not be measured")
+    return 0
+
+
 def stop(a) -> int:
     m, _ = find_plan(a.plan)
     print(there(m, "stop", a.plan))
@@ -717,6 +776,15 @@ def main(argv: list[str]) -> int:
     p.add_argument("--character", default="carrot")
     p = sub.add_parser("game")
     p.add_argument("--check", action="store_true")
+    p = sub.add_parser("league")
+    p.add_argument("what", nargs="?", choices=("show", "add"), default="show")
+    p.add_argument("net", nargs="?")
+    p.add_argument("--box")
+    p.add_argument("--gen", type=int, default=0)
+    p.add_argument("--win", type=float)
+    p.add_argument("--flagship", action="store_true")
+    p = sub.add_parser("style")
+    p.add_argument("plan")
     p = sub.add_parser("speedup")
     p.add_argument("--on", choices=MACHINES)
     p.add_argument("--folder", default="")
@@ -737,11 +805,13 @@ def main(argv: list[str]) -> int:
             sys.path.insert(0, str(HERE))
             import bfu_play
             return bfu_play.game(a, sys.modules[__name__])
+        if a.do == "league":
+            return _league().main(a, sys.modules[__name__])
         if a.do == "speedup":
             sys.path.insert(0, str(HERE))
             import bfu_speedup
             return bfu_speedup.main(a, sys.modules[__name__])
-        return dict(start=start, status=status, wait=wait, stop=stop, judge=judge, log=log)[a.do](a)
+        return dict(style=style, start=start, status=status, wait=wait, stop=stop, judge=judge, log=log)[a.do](a)
     except Bad as e:
         print(f"{'NOT STARTED' if a.do in ('start', 'play') else 'bfu'}: {e}", file=sys.stderr)
         return 1

@@ -44,6 +44,13 @@ def add_res(sd: dict, n: int, seed: int = 0) -> dict:
     return out | {k: v for k, v in fresh.items() if "_enc.res." in k and k.split(".")[0] in has}
 
 
+def _deaf_seer(out: dict, inputs) -> None:
+    """D269: the finished prediction net (seer.py) learned without these inputs: it does not listen there. The auto router's net holds the same one under its own name."""
+    from allen_bot.seer import places
+    for k in out:
+        if k.startswith("actor_enc.") and k.endswith("seer.w0"): out[k][:, places(inputs)] = 0
+
+
 def add_seat(sd: dict) -> dict:
     """D237: the same net, told whether it moves before the enemy. The weights at that place, where nothing but 0 ever came in, start at 0, so nothing changes (but for a look or two while he falls) until training finds a use for it."""
     from allen_bot.features import SEAT_AT
@@ -52,7 +59,7 @@ def add_seat(sd: dict) -> dict:
     for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out):  # a name that is not there is an error, never skipped
         out[f"{k}.self_enc.0.weight"][:, SEAT_AT] = 0
     if a["router"]: out["actor_enc.router.enc.self_enc.0.weight"][:, SEAT_AT] = 0  # it reads the same inputs
-    out["actor_enc.seat_input"] = torch.tensor(1.0)
+    out["actor_enc.seat_input"] = torch.tensor(1.0); _deaf_seer(out, [SEAT_AT])
     return out
 
 
@@ -76,7 +83,7 @@ def add_push(sd: dict) -> dict:
     if a["push"] or a["ready"] or not (a["true"] and a["menu"]): raise ValueError("it is told already, or it has the ready inputs, or not the true inputs, or not the menu")
     for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out): out[f"{k}.self_enc.0.weight"][:, PUSH_AT] = 0
     if a["router"]: out["actor_enc.router.enc.self_enc.0.weight"][:, PUSH_AT] = 0
-    out["actor_enc.push_input"] = torch.tensor(1.0)
+    out["actor_enc.push_input"] = torch.tensor(1.0); _deaf_seer(out, PUSH_AT)
     return out
 
 
@@ -84,7 +91,9 @@ def add_edge(sd: dict) -> dict:
     """D264: the same net, told where each dash lands. The weights of the new inputs start at 0: move for move as before."""
     from allen_bot.edges import EDGE_W
     if "actor_enc.edge_input" in sd: raise ValueError("it is told already")
-    out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"; out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], EDGE_W)], 1); out["actor_enc.edge_input"] = torch.tensor(1.0)
+    out = {k: v.clone() for k, v in sd.items()}
+    for e in ["actor_enc."] + ["actor_enc.router.enc."] * ("actor_enc.router.head.weight" in sd):  # the auto router's net reads the same inputs
+        t = e + "trunk.0.weight"; out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], EDGE_W)], 1); out[e + "edge_input"] = torch.tensor(1.0)
     return out
 
 

@@ -255,7 +255,7 @@ def test_xs_by_hand_says_how_it_is_done():
 
 def test_every_command_has_its_help_and_is_in_the_guide():
     guide = (bfu.HERE / "TOOLS.md")
-    for c in ("start", "status", "wait", "stop", "judge", "play", "add", "game", "speedup", "log"):
+    for c in ("start", "status", "wait", "stop", "judge", "play", "add", "game", "speedup", "league", "style", "log"):
         assert f"bfu {c}" in bfu.HELP[c] and f"bfu {c}" in bfu.__doc__
         assert not guide.exists() or f"bfu {c}" in guide.read_text(encoding="utf-8")
 

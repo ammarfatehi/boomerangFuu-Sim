@@ -103,3 +103,25 @@ def test_a_taught_router_goes_in_as_it_is(tmp_path):
     torch.save({"kind": "inside", "router": {}, "net": "x"}, tmp_path / "i.pt")
     import pytest
     with pytest.raises(ValueError): taught(b.actor_enc.router, str(tmp_path / "i.pt"))
+
+
+def test_a_bot_with_a_router_has_the_standard_inputs_too(tmp_path):
+    """D269: from scratch, taught later, and with a router taught by rated places; the match bot says the same."""
+    from allen_bot import standard as S, submission_v2 as M; from allen_bot.edges import EDGE_AT, EDGE_W; from allen_bot.features import SEAT_AT; from allen_bot.pushes import PUSH_AT; from allen_bot.router import taught
+    def full(p):  # a prediction net that says something
+        s = p.actor_enc.seer; torch.manual_seed(5); s.sd.fill_(.05); [getattr(s, n).normal_(0, .1) for n in ("w0", "b0", "w1", "b1", "w2", "b2")]; return p
+    old = full(_net(w=8, seer=32)); new = AllenPolicy.from_checkpoint(S.taught(old.state_dict()), obs_dim=D, critic_priv_dim=PRIV_TOTAL_DIM); assert not S.missing(new.state_dict()) and new.router
+    o = torch.randn(6, D); quiet = [SEAT_AT, *PUSH_AT, *range(EDGE_AT, EDGE_AT + EDGE_W)]; o[:, quiet + [EDGE_AT - 1]] = 0; loud = o.clone(); loud[:, quiet] = 1; st = lambda p: torch.zeros(2, 6, p.mem_w)
+    for x in (o, loud): torch.testing.assert_close(old.actor_enc.router.step(o, st(old)[..., 16:])[0], new.actor_enc.router.step(x, st(new)[..., 16:])[0], atol=1e-5, rtol=0)  # as before until it learns
+    fresh = AllenPolicy(obs_dim=D, critic_priv_dim=PRIV_TOTAL_DIM, **{**old.arch, "seat": True, "push": True, "edge": True, "clock": True, "map": True}); full(fresh); r = fresh.actor_enc.router
+    assert r.enc.trunk[0].in_features == fresh.actor_enc.trunk[0].in_features and hasattr(r.enc, "edge_input")
+    with torch.no_grad(): r.enc.trunk[0].weight[:, -EDGE_W:].normal_(); r.head.weight.normal_()
+    assert (r.step(o, st(fresh)[..., 16:])[0] - r.step(loud, st(fresh)[..., 16:])[0]).abs().max() > .01  # it does hear them
+    sd = fresh.state_dict(); np.savez(tmp_path / "n.npz", **{k: v.numpy() for k, v in sd.items() if k.startswith(("actor_enc.", "actor_heads."))}); b = M.AllenBotV2(tmp_path / "n.npz")
+    for x in loud: b._hc_place = None; np.testing.assert_allclose(b._place(x.numpy()), r.head(r.core(r.enc(x[None])[None], torch.zeros(2, 1, 8))[0][0])[0].detach(), atol=2e-3)
+    a, c = full(_net(seer=32)), AllenPolicy(obs_dim=D, critic_priv_dim=PRIV_TOTAL_DIM, **{**_net(seer=32).arch, "seat": True, "push": True, "edge": True}); s = a.actor_enc.seer; new_ones = (SEAT_AT, *PUSH_AT)
+    f = str(tmp_path / "s.pt"); torch.save({"w": 32, "seer": {"mu": s.mu, "sd": s.sd, **{f"net.{i}.{n}": getattr(s, n[0] + str(j)) for j, i in enumerate((0, 3, 6)) for n in ("weight", "bias")}}}, f)
+    c.actor_enc.seer.take(f, unheard=new_ones); torch.testing.assert_close(c.actor_enc.seer(loud), s(o)); assert (s(loud) - s(o)).abs().max() > .01  # the prediction net alone: a 1 where it never heard anything would have changed what it says
+    knows = torch.load(f); knows["seer"]["sd"] = torch.full_like(s.sd, .5); torch.save(knows, f + "2"); c.actor_enc.seer.take(f + "2", unheard=new_ones); assert torch.equal(c.actor_enc.seer.w0, s.w0); c.actor_enc.seer.take(f, unheard=new_ones)  # one that learned with them keeps them
+    torch.save({"kind": "own", "router": a.actor_enc.router.state_dict(), "net": "x"}, tmp_path / "r.pt"); taught(c.actor_enc.router, str(tmp_path / "r.pt"), sharp=1.0, unheard=new_ones)
+    for x in (o, loud): torch.testing.assert_close(a.actor_enc.router.step(o, None)[0], c.actor_enc.router.step(x, None)[0], atol=1e-5, rtol=0)

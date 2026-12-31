@@ -9,6 +9,7 @@ from __future__ import annotations
 import torch
 import torch.nn as nn
 
+from allen_bot.edges import EDGE_W
 from allen_bot.goals import N_GOALS, block, spread
 
 AHEAD, NEAR, LAM = 96, 90, 0.99  # decisions (30 a second)
@@ -53,18 +54,24 @@ def near_the_end(event: torch.Tensor, fresh: torch.Tensor, near: int = NEAR) -> 
     return out
 
 
-def taught(router: Router, path: str, sharp: float = 200.0) -> None:
+def taught(router: Router, path: str, sharp: float = 200.0, unheard: tuple = ()) -> None:
     """D187: puts in a router that learned from rated places (routerfit.py, kind own). It says ratings, the game draws from odds: a place rated .01
-    better gets e^2 times the odds, so the best one nearly always wins, as in the rounds that were tested. No training afterwards."""
+    better gets e^2 times the odds, so the best one nearly always wins, as in the rounds that were tested. No training afterwards.
+    unheard: places of the first layer where the net it goes into hears more than the router did when it was taught (D269): their weights become 0."""
     d = torch.load(path, map_location="cpu", weights_only=True)
     if d["kind"] != "own":
         raise ValueError(f"{path}: kind {d['kind']}, only a net of its own can be put into another bot")
-    sd, k = dict(d["router"]), "enc.trunk.0.weight"; old, want = sd[k], router.enc.trunk[0].weight.shape[1]
-    if want - old.shape[1] == N_GOALS and not hasattr(router.enc, "style_gate") and not hasattr(router.enc, "edge_input"):  # taught before D204: the last inputs of the places (does a dash there fit) are new to him and stay without a word
+    sd, k = dict(d["router"]), "enc.trunk.0.weight"; late = 0
+    if hasattr(router.enc, "edge_input") and "enc.edge_input" not in sd:  # D269: taught before the dash edges, which are the last of all
+        late, sd["enc.edge_input"] = EDGE_W, torch.tensor(1.0)
+    old, want = sd[k], router.enc.trunk[0].weight.shape[1] - late
+    if want - old.shape[1] == N_GOALS and not hasattr(router.enc, "style_gate"):  # taught before D204: the last inputs of the places (does a dash there fit) are new to him and stay without a word
         from allen_bot.recall import SEER_W
         i = old.shape[1] - SEER_W * hasattr(router.enc, "seer"); sd[k] = torch.cat([old[:, :i], old.new_zeros(len(old), N_GOALS), old[:, i:]], 1)
-    router.load_state_dict(sd)
+    sd[k] = torch.cat([sd[k], old.new_zeros(len(old), late)], 1); router.load_state_dict(sd)
     with torch.no_grad():
+        router.enc.self_enc[0].weight[:, list(unheard)] = 0
+        if hasattr(router.enc, "seer"): router.enc.seer.deaf(unheard)  # it came in anew with the file
         router.head.weight.mul_(sharp); router.head.bias.mul_(sharp)
     for p in router.parameters():
         p.requires_grad_(False)

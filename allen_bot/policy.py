@@ -961,14 +961,17 @@ class AllenPolicy(nn.Module):
             self.critic_enc.add_label(self_w, STYLE_W)
             torch.set_rng_state(rng)
         if edge:  # D264, actor only, last in the trunk; the weights start at 0
-            if not (true and menu) or router or scale or oracle_actor:
-                raise ValueError("--edge-input needs --true-inputs and --menu and does not go with --own-router, --input-scales or an oracle actor")
-            rng = torch.get_rng_state(); t = self.actor_enc.trunk[0]; new = layer(t.in_features + EDGE_W, t.out_features)
-            with torch.no_grad():
-                new.weight[:, :t.in_features], new.weight[:, t.in_features:] = t.weight, 0
-                new.bias.copy_(t.bias)
-            new.__class__ = t.__class__; self.actor_enc.trunk[0] = new
-            self.actor_enc.register_buffer("edge_input", torch.tensor(1.0)); torch.set_rng_state(rng)
+            if not (true and menu) or scale or oracle_actor:
+                raise ValueError("--edge-input needs --true-inputs and --menu and does not go with --input-scales or an oracle actor")
+            rng = torch.get_rng_state()
+            for enc in [self.actor_enc] + ([self.actor_enc.router.enc] if self.router else []):  # D269: the auto router's net reads the same inputs
+                t = enc.trunk[0]; new = layer(t.in_features + EDGE_W, t.out_features)
+                with torch.no_grad():
+                    new.weight[:, :t.in_features], new.weight[:, t.in_features:] = t.weight, 0
+                    new.bias.copy_(t.bias)
+                new.__class__ = t.__class__; enc.trunk[0] = new
+                enc.register_buffer("edge_input", torch.tensor(1.0))
+            torch.set_rng_state(rng)
         self._sync_options()
 
     @classmethod

@@ -1,0 +1,72 @@
+"""Every net we train gets the same inputs (Allen, 2026-12-31: "every single bot we train from now on needs to have these unified inputs. [...] these bots should all be given everything that they need").
+This list is the only place that says which. xs.sh, the one door to a training, passes its arguments through here; a start net that lacks one of them is taught it first (widen.py: it plays as before until it learns to use it).
+   python -m allen_bot.standard FOLDER ARGS...   -> the arguments, one a line; what was done goes to stderr. Exit 1: this training cannot have them, and it does not start.
+A new input that proved true and harmless: one line in INPUTS, and the test of it in test_standard.py runs by itself. Until this file, D239 and D243 had decided "goes into the next net", and no recipe ever said so.
+Going around it: OLD_INPUTS="why" in the plan (a control against a net without them). Without a reason it is refused.
+Not in the list: --shield-input (needs training rounds with shields, D240), the router's places (D267 decides), --disc-way (D270 decides), --ready-inputs, --kill-input, --fight-inputs (no gain, and they sit in the same places), --dash-ahead (--edge-input says it better)."""
+import sys
+from pathlib import Path
+
+import torch
+
+
+def _mark(key):
+    return lambda sd: sd | {f"actor_enc.{key}": torch.tensor(1.0)}
+
+
+def _w(name):
+    def f(sd):
+        from allen_bot import widen
+        return getattr(widen, name)(sd)
+    return f
+
+
+# flag: (what the net carries, how an older net is taught it, arguments it cannot be together with, what it says)
+INPUTS = {
+    "--map-truth": ("map_truth", _mark("map_truth"), (), "where the map, the water and the zone really end (D243)"),
+    "--dash-clock": ("dash_clock", _mark("dash_clock"), (), "the dash clocks as the game runs them (D239)"),
+    "--seat-input": ("seat_input", _w("add_seat"), ("--fight-inputs", "--no-history"), "who moves first (D237)"),
+    "--push-input": ("push_input", _w("add_push"), ("--ready-inputs", "--no-history"), "who is thrown into a drop if we clash (D262)"),
+    "--edge-input": ("edge_input", _w("add_edge"), ("--no-history", "--input-scales"), "where each dash would land, and what it flies over (D264)"),
+}
+NEED = ("--true-inputs", "--menu")
+TRAINING = {"--true-critic": "the critic reads the game's own clocks (D243)"}  # not an input of the net: it plays without
+
+
+def missing(sd: dict) -> list[str]:
+    """the standard inputs a net does not have"""
+    return [f for f, (key, *_) in INPUTS.items() if f"actor_enc.{key}" not in sd]
+
+
+def taught(sd: dict) -> dict:
+    for f in missing(sd):
+        sd = INPUTS[f][1](sd)
+    return sd
+
+
+def standard(args: list[str], folder: str) -> tuple[list[str], str]:
+    if why := [k for k in NEED if k not in args]:
+        raise ValueError(f"the standard inputs need {' and '.join(why)}")
+    if why := sorted({x for f, (_, _, no, _) in INPUTS.items() for x in no if x in args}):
+        raise ValueError(f"the standard inputs do not go with {', '.join(why)}")
+    args = args + [f for f in (*INPUTS, *TRAINING) if f not in args]
+    say = f"all {len(INPUTS)} standard inputs"
+    if "--init" not in args:
+        return args, f"{say}, from scratch"
+    i = args.index("--init") + 1
+    sd = torch.load(args[i], map_location="cpu", weights_only=True)
+    if not (lacks := missing(sd)):
+        return args, f"{say}, its start net had them"
+    out = Path(folder) / "start_standard.pt"
+    torch.save(taught(sd), out)
+    return args[:i] + [str(out)] + args[i + 1:], f"{say}, its start net was taught {', '.join(x[2:] for x in lacks)}: {out}"
+
+
+if __name__ == "__main__":
+    try:
+        a, said = standard(sys.argv[2:], sys.argv[1])
+    except ValueError as e:
+        print(f"NOT STARTED: {e}. OLD_INPUTS=\"why\" trains without them", file=sys.stderr)
+        sys.exit(1)
+    print("inputs:", said, file=sys.stderr)
+    print("\n".join(a))

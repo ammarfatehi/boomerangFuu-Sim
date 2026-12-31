@@ -67,10 +67,15 @@ class Told(nn.Module):
         for n, shape in (("mu", (D,)), ("sd", (D,)), ("w0", (w, D)), ("b0", (w,)), ("w1", (w, w)), ("b1", (w,)), ("w2", (N_OUT, w)), ("b2", (N_OUT,))):
             self.register_buffer(n, torch.zeros(shape))
 
-    def take(self, file: str) -> None:
-        d = torch.load(file, map_location="cpu", weights_only=True)["seer"]
+    def take(self, file: str, unheard: tuple = ()) -> None:
+        """unheard: inputs the bot is told and older nets were not (D269). Where this one hardly saw anything but 0 while it learned (its sd is .05 then), a 1 would come in as 20 on weights nobody taught: they become 0."""
+        d = dict(torch.load(file, map_location="cpu", weights_only=True)["seer"])
         for n, k in (("mu", "mu"), ("sd", "sd"), ("w0", "net.0.weight"), ("b0", "net.0.bias"), ("w1", "net.3.weight"), ("b1", "net.3.bias"), ("w2", "net.6.weight"), ("b2", "net.6.bias")):
             getattr(self, n).copy_(d[k])
+        self.deaf(unheard)
+
+    def deaf(self, unheard) -> None:
+        self.w0[:, [i for i in places(unheard) if self.sd[i] < .1]] = 0
 
     @torch.no_grad()
     def forward(self, obs):
@@ -80,6 +85,11 @@ class Told(nn.Module):
 
 
 COLS_T = torch.from_numpy(COLS)
+
+
+def places(inputs) -> list[int]:
+    """where these inputs of the bot come into this net; those it does not read are left out"""
+    return [int(i) for c in inputs for i in np.flatnonzero(COLS == c)]
 
 
 class Saver:
