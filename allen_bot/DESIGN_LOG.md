@@ -5868,6 +5868,7 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 **The same training?** Twice the old way and twice the new way, 24 updates each: the first rollout is the same in all four (kills, throws, wins); the learning differs from its first update in the 6th digit, two old runs from each other as much as old from new.
 **What slows the PC is the rest of the PC:** the same run made 1.0 s of play an update at first and 2.2 later, while Bambu Studio sliced on 7 to 10 cores. Quiet, one training makes 7,300 steps/s.
 **Not a cause:** the load of 36 in WSL. 28 processes of the robot tests hang in the kernel's network code since 29 December and count as load, but use no processor. WSL's network is stuck for everybody through them (`uv`, `pip`), until WSL starts again.
+- **The walking pay of NL, NT, ES and ED can be farmed a little** (Quality session, D272: a step around a corner and back was paid; more than .1 of a full walk in 105 of 2,354 places, more than .4 in 14). Not seen in NL and NT: they stay on one spot for 3 s .17 and .15 times a minute, L80, which has no such pay, .32. router3 keeps the old pay, else it could not be compared with them. The winner is trained with `--body-route`, where this is repaired.
 
 ## D279 (2026-12-31): Why the five standard inputs make a bot from scratch weaker
 **Question 1 of D273, result: worse.** From scratch, 6M, seeds 7 to 9, the same rounds (240 a pair, seed 9900000):
