@@ -4487,6 +4487,10 @@ faster training: LEVEL stays 8.
   trainer 1.8, each of the six workers .82, swap included), and WSL hung for 7 minutes. Now a run asks for what its workers and the nets in its pool will take; what the running ones have not taken yet is
   counted as gone, and 1 GB of memory and swap has to stay over. Two with seven bots go together, two with 46 do not, nor one of each. `trainq.py` shows what each run holds. A folder with the first version:
   copy the new `trainq.py` into it (nothing else; it reads POOL and WORKERS from the environment), while none of its runs waits.
+- **Workers let go of their opponents** (`cardplay.let_go`): since the card plays for the workers, each of them still kept every opponent three ways, the weights, their twin in Rust and a critic, 10 MB a net. Now
+  only how it plays. A worker with 46 bots: 385 MB in a real run, it was 820; a run with six workers comes to 4.2 GB by that, it was 6.7 (added up; the next full-size run will show it). Same play: `test_letgo.py`
+  on the processor, and with the card `test_cardplay.py`, 56 of 56 pieces of rollout the same to the bit. A net that let go raises an error if asked. Not with --overlap, --rewind, --own-router, an oracle
+  actor or ALLEN_CARD_PLAY=0; "self" keeps its weights. trainq.py looks whether the code beside it does this, so two leagues go together from new folders and not from older ones.
 - **On the laptop** (free again from 16:50): the same line, two places, memory not measured there. A training that was halted takes no place (BG_s4 did, since 27 December). `macsync.sh` now builds the
   simulator of its commit and keeps it (`~/src/.bfu-sims`, 34 s the first time, 11 s after): it used to copy one older build, which no longer fitted since D243, so a new folder would have trained on slow numpy.
   Three trainings of 100k steps with their checks before and after, started together: 1:49 in all, all gates PASS.
