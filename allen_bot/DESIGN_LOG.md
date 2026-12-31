@@ -5665,7 +5665,7 @@ button different in 6,011 ticks. Tests: `test_fastbot.py`, `test_fastedge.py`, `
 | more than 5 s without its disc | 67, 89, 43 | 53, 38, 41 | a third fewer (the mark: half); in % of the throws 4.1 -> 2.9, -1.2 +- .3 |
 | 3 s or more on one spot meanwhile | 18, 27, 7 | 8, 2, 5 | -12 +- 6 |
 | wins | 84, 83, 78% | 84, 73, 78% | -3.7 +- 3.6 points: can't tell |
-On the 144 rounds alone: 33 -> 23 waits, 6 -> 2 stands, wins -2.8 +- 6.1. So it does what it should, less strongly than hoped, and nobody can say that it wins. The plan's own exam was not in yet when this was written.
+On the 144 rounds alone: 33 -> 23 waits, 6 -> 2 stands, wins -2.8 +- 6.1. So it does what it should, less strongly than hoped, and nobody can say that it wins. The plan's own exam (Ammar, Chiraag, Ian, 480 rounds each, came in later and does not count for the choice): W0 76.0, 75.6, 76.2, W1 77.8, 76.4, 76.5: +1.0 +- 3.5, can't tell either. Up in one exam, down in the other: no sign that it changes how often he wins.
 - **Square against WT_near looked bad for W1** (50 against 81%), picked out of twelve pairs afterwards. 96 fresh rounds a bot: 55, 71, 35 against 67, 62, 78%: -15 +- 11, can't tell. The weakest (W1_3) dies with its disc in the hand, so not by this arrow.
 - **Discs beyond the outer wall of Square** (both arms): the disc lay outside the map 136 times in 576 rounds; in 62 of them he died before he had it again, in 20 the round ended. He pressed recall in 10. In 288 rounds of W0 with recall pressed by force there: inside again in 67 of 101 cases, median .6 s; but wins 64% against 69% without, can't tell. So recall works there, and pressing it always is no cure.
 
