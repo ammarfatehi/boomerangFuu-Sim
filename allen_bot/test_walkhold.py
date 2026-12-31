@@ -141,7 +141,8 @@ def test_the_net_that_plays_the_gate_for_a_run_from_scratch_loads(tmp_path):
     for menu in (False, True):
         sd = AllenPolicy(obs_dim=env.obs_dim, menu=menu, rel=menu, true=True, lock=menu, lstm=32).state_dict()
         out, odd = dressed(sd, ["--menu", "--rel-inputs", "--true-inputs", "--stick-lock", "--lstm", "32", "--move-hold", "8"])
-        assert ("actor_enc.walk_hold" in out) == menu and odd == ([] if menu else ["--menu", "--rel-inputs"])
+        assert ("actor_enc.walk_hold" in out) == menu and odd == ([] if menu else ["--menu", "--rel-inputs", "--stick-lock"])
+        assert AllenPolicy.from_checkpoint(out, obs_dim=env.obs_dim, actor_only=True).hold == 8, "the training side of the gate"
         torch.save(out, tmp_path / "a.pt"); export(str(tmp_path / "a.pt"), str(tmp_path / "a.npz"))
         assert AllenBotV2(weights_path=tmp_path / "a.npz").move_hold == 8
 

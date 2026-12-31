@@ -292,6 +292,7 @@ def gate_key(net: str, arenas: str) -> str:
 NOT_THE_GAME = {"ALLEN_QUEUE", "ALLEN_QUEUE_DIR", "ALLEN_QUEUE_SLOTS", "ALLEN_QUEUE_GB", "ALLEN_GATES_FILE", "ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--shield-input": "shield_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
+WITH_MENU = ("--stick-lock", "--no-slash", "--hold")  # of these, the ones a net without the menu refuses
 SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--own-router": "router", "--opp-label": "label", "--input-scales": "scale"}
 NUMBERS = {"--lstm": "lstm", "--attn": "attn", "--router-lstm": "router_lstm", "--style-heads": "style"}
 
@@ -303,12 +304,12 @@ def dressed(sd: dict, args: list[str]) -> tuple[dict, list[str]]:
     from allen_bot.policy import arch_from_state_dict
     a = arch_from_state_dict(sd)
     out = {k: v for k, v in sd.items() if k not in {f"actor_enc.{b}" for b in SWITCHES.values()}}
-    out |= {f"actor_enc.{b}": torch.tensor(1.0) for f, b in SWITCHES.items() if f in args}
+    out |= {f"actor_enc.{b}": torch.tensor(1.0) for f, b in SWITCHES.items() if f in args and (a["menu"] or f not in WITH_MENU)}
     if "--move-hold" in args:
         out["actor_enc.move_hold"] = torch.tensor(float(args[args.index("--move-hold") + 1]))
         if a["menu"]:  # only a menu net has this mark (D253); an older net without the menu may play the gate for the run
             out["actor_enc.walk_hold"] = torch.tensor(1.0)
-    odd = [f for f, k in SHAPES.items() if bool(a[k]) != (f in args)]
+    odd = [f for f, k in SHAPES.items() if bool(a[k]) != (f in args)] + [f for f in WITH_MENU if f in args and not a["menu"]]
     n = lambda f, k=1: int(args[args.index(f) + k]) if f in args and args.index(f) + k < len(args) and args[args.index(f) + k].isdigit() else 0
     odd += [f for f, k in NUMBERS.items() if int(a[k]) != n(f)] + ["--seer"] * (bool(a["seer"]) != ("--seer" in args))
     if "--arch" in args and [n("--arch", k) for k in (1, 2, 3, 4)] != [a[k] for k in ("hidden", "emb", "self_w", "depth")]:
