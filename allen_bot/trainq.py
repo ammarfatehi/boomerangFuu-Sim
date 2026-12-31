@@ -11,7 +11,8 @@ start all runs at once (`&`, or one job each), every one begins when a place is 
 A machine has 2 places for trainings and 1 for the checks around them. A training starts when what it will take (`need`: by its workers and the nets in its pool, about 4.2 GB; code whose workers keep the weights of their opponents, before cardplay.let_go: 4.3 with 7 bots, 6.7 with 46)
 fits into the free memory, less what the runs that go already will still take, and 1 GB of memory and swap stays over (Linux). And at least 90 s after the last one.
 (The first version asked for 4.5 GB whatever the run: on 2026-12-30 at 16:00 it let two leagues of 46 in, 13.4 GB, and WSL hung for 7 minutes.)
-A check with QUEUE_FIRST=1 goes before the other checks: for one that a plan waits for.
+Checks: first those with QUEUE_FIRST=1 (xs.sh sets it for the last check of a finished training), then those of trainings to come, then scoring jobs (no --total). Beside a check that has gone on for
+4 minutes one of a training may go, if the memory is there: on 2026-12-31 five finished trainings waited 1 to 2 hours for a check of 1 minute, behind one scoring job (Speed 14).
 Who is next: trials (1M decisions at most), then QUEUE_FIRST=1, then the folder that has fewer trainings running, then who came first.
 Trainings that did not ask (older folders) are seen and take a place too. ALLEN_QUEUE=off: do not ask. ALLEN_QUEUE_SLOTS: other places; ALLEN_QUEUE_GB: this much has to be free, whatever the run.
 Only the standard library, and nothing from allen_bot: it also has to run when a build is broken."""
@@ -32,6 +33,7 @@ PAUSED = "(halted) "
 CHECKS = 90  # s a training needs beside its steps, about: loading, its last check
 WARM = 200_000  # decisions until the speed of a training says anything: it begins at a tenth
 SETTLE = 90  # s until a training has the memory it needs
+LONG = 240  # s: a check that has held the place for longer (a scoring job takes an hour or two) keeps the checks of trainings waiting no more (Speed 14)
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
 CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
 OVER = 1.0  # GB of memory and swap that have to stay free
@@ -106,7 +108,7 @@ def to_come(all_: list[dict], ps: dict) -> float:
     s = 0.0
     for t in all_:
         if t["state"] == "run":
-            all_of_it = CHECK_TAKES.get(t.get("procs", 4), 2.0) if t["kind"] == "check" else t.get("need") or max([need(c.split()) for c in cmds(t["pid"], ps)], default=need(["--workers", "6"]))
+            all_of_it = t.get("need") or CHECK_TAKES.get(t.get("procs", 4), 2.0) if t["kind"] == "check" else t.get("need") or max([need(c.split()) for c in cmds(t["pid"], ps)], default=need(["--workers", "6"]))
             s += max(0.0, all_of_it - taken(t["pid"], ps))
     return s + sum(max(0.0, need(ps[pid][2].split()) - taken(pid, ps)) for pid, _, _ in strangers(ps, all_))
 
@@ -183,13 +185,15 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     same = [t for t in all_ if t["kind"] == me["kind"]]
     run, wait = [t for t in same if t["state"] == "run"], [t for t in same if t["state"] == "wait"]
     if me["kind"] == "check":
-        if len(run) >= slots("check"):
-            return 0, f"the check of {run[0]['name']} is running"
+        beside = 0 < len(run) == slots("check") and any(now - t["since"] >= LONG for t in run)  # one more, and only of a training
+        if len(run) >= slots("check") and not (beside and me["total"] > 0):
+            return 0, "running: " + ", ".join(t["name"] for t in run)
+        wait = [t for t in wait if t["total"] > 0 or not beside]
         if wait and wait[0]["pid"] != me["pid"]:
-            return 0, f"{wait[0]['name']} came first"
-        gb = free[0] - to_come(all_, ps)
-        n = next((n for least, n in CHECK_GB if gb >= least), 0)
-        return n, "" if n else f"{gb:.1f} GB free, {CHECK_GB[-1][0]} needed"
+            return 0, f"{wait[0]['name']} comes first"
+        gb, least = free[0] - to_come(all_, ps), max(CHECK_GB[-1][0], me.get("need") or 0)
+        n = next((n for g, n in CHECK_GB if gb >= max(g, least)), 0)
+        return n, "" if n else f"{gb:.1f} GB free, {least} needed"
     other = strangers(ps, all_)
     # One trial goes beside the full trainings: it is over in half a minute, and a whole plan waits for it (Speed 12)
     short = sum(0 < t["total"] <= TRIAL for t in run)
@@ -210,8 +214,8 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     return (1, "") if fixed or gb + free[1] >= least + OVER else (0, f"{gb:.1f} GB and {free[1]:.1f} of swap free, {least + OVER:.1f} needed")
 
 
-def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None = None, every: float = 5.0) -> int:
-    """Waits until it is this one's turn -> processes it may use. 0: its owner is gone"""
+def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None = None, every: float = 5.0, gb: float = 0.0) -> int:
+    """Waits until it is this one's turn -> processes it may use. 0: its owner is gone. gb: a check that needs more memory than others"""
     say = lambda s: print(f"queue {time.strftime('%H:%M')}: {name} {s}", file=sys.stderr, flush=True)
     ps = processes()
     if pid not in ps:
@@ -220,8 +224,9 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     if args and "--stop-at" in args[:-1]:  # it ends there, whatever its schedule says
         total = min(total or 10**12, int(args[args.index("--stop-at") + 1]))
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
-    if kind == "check" and me["first"]:
-        me["t"] -= 86400  # checks go by age alone, also in the older copies of this file that wait there
+    if kind == "check":
+        me["t"] += -86400 if me["first"] else 0 if total > 0 else 86400  # checks go by age alone, also in the older copies of this file that wait there
+        me |= {"need": gb} if gb else {}
     if kind == "train":
         args = args or own_args()
         me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
@@ -318,7 +323,7 @@ def status() -> str:
         out.append(f"trains   {t['name']:14s} {Path(t['folder']).name:14s} " + (f"{p[0] / max(1, t['total']):4.0%}, {p[1]:,}/s, done in about {end(x)}" if p[0] else f"since {(now - t['since']) / 60:.0f} min") + (f", {took:.1f} GB" if (took := taken(t.get("pid", t.get("stray")), ps)) < 900 else "") + ("" if "pid" in t else "   (did not ask)"))
     for t, x in zip(wait, line[len(run):]):
         out.append(f"waits    {t['name']:14s} {Path(t['folder']).name:14s} {t['total'] / 1e6:g}M, {t.get('need') or 0:.1f} GB, done in about {end(x)}; {turn(t, all_, ps, now, free_gb())[1] or 'starts now'}")
-    out += [f"{'checks  ' if t['state'] == 'run' else 'to check'} {t['name']:14s} {Path(t['folder']).name}" for t in all_ if t["kind"] == "check"]
+    out += [f"{'checks  ' if t['state'] == 'run' else 'to check'} {t['name']:14s} {Path(t['folder']).name:14s} " + (f"since {(now - t['since']) / 60:.0f} min" if t["state"] == "run" else turn(t, all_, ps, now, free_gb())[1] or "starts now") for t in all_ if t["kind"] == "check"]
     if not any(x.startswith(("trains", "waits")) for x in out):
         return "\n".join(out + ["nothing trains, the next ones are being checked" if out else "nothing trains and nothing waits: the machine is free"])
     return "\n".join(out + [f"work for about {max(x['ends'] - now for x in line) / 3600:.1f} h more" + (f" ({gb:.1f} GB free)" if (gb := free_gb()[0]) < 900 else "")])

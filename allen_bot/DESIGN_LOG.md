@@ -5976,3 +5976,17 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 **The same bot?** Rollouts of a router net (with and without a memory) are the same on the card as in torch, 28 of 28 (`test_the_same_rollouts`). In the four timed runs the first rollout is the same too; the learning differs from its first update in the 7th digit, two old runs from each other as much as old from new. Real matches in torch and in Rust: the same buttons for 200 steps in all 64 matches, for a plain net and for NT_7.
 The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. One timing was spoiled first: a folder filled by hand had the branch's own `mickbot.py`, so Mick and Juker ran in Python and play took twice as long ("Using the Python Mick and Juker" in the log). A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
 **Not done:** the prediction net (`--seer`) is still asked in torch: NT_7's decision for 64 matches takes 10.1 ms on the laptop (torch: 16.0), a plain bot's 3.3 (torch: 6.6).
+
+## Speed 14 (2026-12-31): a check of a minute no longer waits hours behind a scoring job, and router bots read their route tables from the disk (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** the last check of a finished training takes 1 to 2 minutes. On the PC W1_3 and CODE_471 waited 96 and 121 minutes for it: a scoring job held the one place for checks from 02:18 to 03:58. On the laptop eight of them waited 11 to 52 minutes behind style checks and the pre-checks of trainings that start much later.
+| | before | now |
+|---|---|---|
+| a finished training's check behind a scoring job of 100 min | up to 100 min | 4 min at most, then beside it, if the memory is there |
+| order of the checks | who came first | finished trainings, trainings to come, scoring jobs (`trainq.py`) |
+| environment of a router bot, in every process: worker, check, test, script (laptop, 6 maps) | 6.9, 7.0 s | 0.7, 0.8 s |
+**The route tables** (`goals.kept`): worked out once a map, then read from `~/.cache/allen_bot` (6 MB a map). The name of the file is the map and the code of `routes.py` and `nav.py`, so changed code or another map is another file; unread ones go after three days. Not for `--body-route` (more code takes part in it), and the match bot by itself still works them out and writes nothing.
+**The same?** 150 decisions of 48 matches with random moves and places: inputs, walking pay and round ends the same to the last bit, worked out or read. `test_kept_tables_are_the_ones_worked_out` compares every table.
+**Tests on the PC take a place in the line of checks** and wait for 2.5 GB (`conftest.py`; `bfu test` there: one place for the whole run). At 03:00 three test runs of mine beside two trainings left .3 GB, and the trainings fell to a tenth to a quarter of their speed.
+**Tests play against the compiled Mick and Juker**, as every training does (`ALLEN_RUST_BOTS=1` in `conftest.py`; `test_rust_bots.py` still holds them against the Python ones).
+`bfu status` now says what a check waits for.
+**A mistake on the way:** the switch for the tables was first called `KEEP`, the name of the head start in `goals.py`, and would have changed which places a bot chooses. `test_only_places_there_are_and_the_head_start` found it.

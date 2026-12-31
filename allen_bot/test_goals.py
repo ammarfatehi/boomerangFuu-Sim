@@ -178,3 +178,26 @@ def test_in_bounds_when_the_arena_shrinks(alone):
     from allen_bot.zonenav import ZoneNav
     zn = ZoneNav(e.arena_infos); T = zn._final_box(0, tuple(np.concatenate([c[0] - .5 * wh[0] * (.6, .7), c[0] + .5 * wh[0] * (.6, .7)]))); q = g._stays(0, g.t[0], np.array([*(c[0] - .5 * wh[0] * (.6, .7)), *(c[0] + .5 * wh[0] * (.6, .7))]))
     x = g.t[0].cells[q]; assert len(x) and (x[:, 0] > T[0]).all() and (x[:, 0] < T[2]).all() and (x[:, 1] > T[1]).all() and (x[:, 1] < T[3]).all()
+
+
+def test_kept_tables_are_the_ones_worked_out(env, tmp_path, monkeypatch):
+    """Speed 14: from the disk every number is the same; another map or a broken file is worked out again; the match bot by itself writes nothing"""
+    monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); mi = min(env.arena_infos, key=lambda m: len(m.get("solid_walls") or [])); files = lambda: sorted(tmp_path.iterdir())
+
+    def same(a, b):
+        assert type(a) is type(b)
+        if isinstance(a, np.ndarray):
+            assert a.dtype == b.dtype and np.array_equal(a, b)
+        elif isinstance(a, (list, tuple)):
+            assert len(a) == len(b) and [same(x, y) for x, y in zip(a, b)] is not None
+        else:
+            assert a == b
+    new, first = G.Routes(mi), G.kept(mi); assert len(files()) == 1
+    with monkeypatch.context() as m:
+        m.setattr(G, "Routes", None); again = G.kept(mi)  # read, not worked out
+    assert again is not first and vars(again).keys() == vars(new).keys()
+    for k, v in vars(new).items():
+        same(v, vars(again)[k]); same(v, vars(first)[k])
+    files()[0].write_bytes(files()[0].read_bytes()[:1000]); same(G.kept(mi).D, new.D); assert len(files()) == 1  # half a file
+    other = {**mi, "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 0.5}}; G.kept(other); assert len(files()) == 2
+    monkeypatch.setattr(G, "FROM_DISK", False); monkeypatch.setattr(G, "_tables", {}); G.table({**mi, "arena_id": "x", "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 1}}); assert len(files()) == 2

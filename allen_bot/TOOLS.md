@@ -63,7 +63,7 @@ Two trainings with the same settings end about 2.3 points apart by luck (66 runs
 
 ## Tests run on the laptop
 `bfu test` takes your folder as it is (uncommitted changes and new files too) to a folder of its own on the laptop and plays the test files side by side, long ones in parts. About 5 s until they run. What fails is played again
-without your change: `YOUR CHANGE` or `failed before it too`. Two calls at once get a folder each. If the laptop sleeps, the PC does it on 4 of its 16 threads.
+without your change: `YOUR CHANGE` or `failed before it too`. Two calls at once get a folder each. If the laptop sleeps, the PC does it on 4 of its 16 threads. Tests on the PC wait for their place among the checks and for 2.5 GB.
 Why: on 30 December tests, measuring scripts and other programs cost the PC's trainings a third of their time, and the tests themselves took several times as long as on the laptop, whose trainings always go first (`cores.py`).
 So `pytest allen_bot/...` on the Windows side refuses (`ALLEN_TEST_HERE=1`: here all the same).
 
@@ -75,7 +75,7 @@ Trainings that wait in line then get this commit and nothing else of the newer c
 | File | What it is |
 |---|---|
 | `xs.sh` | one training with its checks. Refuses to be called by hand (`ALLEN_BY_HAND=1` for a real exception) |
-| `trainq.py` | the line of a machine: which training runs next, by memory and places |
+| `trainq.py` | the line of a machine: which training runs next, by memory and places. Checks: finished trainings first, scoring jobs last; one that takes over 4 minutes lets a training's check go beside it. Your own long job: `trainq.py take check NAME --pid $$` |
 | `bfu_jobs.py` | the one list of all jobs, speeds and ends of both machines: `look()`. Show or read a job only from there or from `~/.bfu_runs/board/state.json`, never count it anew |
 | `battery.sh` | the laptop trains above 50% battery, pauses there, goes on with its charger |
 | `pcsync.sh NAME sim`, `macsync.sh NAME` | a folder with the last commit, for tests by hand. Never into another session's folder |

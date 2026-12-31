@@ -3,6 +3,8 @@ import os
 import sys
 
 os.environ.setdefault("ALLEN_BOT_NUMPY", "1")
+os.environ.setdefault("ALLEN_RUST_BOTS", "1")  # Speed 14: Mick and Juker compiled, as in every training; test_rust_bots.py holds them against the Python ones
+os.environ.setdefault("ALLEN_KEPT", "1")  # route tables from the disk (goals.kept)
 
 
 def pytest_configure(config):
@@ -12,6 +14,14 @@ def pytest_configure(config):
                                 "(uncommitted changes go along; bfu help test). ALLEN_TEST_HERE=1: here all the same")
     from allen_bot.cores import aside
     aside()  # Speed 11: on the PC beside the trainings, not over them
+    if sys.platform == "linux" and os.path.isdir(os.path.expanduser("~/.bfu_queue")) and not config.option.collectonly and os.environ.get("ALLEN_QUEUE") != "off" and not os.environ.get("BFU_TESTS_IN_LINE"):
+        from allen_bot import trainq
+        # Speed 14: a place in the line. On 2026-12-31 three test runs beside two trainings left .3 GB of the PC's 12, and the trainings fell to a tenth of their speed
+        from contextlib import nullcontext
+        seen = config.pluginmanager.getplugin("capturemanager")
+        with seen.global_and_fixture_disabled() if seen else nullcontext():
+            trainq.take("check", "tests", os.getpid(), total=1, gb=2.5)  # ends with this process
+        os.environ["BFU_TESTS_IN_LINE"] = "1"  # not again for the ones it starts itself
 
 
 def pytest_collection_modifyitems(items):

@@ -281,7 +281,7 @@ def report(hours: float = 24) -> dict:
         elif t["kind"] == "train":
             add(t["name"], t["folder"], "waits", t["total"], q.turn(t, tickets, ps, now, (mem, swap))[1] or "starts now", asked=t["t"], first=bool(t.get("first")))
         else:
-            add(t["name"], t["folder"], "is checked" if t["state"] == "run" else "waits for its check", t["total"], since=t["since"], asked=t["t"], first=bool(t.get("first")))
+            add(t["name"], t["folder"], "is checked" if t["state"] == "run" else "waits for its check", t["total"], "" if t["state"] == "run" else q.turn(t, tickets, ps, now, (mem, swap))[1] or "starts now", since=t["since"], asked=t["t"], first=bool(t.get("first")))
     for pid, (up, born, c) in ps.items():  # trainings that did not ask the queue, and halted ones
         if not re.match(r"\S*python\S* (-\S+ )*(\S+ )?-m allen_bot\.train_ppo ", c.replace(q.PAUSED, "", 1)) or "allen_bot.train_ppo" in ps.get(up, (0, 0, ""))[2]:
             continue

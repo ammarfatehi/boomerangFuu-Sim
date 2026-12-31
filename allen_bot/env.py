@@ -323,9 +323,10 @@ class AllenVecEnv:
         if goals:
             if not self.menu or mid_starts > 0 or reverse > 0:
                 raise ValueError("goals needs menu and does not go with mid_starts")
-            from allen_bot.goals import Goals
+            from allen_bot import goals as places
             from allen_bot.recall import GOAL_W
-            self.goals = Goals(self.arena_infos, self.num_agents, body=bool(body_route))
+            places.FROM_DISK = os.environ.get("ALLEN_KEPT") != "0"
+            self.goals = places.Goals(self.arena_infos, self.num_agents, body=bool(body_route))
             self.obs_dim += GOAL_W
         self.fast = None  # D85: Rust grid + route inputs (ALLEN_FAST_FEATS=0 -> numpy reference)
         if self.mapgrid is not None:

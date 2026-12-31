@@ -120,9 +120,34 @@ def test_two_big_leagues_never_together(monkeypatch):
 def test_checks_one_at_a_time_beside_the_trainings():
     a, b = ticket(1, kind="check", t=1), ticket(2, kind="check", t=2)
     full = [ticket(8, "run"), ticket(9, "run")]
-    assert nexts([*full, a, b]) == [1] and nexts([*full, ticket(3, "run", kind="check"), a, b]) == []
+    assert nexts([*full, a, b]) == [1] and nexts([*full, ticket(3, "run", kind="check", since=900.0), a, b]) == []
     assert [q.turn(a, [a], {}, 0.0, (gb, 3.0))[0] for gb in (5.0, 2.0, 1.0)] == [4, 2, 0]  # fewer processes when memory is short
     assert nexts([ticket(7, "run", kind="check"), ticket(1)]) == [1]  # a check takes no place of a training
+
+
+def test_a_check_of_a_minute_does_not_wait_for_a_scoring_job():
+    """Speed 14: 2026-12-31, W1_3 and four more waited up to 2 hours for score_code"""
+    c = lambda pid, state="wait", **k: ticket(pid, state, kind="check", **k)
+    score, a, b, other = c(9, "run", since=0.0, total=0), c(1, t=1), c(2, t=2), c(3, t=0, total=0)
+    assert nexts([score, a, b], now=q.LONG - 1) == [] and nexts([score, a, b], now=q.LONG + 1) == [1]
+    assert nexts([score, other, a, b], now=9999.0) == [1]  # a second scoring job neither goes beside it nor stands in the way
+    assert nexts([score, other], now=9999.0) == [] and "R9" in q.turn(other, [score, other], {}, 9999.0, (9.0, 3.0))[1]
+    assert nexts([score, c(8, "run", since=9990.0), a], now=9999.0) == [] and nexts([score, c(8, "run", since=0.0), a], now=9999.0) == []  # two, never three
+    assert nexts([c(8, "run", since=0.0), a], now=9999.0) == [1]  # a long one of a training is the same
+    assert nexts([score, a], now=9999.0, gb=1.5) == [] and nexts([{**a, "need": 2.5}], gb=2.4) == [] and nexts([{**a, "need": 2.5}], gb=2.6) == [1]  # the memory still decides
+
+
+@unix
+def test_the_checks_line_up_by_what_waits_for_them(tmp_path, monkeypatch):
+    """By their age in the ticket, so that older copies of trainq.py agree on who is next"""
+    monkeypatch.setenv("ALLEN_QUEUE_DIR", str(tmp_path)); ps_ = [subprocess.Popen(["sleep", "30"]) for _ in range(3)]
+    try:
+        monkeypatch.setattr(q, "turn", lambda *k: (4, "")); monkeypatch.delenv("QUEUE_FIRST", raising=False)
+        q.take("check", "score", ps_[0].pid); q.take("check", "before", ps_[1].pid, total=6_000_000); monkeypatch.setenv("QUEUE_FIRST", "1"); q.take("check", "last", ps_[2].pid, total=6_000_000, gb=2.5)
+        assert [t["name"] for t in q.tickets(q.processes())] == ["last", "before", "score"] and q.tickets(q.processes())[0]["need"] == 2.5
+    finally:
+        for p in ps_:
+            p.kill()
 
 
 def test_trainings_without_a_ticket_are_seen():

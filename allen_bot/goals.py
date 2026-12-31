@@ -12,7 +12,13 @@ D182: more places: a lever, the area that stays in bounds in sudden death, and t
 Training and the match bot run this same code."""
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import pickle
+import tempfile
+import time
+from pathlib import Path
 
 import numpy as np
 
@@ -33,6 +39,7 @@ FLAGS = CHOOSE + 5
 FIT = FLAGS + 2  # D204 (Allen: "to know if we can dash towards that point or if it would overshoot"): per place, how much further than the place a dash there takes him, in dashes: < 0 short, 0 fits, > 0 too far
 ENEMY_FREE, REACH, LOOK = 5.0, 10.0, 3.0  # no pay for closing in on the enemy inside 5; places within 10 of him; the next point is at most 3 away
 _tables: dict = {}
+FROM_DISK = os.environ.get("ALLEN_KEPT") == "1"  # Speed 14: may the tables be kept on the disk? env.py and the checks say so; the match bot alone works them out and writes nothing
 
 
 def table(mi: dict, body: bool = False) -> Routes:
@@ -40,8 +47,35 @@ def table(mi: dict, body: bool = False) -> Routes:
     if k is None:
         return Routes(mi, body=body)
     if (k, body) not in _tables:
-        _tables[k, body] = Routes(mi, body=body)
+        _tables[k, body] = kept(mi) if FROM_DISK and not body else Routes(mi, body=body)
     return _tables[k, body]
+
+
+def kept(mi: dict) -> Routes:
+    """The table of this map from ~/.cache/allen_bot; the first who asks works it out and puts it there. About a second a map, and every worker, check, test and script made its own.
+    The name of the file is all it depends on: the map and the two files that work it out (without `body`: with it more of the folder takes part, those are not kept)."""
+    from allen_bot import nav, routes
+    h = hashlib.sha1(json.dumps(mi, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode() + np.__version__.encode())
+    for m in (routes, nav):
+        h.update(Path(m.__file__).read_bytes().replace(b"\r\n", b"\n"))
+    f = Path(os.environ.get("ALLEN_CACHE") or Path.home() / ".cache/allen_bot") / f"routes_{h.hexdigest()}.pkl"
+    try:
+        t = pickle.loads(f.read_bytes())
+        os.utime(f)
+        return t
+    except Exception:  # not there, or not whole
+        t = Routes(mi)
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=f.parent, prefix="routes_", suffix=".tmp", delete=False) as g:
+            pickle.dump(t, g, protocol=5)
+        os.replace(g.name, f)
+        for old in f.parent.glob("routes_*"):  # 6 MB each: older code's, unread for three days
+            if time.time() - old.stat().st_mtime > 3 * 86400:
+                old.unlink()
+    except OSError:
+        pass
+    return t
 
 
 class Goals:
