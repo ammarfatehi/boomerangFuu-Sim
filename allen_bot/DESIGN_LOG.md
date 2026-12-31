@@ -5330,6 +5330,8 @@ Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known
 
 **Third seed (2026-12-30, 21:35), practice / exam:** .90 86.2 / 57.6, .95 84.0 / 57.1. All three: practice 87.2 against 85.1 (+2.1; +3.9, +.3, +2.2), exam 58.5 against 54.3. **By the mark (3 or more) .95 stays.** It was ahead with all three seeds, so a small gain is likely, but too small for two 20M runs now. If a next net from scratch is built with several changes anyway, .90 may go along as the one with the least risk; .98 not.
 
+**Changed (2026-12-30): .90 is the default for nets from scratch.** Allen: "why don't we just keep lambda at 0.9 then? It seems like a strict increase in benefit." Right: the mark of 3 was a mark for spending more runs, but switching costs nothing, and .90 was ahead in practice and in the exam with every seed. `xs.sh`: `LAMBDA`, .90 without a start net, .95 with one (`INIT` or `--init`), because continuing was not tested. Seen to 6M only. **A comparison from scratch needs its control at the same lambda:** the old controls (Wplain, KC, CK ...) are .95, set `LAMBDA=0.95` to compare with them.
+
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
 **What:** `--move-hold 8` with the menu: a chosen walk goes on for 8 decisions (.26 s); a dash, slash, throw, charge or recall goes through at once.
