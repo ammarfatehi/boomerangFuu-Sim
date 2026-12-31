@@ -5877,6 +5877,17 @@ Second row, only if time is left: past selves (D142: +.071 and -.063), death at 
 
 **SAFE, counted (2026-12-31): out, the moment hardly exists.** `probes/safethrow.py`: we have the disc and can aim, he has none, 1.5 to 3.2 away, open line. PC_s55, IN_9 and L80_7 against Mick and Juker, 2,094 rounds: 12 such chances, .006 a round (the mark was .1), none of them let go by. Checked with a funnel: of 74,687 decisions he was alive and without a disc in 23,192, within 1.5 to 3.2 in 423 of these, and we had ours in 16 of those: our slash reaches 4.4, so he is dead before he comes that near. No input is built. (These nets kill by slash; for a net that throws it was not counted.)
 
+**PULL, result (plan pull3, PC, three new seeds each, averaged nets, 240 rounds a pair): mark missed, stays out.**
+| | exam (Ammar, Chiraag, Self-play A) | SA_117 to 119 | all six |
+|---|---|---|---|
+| FREE | 63.2 | 50.6 | 56.9 |
+| PULL | 66.4 | 57.8 | 62.2 |
+| difference | +3.2 +- 4.3 | +7.2 +- 7.7 | +5.3 +- 5.1 |
+- The mark asked for the exam alone: not clear of luck. Over all six bots it just is, but that was not the mark. It does not cost learning the league (the second half of the mark is met).
+- D249 pointed the same way with two seeds (exam 66.6). ANALYSIS, medium: a small real gain is likely, of a size three seeds cannot show. If it is asked again, then with more seeds, not with the same three.
+
+**HOLD, result (laptop, seeds 7 to 9): cannot tell, stays out.** Mean of practice and exam 75.9, 77.8, 75.7 = 76.5 against RIGHT 74.3: +2.2, the mark was +3.6. Practice 92.3 against 88.4 (Juker 93.8 against 80.8), exam 60.7 against 60.1, second exam 44.8 against 44.7: what it gains, it gains against the practice bots.
+
 ## D276 (2026-12-31): A page with all jobs for Allen: bfu board
 Allen: "a dashboard or just something extremely simple i can view to just track what are all the jobs in queue, ongoing, and done [...] when it's done, i should be able to see the results in this dashboard as a dropdown [...] super simple and reliable", "add like an eta for each job too with like basic info like num steps and what it's training. like every time claude queues this, it should add a very short description of what we're testing", "a final eta for all jobs to finish. also note we have both laptop and desktop to track as separate" (IDEAS row 179).
 - **What he sees:** one file, `~/bfu-jobs.html` on the laptop. The end of everything, then laptop and desktop side by side, each with its own end, what runs and what waits; below, what is done, a click shows the result. An experiment is one job; in a plan with `metas = true` every arm (a meta bot) is one.
