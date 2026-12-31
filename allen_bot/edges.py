@@ -1,5 +1,5 @@
 """D264 (Allen: "am I gonna die if I dash right now?"): for each of the 8 dashes of the menu two numbers, EDGE_W = 16:
-    where it lands   1 = in the water, over a cliff; else .8 * how near the next drop is there. In play (1,666 dashes) all 99 falls after a dash of his own said over .6, none of the 881 others fell
+    where it lands   1 = in the water, over a cliff; else .8 * how near the next drop is there. In play (1,666 dashes) all 99 falls after a dash of his own said over .6, none of the 887 others fell
     on the way       how near a drop he comes at most, 1 = he flies over one: whoever hits him there throws him in (Rooms: a dash over the pool lands safely and still lost 3 of 3 rounds)
 near: 1 at the drop, 0 from REACH on, measured around walls (a drop behind a wall is far). The border of the map counts like a drop where it kills now, as in pushes.py.
 The path is the one of D175 (dashahead.quick): walls, the shore stop. 0 while he cannot dash. An input, nothing forbids anything. For the actor only.
