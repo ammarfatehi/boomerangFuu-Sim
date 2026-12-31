@@ -103,3 +103,42 @@ def test_what_was_never_checked_is_said():
 
 def test_the_gate_is_asked_again_when_a_switch_of_the_code_changes(tmp_path, monkeypatch):
     f = tmp_path / "n.pt"; f.write_bytes(b"x"); k = p.gate_key(str(f), "rooms"); monkeypatch.setenv("ALLEN_FAST_TICK", "0"); assert p.gate_key(str(f), "rooms") != k
+
+
+def test_the_opponents_are_measured_once_for_a_code_and_a_net(tmp_path, monkeypatch):
+    """Speed 10: the arms of a plan share both. The second time gives the same words without playing; another net or another opponent is played."""
+    import multiprocessing
+
+    import torch
+
+    from allen_bot.policy import AllenPolicy
+    monkeypatch.setenv("ALLEN_GATES_FILE", str(tmp_path / "gates.json"))
+    monkeypatch.setenv("ALLEN_ARENAS", "maze,square")
+    monkeypatch.setattr(p, "run_gate", lambda *a: (True, "GATE PASS"))
+    monkeypatch.setattr(p, "MEASURE", (60, 4))
+    nets = []
+    for i in range(2):
+        torch.manual_seed(i)
+        nets.append(str(tmp_path / f"n{i}.pt")); torch.save(AllenPolicy(obs_dim=_obs_dim()).state_dict(), nets[-1])
+    real, pools = multiprocessing.get_context, []
+
+    def ctx(how):
+        pools.append(how)
+        return real(how)
+    monkeypatch.setattr(multiprocessing, "get_context", ctx)
+
+    def look(net, name, pool="mickbot"):
+        out = tmp_path / name; out.mkdir()
+        p.before(out, ["--init", net, "--pool-ckpts", *pool.split()], 2)
+        return [x.replace(" (measured before with this code and net)", "") for x in (out / "preflight.txt").read_text().splitlines() if " opponent " in x]
+    a = look(nets[0], "a")
+    assert len(a) == 1 and len(pools) == 1
+    assert look(nets[0], "b") == a and len(pools) == 1
+    assert len(look(nets[1], "c")) == 1 and len(pools) == 2
+    assert look(nets[0], "d", "mickbot juker")[0] == a[0] and len(pools) == 3
+    assert "measured before" in (tmp_path / "d/preflight.txt").read_text()
+
+
+def _obs_dim() -> int:
+    from allen_bot.env import AllenVecEnv
+    return AllenVecEnv(num_envs=1, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True, path_feats=True).obs_dim

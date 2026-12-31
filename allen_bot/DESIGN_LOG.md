@@ -5645,7 +5645,7 @@ button different in 6,011 ticks. Tests: `test_fastbot.py`, `test_fastedge.py`, `
 - **ALW_1 with it, not trained on it,** 72 rounds against PC_s55 and WT_near, the same seeds: more than 10 s without its disc 2 times (before 7), 3 s or more on one spot 1 (5), share of the time without a disc 60% (67%), wins 50 (51). One of the two long ones left: the way is told right, but the enemy stands at the disc and he does not go.
 - **Checks** (`test_discway.py`, 9 tests; 7 planted bugs, all found, two of them only after the tests were made stricter): who follows it gets there on the six maps, each step fits his body with the gates where they stand, training = pool = quick exam = match (same rounds to the tick), Rust = Python, a net without the mark is told nothing new.
 - **Cost:** 87 -> 107 ms for a step of 512 matches on one core (one side sees it), the net and the pool not counted.
-- **Runs** (`plans/way.toml`, PC): ALW_1 + the inputs that every bot gets from now on (map truth D243, hazards D262, edges D264), 5M more against the practice seven and seven of our own; **W0** as it is, **W1** with `--disc-way`; seeds 1, 2, 3 each.
+- **Runs** (`plans/way.toml`, PC): ALW_1 + the inputs that every bot gets from now on (map truth D243, hazards D262, edges D264), 5M more against the practice seven and six of our own (PC_s55 counts twice: `best.pt` in the plan is the same net, seen too late, the same for both arms); **W0** as it is, **W1** with `--disc-way`; seeds 1, 2, 3 each.
 - **Marks, set before the runs.** On the same 144 rounds against PC_s55 and WT_near, mean of three seeds: W1 is more than 5 s without its disc at most half as often as W0, and stands less. And it wins no less: the judge does not say worse (3 against 3 shows 3.6 points). Both: it goes into the standard inputs. Longer waits gone but fewer wins: look at what it does with the time before deciding. The three submitted bots do not count for the choice.
 
 ## D271 (2026-12-31): Obviously bad runs are cut by themselves
@@ -5658,3 +5658,20 @@ Allen: "we should keep something ongoing where we cut runs that are obviously ba
 **What it does not do.** Of 41 normal runs on the laptop that ended 6 points or more under the middle, 31 are not cut: it takes the obviously bad ones only. The time saved is small for finished runs; the gain is the hopeless ideas. A plan with new opponents has nothing to compare with until four of its kind are finished.
 **Shorter runs instead? No** (Allen asked, about the router runs): at 2M two runs of one recipe lay 15 points apart, at 6M 3 to 4.
 **Tests:** 17 (`test_curvewatch.py`), one with a real runner: the bad run ends, the good one lives. From the next `bfu start` on; plans already running keep their old runner.
+
+## Speed 10 (2026-12-31): training first on the laptop's fast cores, and a check that does not repeat itself (Allen: "where all this time is going to ... even small optimizations in any aspect will save hours or days")
+**Two trainings at once on the laptop, whole updates of the newest recipe (SMCW_1), old and new in turns, with other sessions' runs and tests beside them: 2.31 and 2.15 -> 1.09 and 1.26 s an update, 2,520 to 3,000 -> 4,780 to 5,750 decisions/s each.**
+One training beside two unmarked ones: 1.24 and 1.06 -> .79 and .84 s.
+
+1. **Why.** The M6 has 2 "super", 4 "performance" and 6 efficiency cores. Two trainings are 12 workers and 2 trainers, a rollout is over when its slowest worker is, and one worker on a slow core made all wait: .16 s of work took .6 to 1.8 s.
+   `cores.first()` marks the trainer and its workers as urgent (QOS_CLASS_USER_INITIATED), so macOS gives them the fast cores before checks, exams, tests and the rest. `ALLEN_CORES=0`: as before. The weights after 9 updates are the same to the bit.
+2. **The check before a run measures an opponent once** for a code, a net and an opponent (`~/.bfu_gates.json.opponents`, as `~/.bfu_gates.json` does for "training = real match"). The seeds are fixed, so the arms of a plan played the very same rounds
+   again and again. The second arm with 7 opponents, laptop: 68 -> 9 s, same words. `preflight.py`, `gate.py`: the nets of the training side run compiled, as in training (same rounds, about a quarter less time of the processor).
+
+**Where the time of 30 December went** (both machines, 24 h, from the files of 195 runs):
+- **Nothing trained** for 11.5 h on the PC and 10.0 h on the laptop, most of it 05:23 to 10:01 (PC) and 07:38 to 16:56 (laptop). Runs waited on one machine while the other had a free place: 3.2 h.
+- **PC: 5.8 of 17.5 h of training (33%) were lost to other programs**, against each run's own fastest tenth; laptop 4.4 of 30.3 h (15%). On the PC those are tests of our sessions, scripts that measure, an exam and another project's strength calculations.
+- Eight busy Windows programs make the same work in WSL take 1.6 to 2.6 times as long, **at any priority**, "idle" too (four rounds in turns; a single first round had said otherwise). Tied to 4 of the 16 threads they do not (34 ms against 32 alone and 50 free).
+- Checks: PC 3.5 min before and 3.2 after a run, laptop .7 and .4 (medians).
+
+**Lesson:** half the cores idle and everything slow at once: look at which cores the work is on before looking at the code.
