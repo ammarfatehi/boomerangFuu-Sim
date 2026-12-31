@@ -74,7 +74,7 @@ def test_xs_refuses_before_anything_starts(machine):
     (machine / "seen").write_text("999\n")
     n = f"T_old_{os.getpid()}"
     try:
-        r = subprocess.run(["bash", "allen_bot/xs.sh", n, "1000"], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        r = subprocess.run(["bash", "allen_bot/xs.sh", n, "1000"], cwd=ROOT, env={**os.environ, "ALLEN_BY_HAND": "1"}, capture_output=True, text=True, timeout=120)
         d = ROOT / "runs" / "xs" / n
         assert r.returncode == 4 and "OLD CODE" in r.stdout + r.stderr
         assert "OLD CODE" in (d / "STOPPED.txt").read_text() and not (d / "train.log").exists()  # 4 and STOPPED.txt: a queue sees that it never started

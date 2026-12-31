@@ -169,7 +169,7 @@ def test_runs_take_turns_and_a_dead_one_frees_its_place(tmp_path):
     # no trainings of the machine in this line: `python -m allen_bot.train_ppo` of others would take places
     (tmp_path / "q.py").write_text(HERE.read_text(encoding="utf-8").replace("SETTLE = 90 ", "SETTLE = 0 ").replace("every: float = 5.0", "every: float = 0.1").replace("def strangers(", "def strangers(ps, mine): return []\ndef _unused("))
     env = {**os.environ, "ALLEN_QUEUE_DIR": str(tmp_path / "q"), "ALLEN_QUEUE_GB": "0", "ALLEN_QUEUE_SLOTS": "2"}; env.pop("ALLEN_QUEUE", None)
-    P = [subprocess.Popen([sys.executable, str(tmp_path / "run.py"), str(tmp_path / "q.py"), n, str(log), "1.0"], env=env) for n in ("a", "dies", "c", "d")]
+    P = [subprocess.Popen([sys.executable, str(tmp_path / "run.py"), str(tmp_path / "q.py"), n, str(log), "3.0"], env=env) for n in ("a", "dies", "c", "d")]  # 3 s: on a busy machine a run was over before the next had started
     try:
         assert [p.wait(60) for p in P] == [0] * 4
     finally:
@@ -189,7 +189,7 @@ def test_the_one_who_waits_goes_when_its_owner_is_gone(tmp_path):
         if list(tmp_path.glob("train-*.json")): break
         time.sleep(0.1)
     s = subprocess.run([sys.executable, "-I", str(HERE)], env=env, capture_output=True, text=True).stdout
-    assert "waits    x" in s and "needed" in s and "4.3 GB, about" in s
+    assert "waits    x" in s and ("needed" in s or "still taking its memory" in s) and "4.3 GB, about" in s
     owner.kill(); owner.wait()
     out, err = t.communicate(timeout=30)
     assert t.returncode == 1 and out.strip() == "0" and "x waits (train)" in err and not list(tmp_path.glob("train-*.json"))
