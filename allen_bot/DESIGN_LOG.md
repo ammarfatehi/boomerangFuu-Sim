@@ -6174,3 +6174,4 @@ Allen: "we should be using the autorouter navigator" (IDEAS row 171). D278 left 
 - ED 2.9 or more under NO: it stays out, and row 171 is answered with no for this navigator.
 - Between: no gain shown. Then the price counts, about 2 ms more per decision (D272), and it is Allen's call.
 **What it cannot say:** whether it helps a net that goes on from ALW_1 (a router cannot be put into a finished net), or after 40M steps.
+**Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).

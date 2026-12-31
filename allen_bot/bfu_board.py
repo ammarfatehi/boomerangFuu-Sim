@@ -71,6 +71,14 @@ def table(S: dict, order: list[str], says: dict) -> str:
     return f"<p class=s>Rounds won against each bot:</p><div class=x><table><tr><th></th><th>average</th>{''.join(f'<th>{esc(o)}</th>' for o in foes)}</tr>{''.join(row(a, ns) for a, ns in arms.items())}</table></div>"
 
 
+def later(j: dict) -> str:
+    """Why a finished job has no result (Allen, 2026-12-31: "Why do a lot of the finished tests have no results?")"""
+    if not (r := j.get("rest")):
+        return "It has finished. A Claude session still has to judge it and write down the result."
+    when = f" The group is <span data-eta={r['eta']:.0f}></span>." if r.get("eta") else ""
+    return f"Its training is over. It is judged together with the others of its group, {r['left']} still have to finish.{when}" if r["left"] else "Its training is over, and so is that of its group. They are being judged."
+
+
 def card(j: dict) -> str:
     n, done = len(j["runs"]), [x for x in j["runs"] if x["state"] in ("done", "cut", "failed")]
     where = {"pc": "desktop", "laptop": "laptop"}.get(j["machine"], "") if j["state"] in ("done", "problem") else ""
@@ -93,10 +101,10 @@ def card(j: dict) -> str:
         right = "<span class=bad>Needs a fix</span>"
     else:
         v = j["verdict"]
-        right = f"<span class={v if v in ('good', 'bad', 'unclear') else 'd'}>{WORD.get(v, 'Finished, no result yet')}</span> · <span data-at={j['at']:.0f}></span>"
+        right = f"<span class={v if v in ('good', 'bad', 'unclear') else 'd'}>{WORD.get(v, 'Trained, not judged yet')}</span> · <span data-at={j['at']:.0f}></span>"
     inside = [f"<p class=d>{esc(j['about'])}</p>"] if state == "done" else []
     if state == "done":
-        inside.append(f"<p>{esc(j['answer'])}</p>" if j["answer"] else "<p>It has finished. Nobody has written down the result yet." + (f" ({esc(j['ends'])})" if j["ends"] else "") + "</p>")
+        inside.append(f"<p>{esc(j['answer'])}</p>" if j["answer"] else f"<p>{later(j)}" + (f" ({esc(j['ends'])})" if j["ends"] else "") + "</p>")
     elif j["ends"]:
         inside.append(f"<p>{esc(j['ends'])}</p>")
     if j.get("S"):
@@ -136,12 +144,14 @@ def page(S: dict) -> str:
         off = tiles(x) if isinstance(x, dict) else f"<p class=bad>{'No answer right now: asleep or offline' if 'asleep' in str(x) or 'no answer' in str(x) or not x else 'Asking it went wrong, a Claude session has to fix that'}. Below is how it was last seen.</p>"
         return (f"<div><h2>{name}</h2><div class=d>{till(end(r + w), 'Everything here is')}</div>{off}<h3>Running ({len(r)})</h3>{''.join(map(card, r)) or '<p class=d>Nothing is running.</p>'}"
                 f"<h3>Waiting in line ({len(w)})</h3>{''.join(map(card, w)) or '<p class=d>Nothing is waiting.</p>'}</div>")
-    bad, done = part("problem"), sorted(part("done"), key=lambda j: -j["at"])[:KEEP]
-    more = "<details id=older><summary class=t>Older ones (%d)</summary><div class=in>%s</div></details>" % (len(done) - 15, "".join(map(card, done[15:]))) if len(done) > 15 else ""
+    over = sorted(part("done"), key=lambda j: -j["at"])
+    bad, done, wait4 = part("problem"), [j for j in over if j["verdict"]][:KEEP], [j for j in over if not j["verdict"]][:KEEP]
+    short = lambda js, i, n, say: "".join(map(card, js[:n])) + (f"<details id={i}><summary class=t>{say} ({len(js) - n})</summary><div class=in>{''.join(map(card, js[n:]))}</div></details>" if len(js) > n else "")
+    trained = f"<h2>Trained, result still to come ({len(wait4)})</h2><p class=d>Click one to see what it waits for.</p>{short(wait4, 'trained', 5, 'More of them')}" if wait4 else ""
     fix = f"<h2>Broke ({len(bad)})</h2><p class=d>A Claude session has to fix these.</p>{''.join(map(card, bad))}" if bad else ""
     return (f"<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Bot jobs: {len(run)} running</title><style>{CSS}</style></head><body><main>"
-            f"<h1>Bot jobs</h1><div id=all>{till(end(run + wait), 'All jobs')}</div><div id=age data-t={now:.0f}></div><div class=two>{machine('laptop', 'Laptop')}{machine('pc', 'Desktop')}</div>{fix}"
-            f"<h2>Done ({len(done)})</h2><p class=d>Click one to see the result.</p>{''.join(map(card, done[:15]))}{more}</main><script>{JS}</script></body></html>")
+            f"<h1>Bot jobs</h1><div id=all>{till(end(run + wait), 'All jobs')}</div><div id=age data-t={now:.0f}></div><div class=two>{machine('laptop', 'Laptop')}{machine('pc', 'Desktop')}</div>{fix}{trained}"
+            f"<h2>Done ({len(done)})</h2><p class=d>Click one to see the result.</p>{short(done, 'older', 15, 'Older ones')}</main><script>{JS}</script></body></html>")
 
 
 # ------------------------------------------------------------------------------------------------------------- process
