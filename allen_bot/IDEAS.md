@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T07:22
+Read up to: 2026-12-31T08:02
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -188,3 +188,4 @@ Read up to: 2026-12-31T07:22
 | 175 | "every single bot we train from now on needs to have these unified inputs. [...] refactor code or something to make this, like, standard" (07:05) | open | - | next: the speed session builds it (standard.py, trial std_try on the laptop); the grid runs of D268 wait for it |
 | 176 | "we might have to make a script to move these bots quickly" (to the game on the laptop) (06:25) | open | - | built: `bfu add`, used for RW_46, Edge bot, Ian, Chiraag and Ammar; next: the session that built it gives the number of its log entry |
 | 177 | "the second arrow would just always point towards the boomerang, whether it's on the ground or in the air", then: "we should remove this straight line direction, and it should instead just point to the way to walk" (Quality session) | running | D270 | built and tested; `--disc-way`: no new input, the numbers that say where the own disc lies show the way to walk there; then ALW_1 trained on with it against the same training without it |
+| 178 | "we should keep something ongoing where we cut runs that are obviously bad" (2026-12-31) | in | D271 | built into `bfu start`: every run is looked at once a minute; `cut = false` turns it off. On old runs: 13 of 271 cut, 3 of these wrongly |
