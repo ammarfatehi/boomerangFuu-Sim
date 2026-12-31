@@ -5465,3 +5465,19 @@ Code and picture: notes folder, `playstyle-map/code/walls`, `grid_walls.png`.
 3. strong enough for the map of playstyles: 45% or more against PC_s55 on the six maps, 288 rounds, draw = half;
 4. the input helps: MK_push .04 or more a round above MK_plain. One run each, so this is a hint, not a proof;
 5. pushing, not known spots: on Ring, Bridges, City Ruins and Courtyard, never trained on, more kills with a clash just before than RW_42, per round. (PC_s55 does not know these maps and falls by itself, so only those with a clash count.)
+
+**Result (2026-12-30, 22:20): all five marks passed by both, the box "kills with the map, many dashes, closes in" is filled, and it is a specialist.** Trained in about 20 minutes each; 1 run each; gate passed for both. Ranges: 90%, resampled over the jobs.
+| mark | RW_42 (start) | MK_plain | MK_push (told where a clash throws) |
+|---|---|---|---|
+| 1. falls and border kills a round, Rooms and Square, the six (.23 asked) | .145 (.128-.161) | .875 (.838-.910) | .945 (.925-.962) |
+| 2. such kills per own fall (2 asked) | 2.8 | 21 | 54 |
+| 3. against PC_s55, six maps, draw = half (45% asked) | 64% | 67% | 61% |
+| 4. input: .04 above plain | - | - | +.07, a hint (one run each) |
+| 5. four maps never seen, kills after a clash a round | .150 (.124-.176) | .290 (.219-.367) | .355 (.289-.422) |
+- **How:** both dash, both stunned, he goes over the edge. 390 of 395 rounds against PC_s55 on Rooms and Square, after 2.1 double stuns a round; MK_plain needs 7.9. (RW_42 5.6 and 29 of 166.)
+- **On maps never seen** plain and told are not clearly apart (ranges overlap). Own falls there: RW_42 .32, plain .30, told .21 a round. Nothing gained on Courtyard (.13, start .10).
+- **Only where there is something to fall into:** against PC_s55 MK_push wins 48 of 48 on Rooms and 48 of 48 on Square, but 19 to 25% on Maze, Enclosed, Temple and Pinball (RW_42 52 to 65%). It dies outside the border there (36 of its 288 rounds). It trained on two maps only.
+- **It does not work on everybody.** Enemies it never met, Rooms and Square, map kills a round, MK_push (plain): TH_s4 .81 (.54), GA_far .61 (.65), KC_s5 .36 (.10), N1 .00 in 33 rounds (.06 in 35). Small counts.
+- **Box:** 70% (plain 61%) of its kills by the map, 47 (52) dashes a minute, 77% (65%) from within 4.5 units (first clash of the last chain counted as where the kill began); 51 and 60 kills on six maps.
+- **Is the throw real?** All 25 clashes of two dashes in 1,554 recordings of the real game, loaded 3 ticks before and played on with the recorded sticks: 47 players thrown, 91% end within half a unit of the real place, half exactly there. The game's own bots fly further (5.8 units, up to 11) than ours (3.5), as they hit faster.
+Nets kept: `bfu-like/new/nets/MK_plain.pt`, `MK_push.pt`.
