@@ -77,6 +77,7 @@ EDGE_1 = { gen = 1, box = "map many close wall", sum = "46eabc9b7c647c2d", note 
 MFCO = { gen = 0, box = "map few close wall", win = 52, sum = "5640f8e4871eb579" }
 MFCW = { gen = 0, box = "map few close open", win = 60, sum = "548e0c2250e54929" }
 MMCO = { gen = 0, box = "map many close wall", win = 59, sum = "35b88af0a8eb030b" }
+DMFW = { gen = 0, box = "direct many far wall", win = 81, sum = "d04948605d1f989b" }
 
 [out]
 PA = "paid by what a study of Ian's bot showed (D206)"
