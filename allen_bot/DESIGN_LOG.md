@@ -5850,6 +5850,14 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 - **ANALYSIS (medium): the learning router hardly learns.** After 6M decisions its choice is nearly as open as at the start, so the bot is paid .25 on every decision for walking to places picked almost by chance. It gets one lesson from each fight, with the luck of the whole fight in it, and is paid for staying open (`--goal-ent`).
 - **Being measured** (`goaluse.py`, on the trained nets): own choices against random ones and always the enemy. If own is not better than random, the analysis holds.
 
+- **Measured (2026-12-31, all six nets, 240 rounds each way against ns_s2 and PC_s55; +- is 95%):** what its own choices win over the same net sent elsewhere, in points:
+| | over random places | over always the enemy | the latter against PC_s55 alone |
+|---|---|---|---|
+| NL, learns along | +3.0 +- 3.0 | +.8 +- 3.0 | +.9 +- 5.1 |
+| NT, taught, fixed | +3.7 +- 3.0 | **+5.2 +- 3.0** | **+10.6 +- 5.0** |
+- **So the learning router learned nothing that beats "go to the enemy"**, the taught one did, and that one changes its mind every .2 to .3 s against .8 to 1.0 s. Choosing and changing places is not bad in itself. My first look (three nets, one easy enemy) had said that the place hardly matters in play: against a strong enemy it does.
+- **Not shown:** why NL learns nothing (few lessons, or the pay for staying open), and whether a bot raised from the start on "always the enemy" is as good as NT: that is router3.
+
 **Test, plan `router3`** (PC, from scratch, 6M, seeds 7 to 9, all else as router2): a fixed router that knows two sentences. **ES:** always the enemy. **ED:** the enemy, or its own disc when it has none (that place exists only then).
 **Marks, before the runs.** Scored as L80, NL, NT: practice six and exam three, 240 rounds each, seed 9900000. Staying on the enemy beats a learning router if it is 3.5 or more above NL in the mean of both; it goes into the real recipe in place of NT if it is 3.5 or more above NT, or level with it (simpler) and not more than 1 under L80's 75.9.
 **Old navigator on purpose:** the Quality session is repairing the arrow and the routes; NL and NT ran on the old ones, so these runs do too.
