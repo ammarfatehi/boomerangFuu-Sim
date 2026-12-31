@@ -33,14 +33,19 @@ PORT = 8765
 LOW = 50  # % of the laptop's battery, as in battery.sh
 
 
+def beside(name: str):
+    """A module of this folder, by its path: this file runs with `python -I`, which does not look here."""
+    import importlib.util
+    s = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
+
+
 def queue():
     """trainq.py, from beside this file, or from the text that came along with it"""
     if "TRAINQ" not in globals():
-        import importlib.util
-        s = importlib.util.spec_from_file_location("trainq", Path(__file__).with_name("trainq.py"))
-        m = importlib.util.module_from_spec(s)
-        s.loader.exec_module(m)
-        return m
+        return beside("trainq")
     m = types.ModuleType("trainq")
     m.__file__ = "/nowhere/trainq.py"
     exec(globals()["TRAINQ"], m.__dict__)
@@ -419,6 +424,7 @@ class Runner:
         return ""
 
     def run(self) -> int:
+        watch = beside("curvewatch").Watch if self.p.get("cut", True) else None  # now, not after the trials: if it does not load, that is said at once
         want = asked(self.p)
         if x := [f"{n}: " + ("not here: " + ", ".join(w["missing"]) if w["missing"] else w["error"]) for n, w in want.items() if w["missing"] or w["error"]]:
             return self.fail("; ".join(x))
@@ -447,8 +453,7 @@ class Runner:
                 x = not_as_asked(want[n]["flags"], got(n)) if ok else []
                 self.s["runs"][n].update(state="done" if ok and not x else "failed", why="; ".join(x) if x else "" if ok else why_ended(d))
                 self.tell(say=f"{n}: {self.s['runs'][n]['state']} {self.s['runs'][n]['why']}")
-            import curvewatch
-            self.all_of(jobs, done, {n: curvewatch.Watch(Path("runs/xs") / n, SRC) for n in jobs} if self.p.get("cut", True) else None)
+            self.all_of(jobs, done, {n: watch(Path("runs/xs") / n, SRC) for n in jobs} if watch else None)
         if bad := [n for n, r in self.s["runs"].items() if r["state"] not in ("done", "cut")]:
             return self.fail("; ".join(f"{n} {self.s['runs'][n].get('why')}" for n in bad))
         gone = [n for n, r in self.s["runs"].items() if r["state"] == "cut"]
