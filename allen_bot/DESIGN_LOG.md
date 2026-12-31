@@ -6060,3 +6060,19 @@ The recorded step ends where the step job by job ends, to 1e-4 of the way learne
 | a step of a training environment of a router bot, 128 matches | 26.3, 26.0 ms | 22.9 ms |
 **The same?** The check plays 48 of its rounds in the real harness as well: 48 of 48 the same, and its verdict is the same as the old way's (.208 against .207). `test_router_bots_play_the_rounds_of_the_harness`: made-up nets with an auto router, a prediction net, dash inputs and a router with a memory, sampled and greedy: winner and length of every round as in the harness. `test_a_crate_in_the_way_is_the_same_for_one_place_and_for_all`: the crate question against the old formula, 4,000 spots a map.
 **What is left in that check:** the 48 rounds in the harness, one at a time in numpy, on purpose: they show that the fast code is right.
+
+## Speed 16 (2026-12-31): the big nets (memory of 384) learn with the fast LSTM on the laptop too (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** on the laptop the learning step is 60% of a normal training and 78% of one with a big net. The fast LSTM of Speed 8 (`metal_lstm.py`) took nets of up to 256 cells; the big ones (`arrow`, the flagship) have 384 and went
+back to torch's own, without a word. And every step worked out the gradient of the inputs for all 10,000 to 13,000 rows of the past, though only the 2,048 newest can use one.
+| laptop, beside two other trainings | before | now |
+|---|---|---|
+| OLD_4's recipe, learning, an update (two runs each: old, new, new, old) | 2.48, 2.84 s | 1.42, 1.46 s |
+| the same, a whole update | 3.31, 3.59 s | 2.07, 2.16 s |
+| one actor step of a normal net (256 wide, memory 128), three pairs in turns | 122, 93, 74 ms | 99, 73, 72 ms |
+1. **Four sequences side by side instead of eight above 256 cells**: a threadgroup has 32 KB, and the backward pass holds 4 gates x cells x sequences in it. Up to 512 cells now. The chip is asked how many threads these programs may have; too few: torch's own.
+2. **A gradient only for the rows that want one** (`run(now=, at=)`), and the rows of the past are picked out of the whole rollouts in one go.
+3. **The training log says so** when a net learns with torch's own LSTM on the laptop ("SLOW").
+**The same?** Gradients of OLD_4's real net against torch's LSTM: 1.3e-6 apart at most; the normal net's, old against new: the same in 10 digits. The first updates of old and new differ in the 7th digit, and that grows until one button falls differently in update 8.
+The old way against itself, its start weights nudged by a ten-millionth, parts already in update 3 and ends further away (4.6 against 3.1 after 14 updates; the old run had moved 4.3 from its start). `test_metal_lstm.py` has 384 and 512 cells now. No long training was compared for its exam.
+**Tried, no gain:** more sequences side by side (16 or 32 of a small net, 8 of a big one), with the gates one or two at a time to make room: as fast at best, up to 16 times slower.
+**What is left in a step of the big net (133 ms, busy chip):** trunk 37, LSTM 41, gradients of its weights 19, heads 19, the rest 17.

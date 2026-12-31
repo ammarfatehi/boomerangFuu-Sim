@@ -4,8 +4,8 @@ torch's own LSTM on MPS sends two small jobs for every time step, forward and ba
 that is fine (14.5 ms against 11.5 here), but beside other trainings every one of them can wait in line (33 to 47 ms against 22 to 28). It also runs every sequence to the length
 of the longest, though in real play only a third of those time steps belong to a round. Here all rows that
 count lie one after the other (sequence by sequence), the input part of the gates and the gradients of the weights are one matrix product each over all of them, and only
-what must go step by step (h -> gates -> h) is a program of its own: one job forward, one backward. Eight sequences of similar length share a threadgroup, thread i does
-cell i of all eight, and a group stops when its longest sequence ends. The same sums as nn.LSTM (weights, gate order, gradients), in another order: other last digits.
+what must go step by step (h -> gates -> h) is a program of its own: one job forward, one backward. Eight sequences of similar length (four of a net with more than 256
+cells) share a threadgroup, thread i does cell i of all of them, and a group stops when its longest sequence ends. The same sums as nn.LSTM (weights, gate order, gradients), in another order: other last digits.
 
 `run` is for one layer, one direction, batch-second, without dropout. `reference` does the same with plain torch, on any device, slowly: the tests compare both with nn.LSTM.
 ALLEN_METAL_LSTM=0: torch's own."""
@@ -16,13 +16,17 @@ import os
 import numpy as np
 import torch
 
-SIDE = 8  # sequences a threadgroup does side by side, two float4
-WIDEST = 256  # cells: 4 * 256 * 8 floats are the 32 KB a threadgroup may have
+WIDEST = 512  # cells
+
+
+def side(H: int) -> int:
+    """Sequences a threadgroup does side by side: 4 * H * side floats have to fit into the 32 KB it may have"""
+    return 8 if H <= 256 else 4
 
 SOURCE = """
 #include <metal_stdlib>
 using namespace metal;
-constant constexpr uint H = CELLS, Q = 2;  // Q float4 a cell: eight sequences
+constant constexpr uint H = CELLS, Q = QUADS;  // Q float4 a cell: eight sequences, or four of a wide net
 
 // z: (rows, 4H) the input part of the gates before the squashing, bias included. gates: the same shape, after it. h, c: (rows, H).
 // seq[n] = (first row, length) of the n-th sequence, longest first; from[n]: which row of h0, c0 is its start.
@@ -163,7 +167,9 @@ _lib: dict = {}  # cells -> the compiled programs
 
 
 def available(device, w: int) -> bool:
-    return torch.device(device).type == "mps" and w <= WIDEST and w % 4 == 0 and os.environ.get("ALLEN_METAL_LSTM", "1") != "0" and hasattr(torch.mps, "compile_shader")
+    if torch.device(device).type != "mps" or w > WIDEST or w % 4 or os.environ.get("ALLEN_METAL_LSTM", "1") == "0" or not hasattr(torch.mps, "compile_shader"):
+        return False
+    return all(getattr(_metal(w), f).max_threads_per_threadgroup >= w for f in ("lstm_forward", "lstm_backward"))  # the chip's own word for these programs: one thread a cell
 
 
 def layout(length: np.ndarray, even: int = 1024) -> dict[str, np.ndarray]:
@@ -210,7 +216,7 @@ def _loop_backward(dh, w, c0, seq, gates, cs):
 
 def _metal(H: int):
     if H not in _lib:
-        _lib[H] = torch.mps.compile_shader(SOURCE.replace("CELLS", str(H)))
+        _lib[H] = torch.mps.compile_shader(SOURCE.replace("CELLS", str(H)).replace("QUADS", str(side(H) // 4)))
     return _lib[H]
 
 
@@ -219,7 +225,7 @@ def _forward(z, w, h0, c0, seq):
         return _loop_forward(z, w, h0, c0, seq)
     H, N = w.shape[1], len(seq)
     gates, hs, cs = torch.zeros_like(z), z.new_zeros(len(z), H), z.new_zeros(len(z), H)
-    _metal(H).lstm_forward(z, w, h0, c0, seq, gates, hs, cs, N, threads=(H, -(-N // SIDE)), group_size=(H, 1))
+    _metal(H).lstm_forward(z, w, h0, c0, seq, gates, hs, cs, N, threads=(H, -(-N // side(H))), group_size=(H, 1))
     return gates, hs, cs
 
 
@@ -228,30 +234,35 @@ def _backward(dh, w, c0, seq, gates, cs):
         return _loop_backward(dh, w, c0, seq, gates, cs)
     H, N = w.shape[1], len(seq)
     dz = torch.zeros_like(gates)
-    _metal(H).lstm_backward(dh, w.t().contiguous(), c0, seq, gates, cs, dz, N, threads=(H, -(-N // SIDE)), group_size=(H, 1))
+    _metal(H).lstm_backward(dh, w.t().contiguous(), c0, seq, gates, cs, dz, N, threads=(H, -(-N // side(H))), group_size=(H, 1))
     return dz
 
 
 class _Run(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, wi, wr, bi, br, h0, c0, seq, prev):
-        """x (M, inputs), h0 and c0 (N, H) in the order of seq, prev (M,): the row before each, or M + n where sequence n begins -> h (M, H)."""
+    def forward(ctx, now, x, wi, wr, bi, br, h0, c0, seq, prev, at):
+        """x (M, inputs), h0 and c0 (N, H) in the order of seq, prev (M,): the row before each, or M + n where sequence n begins -> h (M, H).
+        now (..., inputs), at (...): the rows of x that want a gradient, and which ones they are; only they get one. Most rows of learning are play of long ago that wants none."""
         z = torch.addmm(bi + br, x, wi.t())
         gates, h, c = _forward(z, wr, h0, c0, seq)
-        ctx.save_for_backward(x, wi, wr, h0, c0, seq, prev, gates, h, c)
+        ctx.save_for_backward(x, wi, wr, h0, c0, seq, prev, at, gates, h, c)
         return h
 
     @staticmethod
     def backward(ctx, dh):
-        x, wi, wr, h0, c0, seq, prev, gates, h, c = ctx.saved_tensors
+        x, wi, wr, h0, c0, seq, prev, at, gates, h, c = ctx.saved_tensors
         dz = _backward(dh.contiguous(), wr, c0, seq, gates, c)  # nought in the rows that only fill up
         db = dz.sum(0)
-        return (dz @ wi if ctx.needs_input_grad[0] else None, dz.t() @ x, dz.t() @ torch.cat([h, h0])[prev], db, db, None, None, None, None)
+        dx = None
+        if ctx.needs_input_grad[0]:
+            dx = dz @ wi if at is None else (dz[at.reshape(-1)] @ wi).reshape(*at.shape, -1)
+        return (dx, None, dz.t() @ x, dz.t() @ torch.cat([h, h0])[prev], db, db, None, None, None, None, None)
 
 
-def run(lstm: torch.nn.LSTM, x: torch.Tensor, h0: torch.Tensor, c0: torch.Tensor, seq: torch.Tensor, prev: torch.Tensor) -> torch.Tensor:
-    """All sequences of a `layout`: x (M, inputs) its rows, h0 and c0 (N, H) already in its order -> what the LSTM says in every row."""
-    return _Run.apply(x, lstm.weight_ih_l0, lstm.weight_hh_l0, lstm.bias_ih_l0, lstm.bias_hh_l0, h0.contiguous(), c0.contiguous(), seq, prev)
+def run(lstm: torch.nn.LSTM, x: torch.Tensor, h0: torch.Tensor, c0: torch.Tensor, seq: torch.Tensor, prev: torch.Tensor, now: torch.Tensor | None = None,
+        at: torch.Tensor | None = None) -> torch.Tensor:
+    """All sequences of a `layout`: x (M, inputs) its rows, h0 and c0 (N, H) already in its order -> what the LSTM says in every row. now, at: only these rows of x get a gradient."""
+    return _Run.apply(x if at is None else now, x.detach(), lstm.weight_ih_l0, lstm.weight_hh_l0, lstm.bias_ih_l0, lstm.bias_hh_l0, h0.contiguous(), c0.contiguous(), seq, prev, at)
 
 
 def before(lay: dict[str, np.ndarray]) -> np.ndarray:

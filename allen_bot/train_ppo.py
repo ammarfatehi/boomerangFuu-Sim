@@ -1179,7 +1179,8 @@ def main() -> None:
     plain = (rnn is not None and roll_mode and b_priv is not None and b_press is None and not args.rewind
               and args.critic_extra_epochs == 0 and args.critic_warmup_updates == 0 and args.route_bc == 0 and rehearse is None and teachers is None)
     graphs = wanted(device) and plain
-    print("learning step:", "recorded on the card" if graphs else "job by job", flush=True)
+    slow = rnn is not None and device.type == "mps" and not rnn.metal  # Speed 16: nets with a memory of 384 learned at half the speed for two days, and nothing said so
+    print("learning step:", "recorded on the card" if graphs else "job by job" + (", the memory with torch's own LSTM: SLOW, see metal_lstm.available" if slow else ""), flush=True)
     score = None
     if graphs:  # the critic over the rollout and what every move was worth, in one recording: 150 small jobs
 

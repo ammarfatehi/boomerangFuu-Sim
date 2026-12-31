@@ -47,7 +47,7 @@ def test_plain_version(N, seed):
 
 
 @mps
-@pytest.mark.parametrize("H,N,seed,longest", [(16, 5, 1, 60), (128, 19, 2, 60), (128, 96, 3, 256), (256, 40, 4, 100)])
+@pytest.mark.parametrize("H,N,seed,longest", [(16, 5, 1, 60), (128, 19, 2, 60), (128, 96, 3, 256), (256, 40, 4, 100), (384, 19, 5, 60), (384, 70, 6, 256), (512, 13, 7, 60)])
 def test_metal_version(H, N, seed, longest):
     a, b = both("mps", torch.float32, H, N, seed, longest)
     close(a, b, 1e-4)

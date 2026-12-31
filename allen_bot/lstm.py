@@ -152,7 +152,9 @@ class Replay:
         np.maximum.at(need, seq.reshape(-1), cut["pos"].reshape(-1) + 1)
         lay = metal_lstm.layout(need)
         o = lay["order"]
-        return dict(seats=seats, seat=cut["seat"][o], early=cut["early"][o], rows=(start[lay["who"]] + lay["step"]) * n + who[lay["who"]], runs=lay["seq"], prev=metal_lstm.before(lay),
+        row, w = start[lay["who"]] + lay["step"], who[lay["who"]]
+        rows = np.minimum(row, plan["W"] - 1) * plan["begin"].shape[1] + seats[w] if plan["W"] else row * n + w  # of plan["x"], where there is one; `_run` lays the rows of now over it
+        return dict(seats=seats, seat=cut["seat"][o], early=cut["early"][o], rows=rows, runs=lay["seq"], prev=metal_lstm.before(lay),
                     out=lay["first"][seq] + cut["pos"])
 
     def _sent(self, parts: list[dict[str, np.ndarray]]) -> list[dict[str, torch.Tensor]]:
@@ -166,12 +168,16 @@ class Replay:
 
     def _run(self, plan: dict, cut: dict[str, torch.Tensor], now: torch.Tensor, net=None) -> torch.Tensor:
         """now (rows, seats of the cut, h): trunk outputs of the rows the plan is for, with gradient in training -> after the LSTM, same shape."""
-        x = now if plan["x"] is None else torch.cat([plan["x"][:, cut["seats"]], now])
         s0 = plan["state"][:, cut["seat"]] * cut["early"].to(torch.float32)[None, :, None]
         if "rows" in cut:
             core = (net or self.p).actor_enc.core
-            h = metal_lstm.run(core.lstm, x.reshape(-1, x.shape[-1])[cut["rows"]], s0[0], s0[1], cut["runs"], cut["prev"])
+            with torch.no_grad():
+                x = (now if plan["x"] is None else plan["x"]).reshape(-1, now.shape[-1])[cut["rows"]]
+                if plan["x"] is not None:
+                    x[cut["out"].reshape(-1)] = now.reshape(-1, now.shape[-1])
+            h = metal_lstm.run(core.lstm, x, s0[0], s0[1], cut["runs"], cut["prev"], now, cut["out"])
             return now + core.out(h[cut["out"]])
+        x = now if plan["x"] is None else torch.cat([plan["x"][:, cut["seats"]], now])
         y, _ = (net or self.p).actor_enc.core(x[cut["at"], cut["who"][None].expand(cut["at"].shape)], s0)
         return y[cut["pos"], cut["seq"]]
 
