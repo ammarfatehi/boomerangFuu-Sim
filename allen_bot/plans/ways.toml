@@ -1,0 +1,32 @@
+name  = "ways"
+title = "Pay for killing in more ways"
+about = "Does the main bot win more if a kill pays extra the rarer that way of killing is for it?"
+where = "laptop"
+why   = "D284, IDEAS row 190: the recipe with the router, plus --bias vary. Compared with P13_7 to _11 of plan router4 on the same rounds"
+idea  = 190
+steps = 20_000_000
+stop_at = 6_000_000
+test  = ["--bias"]
+cut   = false                       # all have to be scored
+
+[pool]
+practice = 1
+
+[all]
+LAMBDA = 0.80
+NAV = 0
+args = "--goals --own-router --seer /Users/alljiang/nets/router/seer_a.pt --router-from /Users/alljiang/nets/router/places13.pt"
+
+[score]                             # as router4
+vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/ST_far.pt,~/.bfu/league/MK_push.pt"
+rounds = 240
+
+[arms.MIX]
+title = "extra pay to the end"
+seeds = [7, 8, 9, 10, 11]
+args = "--bias vary=0.4"
+
+[arms.FADE]
+title = "extra pay that fades out, so at the end only winning counts"
+seeds = [7, 8, 9, 10, 11]
+args = "--bias vary=0.4 fade=1"

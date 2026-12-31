@@ -124,6 +124,20 @@ def test_the_old_commands_say_the_same(nets, tmp_path):
 
 
 @pytest.mark.skipif(not Q.available(), reason="no fork here")
+def test_mick_and_juker_compiled_play_the_same_rounds(nets, monkeypatch):
+    who = {"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "mick": ("bot", "mick"), "juker": ("bot", "juker")}
+    jobs = [(x, y, k, 300 + 7 * k) for x, y in (("a", "mick"), ("juker", "b"), ("mick", "juker")) for k in range(12)]
+    T = Q.Table(who, 7)
+    assert T.compiled == {"mick", "juker"} and not any(T.alone(j) for j in jobs)
+    it = iter(jobs)
+    fast = {r[0]: r[1:] for r in T.play(lambda: next(it, None))}
+    assert not T.shelf  # no Python bot was made
+    monkeypatch.setenv("ALLEN_RUST_BOTS", "0")
+    T, it = Q.Table(who, 7), iter(jobs)
+    assert not T.compiled and T.alone(jobs[0])
+    assert {r[0]: r[1:] for r in T.play(lambda: next(it, None))} == fast and len({r[2] for r in fast.values()}) > 20
+
+
 def test_any_number_of_processes_and_places(nets):
     who = {"a": ("net", nets["a"], False), "mick": ("bot", "mick")}
     jobs = [("a", "mick", k, 50 + 3 * k) for k in range(24)]
@@ -137,8 +151,9 @@ def test_old_nets_play_in_company_too(nets, capsys):
     assert not T.alone(("a", "old", 0, 1)) and T._net("old").old and not T._net("a").old and "one row" not in capsys.readouterr().out
 
 
-def test_the_parts_of_an_exam(nets):
+def test_the_parts_of_an_exam(nets, monkeypatch):
     """Every round once, a part is one pairing, no process is left without work, and what plays alone comes first."""
+    monkeypatch.setenv("ALLEN_RUST_BOTS", "0")  # Mick stands for any submitted bot here
     T = Q.Table({"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "old": ("net", nets["old"], False), "mick": ("bot", "mick")}, 64)
     jobs = [("a", v, k, 7 * k) for k in range(96) for v in ("b", "mick", "old")]
     for procs, most in ((1, 64), (4, 18), (12, 6)):
@@ -149,6 +164,7 @@ def test_the_parts_of_an_exam(nets):
 
 def test_few_objects_of_bots_that_play_alone(nets, monkeypatch):
     """However many places there are, and the rounds are the same."""
+    monkeypatch.setenv("ALLEN_RUST_BOTS", "0")
     who = {"a": ("net", nets["a"], False), "mick": ("bot", "mick")}
     jobs = [("a", v, k, 60 + 3 * k) for k in range(5) for v in ("mick", "a")]
     want = quick(who, jobs, 3)
