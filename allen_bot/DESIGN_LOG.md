@@ -5829,3 +5829,17 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 **The same training?** Twice the old way and twice the new way, 24 updates each: the first rollout is the same in all four (kills, throws, wins); the learning differs from its first update in the 6th digit, two old runs from each other as much as old from new.
 **What slows the PC is the rest of the PC:** the same run made 1.0 s of play an update at first and 2.2 later, while Bambu Studio sliced on 7 to 10 cores. Quiet, one training makes 7,300 steps/s.
 **Not a cause:** the load of 36 in WSL. 28 processes of the robot tests hang in the kernel's network code since 29 December and count as load, but use no processor. WSL's network is stuck for everybody through them (`uv`, `pip`), until WSL starts again.
+
+## D279 (2026-12-31): Why the five standard inputs make a bot from scratch weaker
+**Question 1 of D273, result: worse.** From scratch, 6M, seeds 7 to 9, the same rounds (240 a pair, seed 9900000):
+| | practice (six) | exam (Ammar, Chiraag, Self-play A) | mean |
+|---|---|---|---|
+| L80 (without them) | 89.2, 87.1, 89.3 = 88.5 | 62.8, 64.7, 62.5 = 63.3 | **75.9** |
+| IN (with them) | 83.9, 87.4, 86.2 = 85.8 | 51.5, 58.9, 61.7 = 57.4 | **71.6** |
+4.3 behind, the margin is 3.6. The curves of the training say the same: 85.1, 87.3, 87.8% at 6M against 89.1, 89.0, 89.9. Compared setting by setting, only the inputs (`--map-truth --dash-clock --seat-input --push-input --edge-input`), the critic's clocks (`--true-critic`) and the code differ: L80 ran on the code of December 30. So it could still be the code.
+**Test, plan `again`** (laptop, 6M of 20M, lambda .80, `--dash-right`, seeds 7 to 9): NONE = no standard input, today's code. TIME = only the repaired numbers (map edges, dash clocks, the critic's clocks), nothing new to read. NOEDGE = all but the 16 numbers of the edges. RIGHT = all.
+**Marks, before the runs** (mean of practice and first exam, three against three, 3.6):
+- NONE 3.6 or more above RIGHT: shown on today's code, the inputs cost strength. NONE level with RIGHT and 3.6 under L80: it was the code. Both level: luck, or too small to see here.
+- The piece: TIME above RIGHT by the margin = the new numbers do it; NOEDGE above RIGHT by the margin = the edges do it.
+- For tonight's flagship and Gen 1: the set of the best arm if it is 3.6 or more above RIGHT, else all five as Allen decided. ANALYSIS, not tested here: both go on from trained nets and are taught the new places at zero, so a loss from scratch need not show there.
+ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
