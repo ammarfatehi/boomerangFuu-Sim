@@ -12,10 +12,22 @@ const NR: usize = 16; // outputs side by side in one packed strip
 const MR: usize = 6; // rows at a time
 const KC: usize = 512; // inputs per pass, so that a strip stays in the first cache
 
+/// Apple's matrix unit, through Accelerate (vecLib/cblas_new.h). It wins from a few rows on; its last bits depend on how many rows there are.
+#[cfg(target_os = "macos")]
+#[link(name = "Accelerate", kind = "framework")]
+extern "C" {
+    #[link_name = "cblas_sgemm$NEWLAPACK"]
+    fn cblas_sgemm(order: i32, ta: i32, tb: i32, m: i32, n: i32, k: i32, alpha: f32, a: *const f32, lda: i32, b: *const f32, ldb: i32, beta: f32, c: *mut f32, ldc: i32);
+}
+
 /// y = x W^T + b, W packed in strips of NR outputs: strip s holds for every input its NR weights.
 struct Linear {
     i: usize,
     o: usize,
+    #[cfg(target_os = "macos")]
+    plain: Vec<f32>, // W as torch keeps it; empty: not asked for
+    #[cfg(target_os = "macos")]
+    from: usize, // rows from which on Accelerate multiplies
     w: Vec<f32>,
     b: Vec<f32>,
 }
@@ -32,7 +44,23 @@ impl Linear {
         }
         let mut bb = b.to_vec();
         bb.resize(strips * NR, 0.0);
-        Linear { i, o, w: p, b: bb }
+        Linear {
+            i,
+            o,
+            #[cfg(target_os = "macos")]
+            plain: vec![],
+            #[cfg(target_os = "macos")]
+            from: usize::MAX,
+            w: p,
+            b: bb,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn blas(&mut self, from: usize) {
+        let (i, o) = (self.i, self.o);
+        self.from = from;
+        self.plain = (0..o * i).map(|k| self.w[(k / i / NR) * NR * i + k % i * NR + k / i % NR]).collect();
     }
 
     /// x: n rows of `i`, row by row -> out: n rows of `o`.
@@ -40,6 +68,16 @@ impl Linear {
     fn run(&self, x: &[f32], n: usize, out: &mut Vec<f32>) {
         assert!(x.len() >= n * self.i);
         out.clear();
+        #[cfg(target_os = "macos")]
+        if n >= self.from {
+            for _ in 0..n {
+                out.extend_from_slice(&self.b[..self.o]);
+            }
+            let (m, o, i) = (n as i32, self.o as i32, self.i as i32);
+            // row major (101), x as it is (111), W turned round (112); x is n x i (checked above), W o x i, out n x o
+            unsafe { cblas_sgemm(101, 111, 112, m, o, i, 1.0, x.as_ptr(), i, self.plain.as_ptr(), i, 1.0, out.as_mut_ptr(), o) };
+            return;
+        }
         out.resize(n * self.o, 0.0);
         for (s, bias) in self.b.chunks_exact(NR).enumerate() {
             let strip = &self.w[s * NR * self.i..(s + 1) * NR * self.i];
@@ -630,6 +668,20 @@ impl AllenNet {
     /// This build knows residual blocks.
     #[classattr]
     const RES: bool = true;
+
+    /// On a Mac: from `rows` rows on the dense layers go to Apple's matrix unit (training; an exam must not depend on the size of a batch). -> does it?
+    #[allow(unused_variables)]
+    fn blas(&mut self, rows: usize) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            let one = [&mut self.me].into_iter().chain(&mut self.opp).chain(&mut self.disc).chain(&mut self.trunk).chain(&mut self.heads);
+            let core = self.lstm.iter_mut().flat_map(|m| [&mut m.ih, &mut m.hh, &mut m.out]);
+            for l in one.chain(core).chain(self.res.iter_mut().flat_map(|r| [&mut r.a, &mut r.b])) {
+                l.blas(rows);
+            }
+        }
+        cfg!(target_os = "macos")
+    }
 
     /// at: 16 places and widths in the inputs (`fastnet.py`); lstm: (ih, hh, out); res: (norm's weight, its bias, a, b) of every block.
     #[new]

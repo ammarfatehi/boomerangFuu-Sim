@@ -7,24 +7,23 @@ import os
 
 import numpy as np
 
+from allen_bot.rustcore import core
+
 F = np.float32
 
 
 def available() -> bool:
     if "0" in (os.environ.get("ALLEN_FAST_FEATS", "1"), os.environ.get("ALLEN_FAST_PATH", "1")):
         return False
-    try:
-        from bfu_sim import _sim_core
-    except Exception:
-        return False
-    return hasattr(_sim_core, "AllenPath")
+    return hasattr(core(), "AllenPath")
 
 
 class Fast:
     """Belongs to one LiveMap (its `fast`). The map's arrays are changed in place, so Rust sees every sync."""
 
     def __init__(self, live) -> None:
-        from bfu_sim._sim_core import AllenPath
+        _sim_core = core()
+        AllenPath = _sim_core.AllenPath
         from allen_bot.dashpath import DM, DT, PATH
         from allen_bot.physics import DISC_HORIZON_TICKS
         st = live.st
@@ -32,6 +31,7 @@ class Fast:
                               [bool(x) for x in live.has_portal], float(live.thick), [None if f is None else (float(f[0]), float(f[1]), f[2], f[3]) for f in live.floors])
         if hasattr(self.core, "real"):
             self.core.real(live.real)
+        self.falls, self._edge = hasattr(_sim_core, "AllenEdge"), None  # the inputs about falling (pushes.py, edges.py)
         self.slid = DT * np.concatenate([[0.0], np.cumsum(DM ** np.arange(1, PATH + 1))])
         self.slow = np.array([4.5 * (1.0 - 0.817 ** n) for n in range(DISC_HORIZON_TICKS + 1)], np.float64)
 
@@ -40,6 +40,25 @@ class Fast:
 
     def over_hazard(self, rows, p):
         return self.core.over_hazard(rows, p)
+
+    def flights(self, rows, mid, u, lo, hi, border):
+        """pushes._flights"""
+        c = np.ascontiguousarray
+        return core().allen_flights(self.core, c(rows, np.int64), c(mid), c(u), c(lo), c(hi), c(border)).reshape(2, len(rows), -1, 2)
+
+    def edge(self, walls):
+        if self._edge is None and self.falls:
+            from allen_bot import dashahead as D
+            from allen_bot.edges import field
+            f, turn = field(walls), zip(np.cos(D.TURN).astype(F).tolist(), np.sin(D.TURN).astype(F).tolist())
+            self._edge = core().AllenEdge(D.WAY.tolist(), D.FORCE.tolist(), list(turn), (*D.SAFE_AT, 0.5 * sum(D.SAFE_AT)), D.WALK, D.WALK + 1.5 * D.ACTOR_SPEED_LIMIT, D.DM, D.GLIDE,
+                                          np.ascontiguousarray(f.o, F), np.ascontiguousarray(f.n, np.int64), np.ascontiguousarray(f.d, F))
+        return self._edge
+
+    def edges(self, walls, rows, me, foe, there, lo, hi, border, begun):
+        """edges.edge_numbers"""
+        c = np.ascontiguousarray
+        return self.edge(walls).look(self.core, c(rows, np.int64), c(me), c(foe), c(there), c(lo), c(hi), c(border), c(begun))
 
     def run(self, pos, vel, face, dashing, timer, here, stunned, push, push_dir, push_t, push_dur, me, brake, rows, keep, last_tick, discs):
         c = np.ascontiguousarray
@@ -76,5 +95,4 @@ def whole_process() -> None:
 
 
 def core_class():
-    from bfu_sim._sim_core import AllenPath
-    return AllenPath
+    return core().AllenPath

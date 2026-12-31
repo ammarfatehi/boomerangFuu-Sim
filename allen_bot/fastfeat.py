@@ -11,17 +11,14 @@ import weakref
 
 import numpy as np
 
+from allen_bot.rustcore import core
 from allen_bot.zonenav import ZoneNav
 
 
 def available() -> bool:
     if os.environ.get("ALLEN_FAST_FEATS", "1") == "0":
         return False
-    try:
-        from bfu_sim import _sim_core
-    except Exception:
-        return False
-    return hasattr(_sim_core, "AllenFeat")
+    return hasattr(core(), "AllenFeat")
 
 
 class FastZoneNav(ZoneNav):
@@ -50,9 +47,7 @@ class FastZoneNav(ZoneNav):
 
 def make(mapgrid, zonenav: ZoneNav | None = None):
     """-> `_sim_core.AllenFeat` for this MapGrid (and ZoneNav, if given; a FastZoneNav gets bound to it)."""
-    from bfu_sim._sim_core import AllenFeat
-
-    core = AllenFeat(
+    made = core().AllenFeat(
         np.ascontiguousarray(mapgrid.static_flat, np.float32), int(mapgrid.static.shape[2]), int(mapgrid.static.shape[3]),
         np.ascontiguousarray(mapgrid.HW, np.int64), np.ascontiguousarray(mapgrid.origin, np.float32),
         np.ascontiguousarray(mapgrid.bounds, np.float32), np.ascontiguousarray(mapgrid.centers, np.float32),
@@ -62,7 +57,7 @@ def make(mapgrid, zonenav: ZoneNav | None = None):
     if zonenav is not None:
         for a in range(len(zonenav.ok)):
             xy = zonenav.cell_xy[a]
-            core.add_nav_arena(
+            made.add_nav_arena(
                 np.ascontiguousarray(zonenav.ok[a], bool), float(zonenav.org[a][0]), float(zonenav.org[a][1]),
                 [float(v) for v in xy[:, 0, 0]], [float(v) for v in xy[0, :, 1]],
                 [None if c is None else np.ascontiguousarray(c, bool) for c in zonenav.crates[a]],
@@ -70,7 +65,7 @@ def make(mapgrid, zonenav: ZoneNav | None = None):
                 [tuple(s["pt"]) for s in zonenav.switches[a]], [list(s["targets"]) for s in zonenav.switches[a]],
                 *([] if zonenav.side[a] is None else [zonenav.side[a].reshape(-1)]))
         nav_ref = weakref.ref(zonenav)  # a strong reference would be a cycle Python can't collect (zonenav -> core -> here)
-        core.set_gate_cb(lambda a, g, cx, cy: np.ascontiguousarray(ZoneNav._gate_mask(nav_ref(), a, g, (cx, cy)), bool))
+        made.set_gate_cb(lambda a, g, cx, cy: np.ascontiguousarray(ZoneNav._gate_mask(nav_ref(), a, g, (cx, cy)), bool))
         if isinstance(zonenav, FastZoneNav):
-            zonenav._core = core
-    return core
+            zonenav._core = made
+    return made

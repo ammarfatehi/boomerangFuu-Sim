@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def machine(tmp_path, monkeypatch):
     monkeypatch.setenv("ALLEN_SPEEDUPS_FILE", str(tmp_path / "seen"))
     monkeypatch.delenv("ALLEN_OLD_CODE", raising=False)
+    monkeypatch.setattr(speedups, "in_line", lambda src, real=speedups.in_line: real(src) if src == tmp_path and (tmp_path / "q").exists() else [])  # not the real line of this machine
     return tmp_path
 
 
@@ -86,3 +87,66 @@ def test_the_level_is_the_newest_speedup_of_the_log():
     log = ROOT / "allen_bot" / "DESIGN_LOG.md"
     if log.exists():
         assert speedups.LEVEL == max(int(x) for x in re.findall(r"^## Speed (\d+)", log.read_text(encoding="utf-8"), re.M))
+
+
+def test_the_level_waits_for_the_trainings_in_line(machine, monkeypatch):
+    """Raised at once, it would refuse every training that was waiting in an older folder"""
+    monkeypatch.setattr(speedups, "in_line", lambda src: ["bfu-old"])
+    speedups.note(machine)
+    assert speedups.seen() == 0
+    monkeypatch.setattr(speedups, "in_line", lambda src: [])
+    speedups.note(machine)
+    assert speedups.seen() == speedups.LEVEL
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the queue is on the training machines")
+def test_who_waits_in_an_older_folder(machine, monkeypatch):
+    from allen_bot import trainq as q
+    for n, lv in (("bfu-old", speedups.LEVEL - 1), ("bfu-runs", speedups.LEVEL - 1), ("bfu-new", speedups.LEVEL), ("bfu-plan", 1)):
+        (machine / n / "allen_bot").mkdir(parents=True)
+        (machine / n / "allen_bot" / "speedups.py").write_text(f"LEVEL = {lv}\n")
+    monkeypatch.setattr(q, "processes", lambda: {5: (1, 1000.0, "bfu_there.py run"), 6: (1, 1000.0, "something else")})
+    monkeypatch.setattr(q, "home", lambda: machine / "q")
+    monkeypatch.setattr(q, "tickets", lambda ps: [dict(folder=str(machine / n), state=s, kind=k) for n, s, k in (("bfu-old", "wait", "train"), ("bfu-runs", "run", "train"), ("bfu-new", "wait", "check"))])
+    monkeypatch.setattr(Path, "home", lambda: machine)
+    (machine / ".bfu_runs").mkdir(), (machine / "q").mkdir()
+    for n, pid, born in (("plan", 5, 1000), ("runs", 6, 5)):  # the second one's process is gone, its number belongs to another
+        (machine / ".bfu_runs" / f"{n}.json").write_text(f'{{"name": "{n}", "pid": {pid}, "born": {born}}}')
+    assert speedups.in_line(machine) == ["bfu-old", "bfu-plan"]
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="no git")
+def test_a_waiting_folder_gets_the_speedup_and_nothing_else(tmp_path, monkeypatch):
+    """bfu_speedup.py: base - recipe change - speedup; a folder made at base gets the speedup without the recipe"""
+    from allen_bot import bfu_speedup as U
+    def g(*a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null", *a], cwd=tmp_path, check=True, capture_output=True)
+    def commit(msg, **files):
+        for f, t in files.items():
+            (tmp_path / "allen_bot" / f"{f}.py").write_text(t, newline="\n")
+        g("add", "-A"), g("commit", "-q", "--allow-empty", "-m", msg)
+        return U.git(tmp_path, "rev-parse", "HEAD").decode().strip()
+    (tmp_path / "allen_bot").mkdir(), (tmp_path / "sim_core").mkdir()
+    (tmp_path / "sim_core" / "a.rs").write_text("x\n", newline="\n")
+    lines = [f"line{i} = {i}\n" for i in range(30)]
+    g("init", "-q")
+    base = commit("base", speedups="LEVEL = 8\n", net="".join(lines), recipe="gae = .95\n")
+    lines[2] = "line2 = 'another recipe'\n"
+    commit("recipe", net="".join(lines), recipe="gae = .80\n")
+    lines[20] = "line20 = 'fast'\n"
+    fast = commit("Speed 9: fast\n\nSpeedup: 9", speedups="LEVEL = 9\n", net="".join(lines), fresh="new = 1\n")
+    commit("mentions Speedup: 7 in the middle of a line")
+    assert U.speedups(tmp_path) == {9: fast} and (U.level(tmp_path, base), U.level(tmp_path, fast)) == (8, 9)
+    new = U.with_speedups(tmp_path, base[:7], [fast])
+    show = lambda f: U.git(tmp_path, "show", f"{new}:allen_bot/{f}.py").decode()
+    assert show("recipe") == "gae = .95\n" and "line2 = 2" in show("net") and "line20 = 'fast'" in show("net") and show("fresh") and U.level(tmp_path, new) == 9
+    assert U.sums(tmp_path, new) == U.sums(tmp_path, U.with_speedups(tmp_path, base, [fast]))  # put together again later, it is the same
+    clash = commit("Speed 10: fast\n\nSpeedup: 10", recipe="gae = fast(.80)\n")
+    with pytest.raises(ValueError):
+        U.with_speedups(tmp_path, base, [clash])
+
+
+def test_only_folders_with_trainings_to_come():
+    from allen_bot import bfu_speedup as U
+    r = dict(runs=[dict(folder="bfu-a", state="trains"), dict(folder="bfu-b", state="waits"), dict(folder="bfu-c", state="is checked")], plans=[dict(name="d", alive=True), dict(name="e", alive=False)])
+    assert U.waiting(r) == ["bfu-b", "bfu-c", "bfu-d"]

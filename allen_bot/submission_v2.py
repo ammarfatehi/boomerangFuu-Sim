@@ -1,4 +1,5 @@
-"""allen-bot v2 tournament agent: pure-numpy obs v2 MLP + 4-frame stack + physics rollouts (no torch at play time).
+"""allen-bot v2 tournament agent: obs v2 MLP + 4-frame stack + physics rollouts (no torch at play time). In numpy, and where our compiled code is there (training folders, a bot
+that `bfu play` made) in Rust, ten times faster: fastbot.py. ALLEN_BOT_NUMPY=1: numpy.
 
 Contract (training/README.md on main):
   - Class attribute `obs_version = 2` (269-float human-visible obs)
@@ -212,6 +213,8 @@ class AllenBotV2:
         self._grid_cache: dict = {}
         self._map_state = None
         self._im2col: dict = {}
+        from allen_bot import fastbot
+        self.fast = fastbot.attach(self)
         self.reset()
 
     def reset(self) -> None:
@@ -258,12 +261,14 @@ class AllenBotV2:
                     self._grid_cache[key] = self._mapgrid
         if self.path:
             from allen_bot.zonenav import ZoneNav, true_routes
+            if self.fast is not None:
+                from allen_bot.fastfeat import FastZoneNav as ZoneNav
             key = aid if isinstance(aid, str) else None
             if key is not None and key in self._zone_cache:
                 self._zonenav = self._zone_cache[key]
             else:
                 self._zonenav = ZoneNav(true_routes([map_info]) if "actor_enc.map_truth" in self.w else [map_info], cache_size=4096)
-                if self.path_w == 5:  # D61: precompute every enemy-block route now, not during act()
+                if self.path_w == 5 and self.fast is None:  # D61: precompute every enemy-block route now, not during act()
                     self._zonenav.warm(0)
                 if key is not None:
                     self._zone_cache[key] = self._zonenav
@@ -281,7 +286,7 @@ class AllenBotV2:
         self._truth = None
         if "actor_enc.map_truth" in self.w:  # D243
             from allen_bot.maptruth import MapTruth
-            self._truth = self._truth_cache.get(aid) or MapTruth([map_info], 1)
+            self._truth = self._truth_cache.get(aid) or MapTruth([map_info], 1, fast=self.fast is not None)
             if isinstance(aid, str):
                 self._truth_cache[aid] = self._truth
         self._map_state = None
@@ -296,6 +301,8 @@ class AllenBotV2:
         self._held = False  # D140: is the throw button down
         self._hc = self._hc_place = None
         self.last = np.zeros(5, dtype=np.float32)
+        if self.fast is not None:
+            self.fast.round(self, aid if isinstance(aid, str) else None)
 
     def observe_map(self, map_state: dict) -> None:
         """Per-tick dynamic map state (gates, switch cooldowns, broken boxes) for the D51 grids."""
@@ -306,6 +313,8 @@ class AllenBotV2:
         if self._mapgrid is None:
             return np.zeros(GRID_DIM, dtype=np.float32)
         mw, sw, pb = self._mapgrid.dyn_from_map_state(0, self._map_state)
+        if self.fast is not None and self.fast.maps is not None:
+            return self.fast.grid(raw, mw, sw, pb)
         return self._mapgrid.build(np.zeros(1, np.int64), raw[None], mw[None], sw[None], pb[None])[0]
 
     def _conv(self, name: str, x: np.ndarray, stride: int) -> np.ndarray:
@@ -465,10 +474,14 @@ class AllenBotV2:
             self.w, self._cw, self._hc, self.res = main
 
     def logits_from_features(self, feat: np.ndarray) -> list[np.ndarray]:
-        hid = self._encode_features(feat if self._obs_mask is None else feat * self._obs_mask)  # as in training: only the net itself does not see them, the rules of the menu do
-        if self.core:
-            hid = self._remember(hid)
-        out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
+        seen = feat if self._obs_mask is None else feat * self._obs_mask  # as in training: only the net itself does not see them, the rules of the menu do
+        if self.fast is not None and self.fast.net is not None:
+            out = self.fast.heads(self, seen)
+        else:
+            hid = self._encode_features(seen)
+            if self.core:
+                hid = self._remember(hid)
+            out = [self._lin(f"actor_heads.{k}", hid) for k in range(len(NVEC))]
         if self.menu:
             self._charging = holding(feat[None])[0]
             raw = out[0]; n = MENU_NVEC[0]

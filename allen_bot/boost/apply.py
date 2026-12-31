@@ -1,4 +1,5 @@
-"""Make a copy of the match bot fast for the game on this PC: python allen_bot/boost/apply.py ~/.bfu/bots_k2/k2_bot [--lib BUILT_LIBRARY]
+"""ONLY FOR K2's OLD COPY. A bot that `bfu play` or `bfu add` makes since Speed 9 is fast by itself (fastbot.py).
+Make a copy of the match bot fast for the game on this PC: python allen_bot/boost/apply.py ~/.bfu/bots_k2/k2_bot [--lib BUILT_LIBRARY]
 
 The match bot is numpy, about 5 ms a tick, and skipping a round in the viewer waits for it. This gives a copy of it (a folder named as its package, such as k2_bot)
 the Rust inputs and net of training (fastpath.py, fastinputs.py, fastfeat.py, boost.py) and its own compiled `_sim_core`, so main's simulator needs none of our code.

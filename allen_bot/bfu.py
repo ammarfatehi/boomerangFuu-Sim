@@ -8,6 +8,7 @@
   bfu play NET              Allen plays against this net on the laptop (or --on pc)                 (bfu help play)
   bfu add BOT [BOT ...]     puts bots into the list Allen picks from: our nets, or ian, chiraag, ammar      (bfu help add)
   bfu game                  puts the newest version of the game (origin/main) on the laptop; status, add and play say when it is behind
+  bfu speedup               trainings that wait in line get the newest speedups, and nothing else of the newer code; `bfu start` does it too     (bfu help speedup)
   bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
 
 Do not write your own script for one of these. Something missing? Add it here (bfu.py: this PC, bfu_there.py: the training machine), so that everybody has it.
@@ -99,6 +100,11 @@ Each is tried in real rounds, then it is in the list of bots of the game. Nothin
 
 Builds the viewer of origin/main, puts it and the server on the laptop (~/src/bfu-play), waits for the end of a round being played, starts the server again and writes the commit into COMMIT there.
 --check: only says which commit the laptop has and what it lacks. Never copy single files there by hand: until 2026-12-31 nothing said which version it was, and it stood 8 days still.""",
+    "speedup": """bfu speedup [--on laptop|pc] [--folder bfu-NAME] [--check]
+
+Every folder in which a training will still start gets the speedups that came after it was made. Its recipe stays the one it was made with; what trains already goes on as it is.
+A folder that was changed by hand, or on which a speedup does not fit, is left alone and named. --check: only says what fits.
+For this to work a speedup is ONE commit on policy/allen/rl that leaves the results as they are, with LEVEL = N in speedups.py, "## Speed N" in DESIGN_LOG.md and as its last line: Speedup: N""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
 
@@ -164,6 +170,11 @@ def git(*a: str) -> str:
     if r.returncode:
         raise Bad(f"git {' '.join(a)}: {r.stderr.strip()[-200:]}")
     return r.stdout.strip()
+
+
+def fit(o: str) -> bool:
+    """What pcsync.sh or macsync.sh said: can one train in that folder?"""
+    return bool(re.search(r"usable: True\s", o + " ") or "fast nets: True True True" in o) and "nets: False" not in o
 
 
 def bash() -> str:
@@ -340,12 +351,15 @@ def start(a) -> int:
         plan["commit"] = old["commit"]
     else:
         say(f"{folder} on the {m} gets {plan['commit']}")
+        sys.path.insert(0, str(HERE))
+        import bfu_speedup
+        bfu_speedup.bring(m, r, sys.modules[__name__], say)  # first: once the machine has seen this code's speedups, older code does not start any more
         if not old:  # the folder is this plan's from now on
             put(m, f"~/.bfu_runs/{plan['name']}.json", json.dumps(dict(name=plan["name"], why=plan["why"], state="checked", say="made, not started", runs={}, commit=plan["commit"], arms=plan["arms"])).encode())
         sync = subprocess.run([bash(), "allen_bot/pcsync.sh", f"bfu-{plan['name']}", "sim"] if m == "pc" else [bash(), "allen_bot/macsync.sh", f"bfu-{plan['name']}"], cwd=ROOT, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", env={**os.environ, "SAME_FOLDER": "1"})
         o = (sync.stdout + sync.stderr).replace("\0", "")
-        if sync.returncode or not re.search(r"usable: True\s", o + " ") and "fast nets: True True True" not in o or "nets: False" in o:
+        if sync.returncode or not fit(o):
             raise Bad(f"the folder is not fit to train in:\n{o.strip()[-900:]}")
     copied: dict[tuple[str, str], str] = {}
 
@@ -695,6 +709,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--character", default="carrot")
     p = sub.add_parser("game")
     p.add_argument("--check", action="store_true")
+    p = sub.add_parser("speedup")
+    p.add_argument("--on", choices=MACHINES)
+    p.add_argument("--folder", default="")
+    p.add_argument("--check", action="store_true")
     p = sub.add_parser("log")
     p.add_argument("title")
     a = ap.parse_args(argv)
@@ -711,6 +729,10 @@ def main(argv: list[str]) -> int:
             sys.path.insert(0, str(HERE))
             import bfu_play
             return bfu_play.game(a, sys.modules[__name__])
+        if a.do == "speedup":
+            sys.path.insert(0, str(HERE))
+            import bfu_speedup
+            return bfu_speedup.main(a, sys.modules[__name__])
         return dict(start=start, status=status, wait=wait, stop=stop, judge=judge, log=log)[a.do](a)
     except Bad as e:
         print(f"{'NOT STARTED' if a.do in ('start', 'play') else 'bfu'}: {e}", file=sys.stderr)

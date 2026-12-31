@@ -4,17 +4,19 @@ Every training folder is a copy of the code from some day, and most runs of 29 D
 LEVEL is the number of the newest speedup in this code. Each machine remembers the highest number it has seen (~/.bfu_speedups, written by pcsync.sh and macsync.sh), and
 a training on older code does not start: xs.sh asks before anything else (`python -m allen_bot.speedups check`), train_ppo.py asks again. xs.sh also refuses when the Rust
 paths are missing, for then everything runs on slow numpy without a word.
-  python -m allen_bot.speedups note     this machine has seen this code's level; lists the folders that are behind and were used in the last days
+  python -m allen_bot.speedups note     this machine has seen this code's level (not while trainings wait in older folders: `bfu speedup` brings it to them first);
+                                        lists the folders that are behind and were used in the last days
 ALLEN_OLD_CODE=1: train on old code on purpose."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
 import time
 from pathlib import Path
 
-LEVEL = 8  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
+LEVEL = 9  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
 HERE = Path(__file__).resolve().parent
 
 
@@ -69,14 +71,35 @@ def behind(src: Path, days: float = 3.0) -> list[tuple[Path, int]]:
     return out
 
 
+def in_line(src: Path) -> list[str]:
+    """Folders below this code's level in which a training waits for its turn, or a plan still has some to start: they would be refused when their turn comes"""
+    try:
+        from allen_bot import trainq as q
+        ps = q.processes()
+        with q.locked():
+            f = {Path(t["folder"]) for t in q.tickets(ps) if t["state"] != "run" or t["kind"] != "train"}
+        for x in (Path.home() / ".bfu_runs").glob("*.json"):  # bfu_there.py
+            p = json.loads(x.read_text())
+            if p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120:
+                f.add(src / f"bfu-{p['name']}")
+        return sorted(d.name for d in f if d.parent == src and level_of(d) < LEVEL)
+    except Exception as e:  # no queue here, as in the tests or on Windows
+        print(f"speedups: the queue does not answer ({type(e).__name__})")
+        return []
+
+
 def note(src: Path | None = None) -> None:
+    src = src or HERE.parent.parent
+    if LEVEL > seen() and (w := in_line(src)):
+        print(f"speedups: this code has {LEVEL}, this machine stays at {seen()} until the trainings that wait in {', '.join(w)} have it too: bfu speedup")
+        return
     if LEVEL > seen():
         f = seen_file()
         tmp = f.with_name(f.name + f".{os.getpid()}")
         tmp.write_text(f"{LEVEL}\n")
         os.replace(tmp, f)
     print(f"speedups: this code has {LEVEL}, this machine has seen {seen()}")
-    old = behind(src or HERE.parent.parent)
+    old = behind(src)
     if old:
         print("BEHIND, bring them up to date before their next training: " + ", ".join(f"{d.name} ({n})" for d, n in old))
 

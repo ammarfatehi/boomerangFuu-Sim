@@ -164,6 +164,58 @@ pub(crate) struct Walls<'a> {
     pub(crate) ai: &'a [i64],
     pub(crate) exact: &'a [bool], // LiveMap.exact; empty = nobody
     pub(crate) map: &'a Fixed,
+    pub(crate) cut: bool, // a `Nearby`: s and c count what is there
+}
+
+/// The walls of one row that a body can meet which stays inside a box, in their order: a cast looks at every wall it is given.
+#[derive(Default)]
+pub(crate) struct Nearby {
+    seg: [Vec<f32>; 5], // a, dir, len, n, aabb
+    seg_inter: Vec<bool>,
+    cir_c: Vec<f32>,
+    cir_r: Vec<f32>,
+    cir_inter: Vec<bool>,
+    ai: [i64; 1],
+    exact: [bool; 1],
+}
+
+impl Nearby {
+    /// Everything within `far` of p to each side. `far` has to cover the way, the body and the padding of a cast.
+    pub(crate) fn take(&mut self, w: &Walls, row: usize, p: V2, far: f32) {
+        let real = if w.cut { (w.s, w.c) } else { w.map.real.get(w.ai[row] as usize).copied().unwrap_or((w.s, w.c)) };
+        let (x0, x1, y0, y1) = (p[0] - far, p[0] + far, p[1] - far, p[1] + far);
+        self.seg.iter_mut().for_each(|v| v.clear());
+        self.seg_inter.clear();
+        for i in row * w.s..row * w.s + real.0 {
+            let q = &w.aabb[4 * i..4 * i + 4];
+            if (q[1] >= x0) & (q[0] <= x1) & (q[3] >= y0) & (q[2] <= y1) {
+                for (v, x) in self.seg.iter_mut().zip([&w.seg_a[2 * i..2 * i + 2], &w.seg_dir[2 * i..2 * i + 2], &w.seg_len[i..i + 1], &w.seg_n[2 * i..2 * i + 2], q]) {
+                    v.extend_from_slice(x);
+                }
+                self.seg_inter.push(w.seg_inter[i]);
+            }
+        }
+        (self.cir_c.clear(), self.cir_r.clear(), self.cir_inter.clear());
+        for i in row * w.c..row * w.c + real.1 {
+            let (q, r) = (&w.cir_c[2 * i..2 * i + 2], w.cir_r[i]);
+            if (q[0] + r >= x0) & (q[0] - r <= x1) & (q[1] + r >= y0) & (q[1] - r <= y1) {
+                self.cir_c.extend_from_slice(q);
+                self.cir_r.push(r);
+                self.cir_inter.push(w.cir_inter[i]);
+            }
+        }
+        self.ai[0] = w.ai[row];
+        self.exact[0] = w.exact(row);
+    }
+
+    /// One row, number 0.
+    pub(crate) fn walls<'a>(&'a self, map: &'a Fixed) -> Walls<'a> {
+        let [seg_a, seg_dir, seg_len, seg_n, aabb] = &self.seg;
+        Walls {
+            s: seg_len.len(), c: self.cir_r.len(), seg_a, seg_dir, seg_len, seg_n, seg_inter: &self.seg_inter, aabb, cir_c: &self.cir_c, cir_r: &self.cir_r, cir_inter: &self.cir_inter,
+            ai: &self.ai, exact: &self.exact, map, cut: true,
+        }
+    }
 }
 
 pub(crate) struct Fixed {
@@ -191,7 +243,7 @@ impl Walls<'_> {
         let (x0, x1) = (o[0].min(e[0]) - pad, o[0].max(e[0]) + pad);
         let (y0, y1) = (o[1].min(e[1]) - pad, o[1].max(e[1]) + pad);
         let mut best = Hit { hit: false, t: f32::INFINITY, n: [0.0, 0.0], inter: false };
-        let real = self.map.real.get(self.ai[row] as usize).copied().unwrap_or((self.s, self.c));
+        let real = if self.cut { (self.s, self.c) } else { self.map.real.get(self.ai[row] as usize).copied().unwrap_or((self.s, self.c)) };
         let (s, b) = (real.0, row * self.s);
         let ab = &self.aabb[4 * b..4 * (b + s)];
         for (i, q) in ab.chunks_exact(4).enumerate() {
@@ -339,11 +391,18 @@ impl Walls<'_> {
     }
 
     pub(crate) fn over_hazard(&self, row: usize, p: V2) -> bool {
+        if let Some(f) = &self.map.floors[self.ai[row] as usize] {
+            // more than 8 of 9 points, or walls that only count when the middle one is off the floor: with floor under the middle it is never true
+            let (cx, cy) = (((p[0] + 0.0 - f.ox) / RES) as i64, ((p[1] + 0.0 - f.oy) / RES) as i64);
+            if !(cx >= 0 && cy >= 0 && cx < f.w && cy < f.h) || f.floor[(cy * f.w + cx) as usize] {
+                return false;
+            }
+        }
         let (off, wall) = self.around(row, p, PLAYER_R * 1.15);
         Self::count(&off, &wall) > 8
     }
 
-    fn about_to_fall(&self, row: usize, p: V2, v: V2) -> bool {
+    pub(crate) fn about_to_fall(&self, row: usize, p: V2, v: V2) -> bool {
         let r = PLAYER_R * 0.95;
         let (off, _) = self.around(row, add(p, mul(v, DT)), r);
         if !off.iter().any(|x| *x) {
@@ -908,6 +967,7 @@ macro_rules! allen_walls {
             ai: ai.as_slice()?,
             exact: exact.as_slice()?,
             map: &$me.map,
+            cut: false,
         };
     };
 }

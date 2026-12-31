@@ -5605,3 +5605,20 @@ Allen: "are there things that should really be made as scripts, things that we d
 - **Runs.** `plans/grid2.toml` (SMCW2, DMFW2, DMCW2, DMCO2, RFFO2, BFFO2) and `plans/grid2_map.toml` (MMCO2) on the PC, 5M, the rest as in D266. The six open runs of `grid_lap` and BMCW were stopped. Estimated pay a round of the start nets: .11 to .25 (kills of the box, against PC_s55 only, times the rate rule at their mean dashes).
 - **Held (2026-12-31).** Stopped before a step was trained: Allen wants every bot from now on to have the same full inputs, and the speed session is building that (standard.py). They start when it is merged.
 - **Marks:** those of D266, and the rounds of a finished bot last at most twice as long as its start net's.
+
+## Speed 9 (2026-12-30): the match bot in Rust, falling inputs in Rust, and every waiting run gets a speedup by itself (Allen: "Can we see how we can optimize our bot? To make decisions faster"; "if we can move it from PyTorch to Rust, that'd be great")
+**A decision of the match bot** (EM_1, recorded rounds, both machines beside trainings): PC 10.0 -> 2.1 ms (95% under 19.5 -> 4.0), laptop 8.7 -> .86 ms (16.5 -> 1.5). ALW_1, the net four times as big: PC 6.9 -> 2.8, laptop 7.0 -> 1.3.
+**A training worker, 64 matches:** with the hazard and edge inputs (D262, D264) laptop 18.7 -> 11.9 ms a decision, PC 42 -> 27 ms (nets on the card, very busy); without them laptop 12.7 -> 10.4 ms (PC: nothing changed there).
+
+1. **The match bot uses our compiled code by itself** (`fastbot.py`, `rustcore.py`): inputs, map picture, route, net. It was numpy, and so were "Edge bot", ALW_1 and RW_46 on the laptop: the game's own simulator has none of our code. `bfu play` and
+   `bfu add` now take it along, built once per state of `sim_core/` (1 to 3 minutes, `~/.bfu/lib`); if it does not build they say SLOW and why. `ALLEN_BOT_NUMPY=1`: numpy, as in the gate and in the tests, where it is the reference.
+2. **Hazard and edge inputs in Rust** (`allen_edge.rs`). They came after Speed 8 in numpy and cost 6 of the 18.7 ms on the laptop, more than the net. Only walls within reach of a dash or a flight are looked at.
+3. **The net's dense layers on Apple's matrix unit** (`AllenNet.blas`, training on the Mac, from 8 rows on; `ALLEN_NET_BLAS=0`: not). The map pictures stay with our own code, which skips what is empty. 64 rows of real inputs: 8.8 (Rust alone) and 7.1 (torch) -> 2.5 ms
+   for the big net, 4.1 and 3.7 -> 3.3 for the usual one, best cases 2.5 and 2.6 -> 1.4. Exams and matches do without it: its last digits depend on the number of rows, and a round must not depend on its company.
+4. **`bfu speedup`**: a run reads its code when it starts, so those that wait in line can still have it. Their folder keeps its version and gets only the commits marked `Speedup: N`; `bfu start` does this before it brings newer code. The machine's level goes up only
+   once no training waits in an older folder, or it would refuse all of them.
+
+**Checks.** The inputs are the same bits: recorded rounds of three nets (3,010 decisions), 3,000 random situations x 4 seeds on six maps with moved gates, whole rollouts of 4,608 decisions with and without the new inputs, on both machines. Answers of the net at most 6.5e-5 apart, no
+button different in 6,011 ticks. Tests: `test_fastbot.py`, `test_fastedge.py`, `test_fastnet.py`, `test_speedups.py`. (`test_stylein.py::test_it_plays_as_before_until_it_has_learned` fails on the laptop, before this too: torch rounds differently there.)
+**Open:** whether the tournament takes a bot with compiled code is not in the rules. Without it the bot still plays the same, in numpy, but at 7 to 10 ms, above the 5 ms that `scripts/validate_agent.py` allows.
+**Lesson:** an input added in numpy is not free because the rest is Rust: two small ones took a third of the worker's time. `speedtest.py time --more=--NEW-FLAG` before a new input goes into a plan.
