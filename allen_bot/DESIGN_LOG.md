@@ -5921,7 +5921,8 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 | | before | now |
 |---|---|---|
 | play of an update, ES_8's recipe, 4 workers, PC with two other trainings, two runs each in turns (`cardplay.py`) | 3.1, 3.7 s | 2.0, 2.0 s |
-| learning of an update, the same recipe on the PC, one run each (`graphed.py`; from the 17th update on, when the replay is full) | 1.4 s | 0.3 s |
+| learning of an update, the same recipe on the PC, two runs each in turns (`graphed.py`; from the 17th update on, when the replay is full) | 0.7, 0.55 s | 0.17, 0.18 s |
+| a real run of plan router3, PC, both while it was fairly quiet: end of ES_7, start of ED_7 | 3,300 steps/s | 8,700 steps/s |
 | an update of NT_7's recipe, laptop with two other trainings, two runs each in turns | 1.6, 1.6 s | 1.4, 1.4 s |
 | one decision of a router net, laptop, 1 / 8 / 64 rows (`fastnet.py`) | 2.8 / 6.8 / 18.8 ms | 0.7 / 3.7 / 16.0 ms |
 | a step of 64 matches in a measuring script, laptop: a plain net / a router net | 17.6 / 35.5 ms | 11.1 / 26.0 ms |
@@ -5934,5 +5935,5 @@ ENT1 and ENT10 moved to a plan of their own behind these (`again_ent`).
 5. **Test places on the laptop are shared fairly** (`bfu_test.py`, `test_seats.py`): a run may hold its share of the 8 places while others wait. A full run held 7 of 8, and two short ones of mine ended without one result. Works once all sessions have this code: an old copy takes what it gets.
 
 **The same bot?** Rollouts of a router net (with and without a memory) are the same on the card as in torch, 28 of 28 (`test_the_same_rollouts`). In the four timed runs the first rollout is the same too; the learning differs from its first update in the 7th digit, two old runs from each other as much as old from new. Real matches in torch and in Rust: the same buttons for 200 steps in all 64 matches, for a plain net and for NT_7.
-The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
+The recorded step ends where the step job by job ends, to 1e-4 of the way learned (`test_same_learning`, places alone and with a router). On the laptop the first update of all four runs is the same to the last digit. One timing was spoiled first: a folder filled by hand had the branch's own `mickbot.py`, so Mick and Juker ran in Python and play took twice as long ("Using the Python Mick and Juker" in the log). A run whose router teaches itself (Coach) went 34 updates on the new way, its numbers as usual; it was not set against the old way.
 **Not done:** the prediction net (`--seer`) is still asked in torch: NT_7's decision for 64 matches takes 10.1 ms on the laptop (torch: 16.0), a plain bot's 3.3 (torch: 6.6).
