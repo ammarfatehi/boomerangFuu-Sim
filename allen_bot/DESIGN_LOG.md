@@ -5688,3 +5688,16 @@ One training beside two unmarked ones: 1.24 and 1.06 -> .79 and .84 s.
 | 6 | does a shield input help when it practises with shields? | `q_shield`: PC_s55 + 6M, one player shielded in half of the rounds (D240: one in ten) | uses it: deaf copies lose 3 or more against a shielded enemy; helps: 5 or more above BASE there; ordinary exam not more than 2 under BASE |
 Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the distance to an exam bot, because that is the question; nothing is tuned on it.
 **Size of the code (question 5), chosen before the runs** (`style_code.py`; five times a fifth of the 46 bots left out): 2, 3, 4 numbers keep 58, 69, 77% of what sets unseen bots apart (PCA 48, 55, 68), and one draw of 5 minutes names its own bot in 55, 69, 76%. **3:** the 16 counts did it in 85%, and learning bots by heart was the trouble in D255.
+
+
+## Speed 11 (2026-12-31): checks beside the training, tests on the laptop (Allen: "we are gonna run sooooo many tests in other sessions that this matters a ton")
+1. **A check that can only warn no longer stands in front of the training** (`xs.sh`). Plans run with `PREFLIGHT=warn`, so its answer never stopped a run, yet every run waited for it, one check at a time for the whole machine: from the launch to
+   the first step 4.0 min at the median on the PC and 1.8 on the laptop (30 December, waiting for a place included), with places for trainings free meanwhile. Now it goes on beside the run, and the check after the run waits for it.
+   `PREFLIGHT=stop`: first the check, as before. `test_xs.py` plays the script with a python that only notes what it is called for.
+2. **`bfu test` and `bfu run`** (`bfu_test.py`, TOOLS.md): the folder as it is goes to one of its own on the laptop, test files side by side there, long ones in parts, 8 at a time for all sessions together. What fails is played again without the
+   change. Between 14:30 and 23:30 on 30 December four sessions waited 144 minutes for tests, mostly on this PC, where they also slowed the trainings. pytest on the Windows side refuses now (`ALLEN_TEST_HERE=1`), and in WSL it stays on 4 threads.
+   All 97 files: 713 s for 4,856 s of tests, with a second full run by mistake beside it.
+3. Found by that run, not from this change: `test_submission.py` (needs pufferlib), `test_round_start.py` (3), `test_rust_bots.py::test_the_ported_defaults_are_still_the_defaults`, `test_manager.py::test_fixed_equals_plain`, `test_stylein.py` (1),
+   `test_winchance.py` (1, not every time) fail on the laptop.
+
+**Lesson:** a remote test goes on when the caller is cut off. The first version left two whole runs behind and slowed the laptop to a crawl; now what runs there ends with the program that asked for it.

@@ -11,6 +11,8 @@
   bfu league                who is in the league, and the same nets on both machines; `bfu league add` puts one in
   bfu style NAME            do the bots of a plan still play their style? Every saved net, and the strongest one that does
   bfu speedup               trainings that wait in line get the newest speedups, and nothing else of the newer code; `bfu start` does it too     (bfu help speedup)
+  bfu test [NAME ...]       tests of what you changed (or of these names) on the laptop, side by side, with your folder as it is     (bfu help test)
+  bfu run SCRIPT [ARG ...]  the same for a measuring script of yours
   bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
 
 Do not write your own script for one of these. Something missing? Add it here (bfu.py: this PC, bfu_there.py: the training machine), so that everybody has it.
@@ -120,6 +122,14 @@ gives its box. A net KEEPS its style while its main weapon is its parent's, with
 Every folder in which a training will still start gets the speedups that came after it was made. Its recipe stays the one it was made with; what trains already goes on as it is.
 A folder that was changed by hand, or on which a speedup does not fit, is left alone and named. --check: only says what fits.
 For this to work a speedup is ONE commit on policy/allen/rl that leaves the results as they are, with LEVEL = N in speedups.py, "## Speed N" in DESIGN_LOG.md and as its last line: Speedup: N""",
+    "test": """bfu test [NAME ...] [-k EXPR] [--all] [--full] [--on laptop|pc]
+bfu run SCRIPT.py [ARG ...] [--on laptop|pc]
+
+Your folder as it is, uncommitted changes and new files too, goes to a folder of its own on the laptop (~/src/bfu-test-...), and the test files run there side by side, long ones in parts.
+NAME: a test file (edges, test_edges.py) or a module (env.py: its test and every test that imports it). Without names: what you changed against policy/allen/rl. --all: every test file.
+What fails is played again without your change, so it says "YOUR CHANGE" or "failed before it too". Exit 0: ALL GOOD, that is nothing that your change broke.
+If the laptop sleeps the PC does it, tied to 4 threads. Do not run pytest on this PC yourself while something trains here: it takes several times as long and slows the training.
+run: the script goes along by itself; it runs in that folder with allen_bot importable, and what it prints comes back. Files that it writes stay there.""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
 
@@ -795,6 +805,16 @@ def main(argv: list[str]) -> int:
     p.add_argument("--on", choices=MACHINES)
     p.add_argument("--folder", default="")
     p.add_argument("--check", action="store_true")
+    p = sub.add_parser("test")
+    p.add_argument("names", nargs="*")
+    p.add_argument("-k", default="")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--full", action="store_true", help="all the words of a test that fails")
+    p.add_argument("--on", choices=MACHINES)
+    p = sub.add_parser("run")
+    p.add_argument("--on", choices=MACHINES)
+    p.add_argument("script")
+    p.add_argument("args", nargs=argparse.REMAINDER)
     p = sub.add_parser("log")
     p.add_argument("title")
     a = ap.parse_args(argv)
@@ -817,6 +837,10 @@ def main(argv: list[str]) -> int:
             sys.path.insert(0, str(HERE))
             import bfu_speedup
             return bfu_speedup.main(a, sys.modules[__name__])
+        if a.do in ("test", "run"):
+            sys.path.insert(0, str(HERE))
+            import bfu_test
+            return bfu_test.main(a, sys.modules[__name__])
         return dict(style=style, start=start, status=status, wait=wait, stop=stop, judge=judge, log=log)[a.do](a)
     except Bad as e:
         print(f"{'NOT STARTED' if a.do in ('start', 'play') else 'bfu'}: {e}", file=sys.stderr)

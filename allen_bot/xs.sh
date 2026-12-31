@@ -67,10 +67,13 @@ else echo "inputs: NOT the standard ones: $OLD_INPUTS" | tee -a "$D/manifest.txt
 [ "${ARGS_ONLY:-0}" = 1 ] && { printf '%s\n' ARGS "${ARGS[@]}"; exit 0; }
 # D126: PREFLIGHT=stop (default) | warn (say it, go on: for a control that is meant to do badly) | off
 : "${PREFLIGHT:=stop}"
-if [ "$PREFLIGHT" != off ]; then
-  p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check
-  if [ $rc -ne 0 ] && [ "$PREFLIGHT" = stop ]; then echo "preflight before the run: exit $rc" > "$D/STOPPED.txt"; exit 4; fi
-fi
+before() { local p rc; p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check; return $rc; }
+looking=""  # Speed 11: a check that only warns goes on beside the training. It stood in front of it: 4 minutes at the median, with a place for a training free on the PC
+checked() { [ -z "$looking" ] || { wait "$looking"; looking=""; }; }  # the check after the run waits for it: both write preflight.txt and take the same place
+trap '[ -z "$looking" ] || { pkill -P "$looking"; kill "$looking"; } 2> /dev/null' EXIT
+if [ "$PREFLIGHT" = stop ]; then
+  before || { echo "preflight before the run: exit $?" > "$D/STOPPED.txt"; exit 4; }
+elif [ "$PREFLIGHT" != off ]; then before & looking=$!; fi
 [ "$(uname)" = Darwin ] && bash allen_bot/battery.sh wait  # the laptop: on the charger or above 50% (Allen, 2026-12-30)
 turn train -- "${ARGS[@]}" > /dev/null
 python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1 &
@@ -80,6 +83,7 @@ pid=$!
 wait $pid; rc=$?; done_with train; echo "train rc=$rc"
 [ -f "$D/STOPPED.txt" ] && { echo "stopped by the preflight: $(cat "$D/STOPPED.txt")"; exit 3; }
 [ $rc -ne 0 ] && { tail -5 "$D/train.log"; exit $rc; }
+checked
 if [ "${SKIP_EVAL:-0}" = "1" ]; then  # the finished net against the real match, always (D126); here it only reports
   [ "${GATE_LATER:-0}" = 1 ] || final_gate
   exit 0

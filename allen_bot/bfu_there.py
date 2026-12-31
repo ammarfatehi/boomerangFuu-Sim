@@ -167,7 +167,10 @@ def report(hours: float = 24) -> dict:
     for p, (up, _, c) in ps.items():
         if "allen_bot.train_ppo" in c and "allen_bot.train_ppo" not in ps.get(up, (0, 0, ""))[2]:
             trainer[up] = p
+    training = {(t["folder"], t["name"]) for t in tickets if t["kind"] == "train"}  # Speed 11: its check may go on beside it
     for t in tickets:
+        if t["kind"] == "check" and (t["folder"], t["name"]) in training:
+            continue
         if t["kind"] == "train" and t["state"] == "run":
             add(t["name"], t["folder"], "trains", t["total"], since=t["since"], pid=trainer.get(t["pid"], t["pid"]))
         elif t["kind"] == "train":
