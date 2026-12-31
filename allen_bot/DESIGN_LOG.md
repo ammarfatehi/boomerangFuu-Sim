@@ -5594,6 +5594,17 @@ Allen: "are there things that should really be made as scripts, things that we d
 - **Marks, before the runs.** The better version goes into the real run's recipe if the mean of practice and exam is not more than 1 under L80's 75.9 and it stands about less. If it is further behind, it is not dropped: first find out what it does with its time and why (Allen has decided that he wants it), and tell him.
 - **Open in SPEC_AUTOROUTER:** row 19 (one router taught across many bots) and row 20 (the dodge spot).
 
+### D267, result (2026-12-31): the fixed taught router (NT) passes both marks, the one that learns along (NL) does not
+| 6M, seeds 7, 8, 9 | practice six | exam three | mean of both | spells of 3 s on one spot, a minute |
+|---|---|---|---|---|
+| L80, no router | 88.5 (89 87 89) | 63.3 (63 65 63) | 75.9 | .32 (.41 .28 .28) |
+| **NT, taught and fixed** | **91.9** (94 93 89) | **64.6** (66 70 58) | **78.2** | **.15** (.16 .13 .16) |
+| NL, learns along | 88.5 (92 89 85) | 55.6 (57 49 60) | 72.0 | .17 (.19 .06 .25) |
+- Marks: not more than 1 under 75.9 (NT +2.3, inside the luck of 3 to 3.6 between two threes: "not worse" is shown, "better" is not) and standing about less (half as often: 14 against 31 spells in 96 min each). NT passes both, NL fails the first.
+- **What changed in play:** the bots with a router throw. L80 has its disc in flight .8 to 2.3 s a minute, NT 3.4 to 8.0. So they are also more often without it while it lies on the ground (1.4 s a minute against .1); no router leaves it lying for long.
+- **Caveat (AURORA session):** the teacher of `own_1.pt` was locked 86% of the time, and `rewind.py` rated dead players too. A router taught properly may do more.
+- **NT goes into the real recipe unless `router3` (D278) shows that a router that never chooses does as well.**
+
 ## D268 (2026-12-30): Why the first grid bots failed, and a pay that asks for the dashes only when he kills
 
 - **First eight of D266, against PC_s55 (288 rounds; style over 900 steps): none in its box.** BFFW 82%, RFFO 76%, RFCW 79%, RMCW 80%, but recalled or bounced kills in the open at 32 to 48 dashes a minute, which filled boxes have already. DMCO 32%, DMCW 39%, DMFW 28%, SMCW 10%.
