@@ -58,6 +58,9 @@ def test_the_env_pays_the_right_kill(monkeypatch):
     stats = np.zeros((9, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[0, 1, 6] = 1; stats[1:7, 1, 5] = 1; stats[7, 1, 3] = 1; stats[8, 0, 0], stats[8, 1, 6] = 0, 1
     # slash; disc from 5, 6, 3.5; the disc was coming back; from 9; from 9 with a wall still between; the map; not my kill
     np.testing.assert_allclose(e._bias_pay(stats, np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, fin)[:, 0], [50, .25 * (5 + .4), 2.5, .25, 0, 2.5, 5, 0, 0], atol=1e-3)
+    e.sand.ring[:] = 0; e.sand.ring[:, :15] = 1; e.sand.i = 20; e._apart[:, 0] = 5; e._was_back[:, 0] = np.arange(9) == 4; extra = np.zeros((9, 6, 7)); extra[[1, 4, 7, 8], 0, 6] = 1; extra[2, 1, 6] = 1  # it had bounced: 1, 4 (coming back), 7 (the map), 8 (not my kill); 2: his did
+    vec, e.bias = e.vec, dict(wall_bank=1.0); e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices()))()
+    np.testing.assert_allclose(e._bias_pay(stats, np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, fin)[:, 0], [0, .75, 0, 0, 0, 0, 0, 0, 0], atol=1e-6); e.vec = vec
     e._bias_pay(np.zeros_like(stats), np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, ~fin); assert not e.sand.ring.any()  # a new round starts from nothing
 
 
