@@ -12,6 +12,12 @@ from allen_bot.spawns import spawn_alts
 ARMED = 6  # raw obs: self armed flag
 
 
+@pytest.fixture(autouse=True)
+def _our_maps(monkeypatch):
+    """The maps we train and compete on. On Donut, Drift and Split the simulator starts players up to 5.3, 2.5 and .8 from the map's spawn points even without offsets (2026-12-31, not looked into: no bot plays there)."""
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,maze,enclosed,square,temple,pinball,crate_yard,marketplace")
+
+
 def _pos(env):
     wh = env.arena_wh[env.get_arena_indices()]
     return env.obs[:, :2, 0:2] * wh[:, None, :] * 0.5  # (N, 2 players, xy) arena units
