@@ -5,7 +5,7 @@
 #        -> field_eval.py (round win rate vs the real field). Everything lands in runs/xs/NAME/.
 # It waits in the line of the machine (trainq.py: what runs and waits, `python3 allen_bot/trainq.py`; ALLEN_QUEUE=off: not).
 # Env knobs: POOL ("ckpt.pt mickbot ..."), POOLW ("--pool-weights ..."), INIT, ENVS, WORKERS, T, MB, EPOCHS,
-#            CRITIC_EXTRA, ENT, LR, KL, LAMBDA (.85 from scratch, .95 with INIT: D257), PUSH=0 (not told where a clash throws: D262), ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1, GATE_N, GATE_WARN=1, PREFLIGHT.
+#            CRITIC_EXTRA, ENT, LR, KL, LAMBDA (.80 from scratch, .95 with INIT: D257), PUSH=0 (not told where a clash throws: D262), ARENAS, EXTRA (extra train_ppo args), GATE_OPP, SKIP_EVAL=1, GATE_N, GATE_WARN=1, PREFLIGHT.
 # A stopped run has STOPPED.txt and no final.pt: a script that waits for a run must look for both. Exit 3 = stopped, 4 = never started.
 # Tuned 2026-12-21 (D84): T=16 (update twice as often) beat T=32 on both machines; target-kl 0.02/0.04 and
 # 1 or 4 epochs on the Mac were worse. Single 6-minute runs vary by about +-0.1 in win rate.
@@ -48,7 +48,7 @@ rm -f "$D/STOPPED.txt" "$D/preflight.txt"
 # never on slow code: older than the newest speedup this machine has seen, or without the Rust paths (speedups.py; ALLEN_OLD_CODE=1: on purpose)
 if ! old=$(python -W ignore -m allen_bot.speedups check 2>&1); then echo "$old" | tail -1 | tee "$D/STOPPED.txt"; exit 4; fi
 # D257: from scratch .90 was ahead of .95 with three seeds of three; a run that goes on from a net was not tested and keeps .95
-[[ -n "${INIT:-}" || " ${EXTRA:-} " == *" --init "* ]] && : "${LAMBDA:=0.95}" || : "${LAMBDA:=0.85}"
+[[ -n "${INIT:-}" || " ${EXTRA:-} " == *" --init "* ]] && : "${LAMBDA:=0.95}" || : "${LAMBDA:=0.80}"
 # shellcheck disable=SC2206
 ARGS=(--total "$TOTAL" --out "$D" --no-resume ${INIT:+--init $INIT} --path-feats \
   --reward kill=1.0 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=${NAV:-0.1} \

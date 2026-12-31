@@ -5341,7 +5341,11 @@ Allen: "do we need to retune lambda?" We use .95 at 30 decisions a second. Known
 | .90 | 87.2 | 88.5, 86.9, 86.3 | | 58.5 |
 | **.85** | **90.3** | 91.8, 88.6, 90.3 | 3 of 3 | 59.9 |
 | .80 | 88.5 | 89.2, 87.1, 89.3 | 3 of 3 | 63.3 |
-.80 is behind .85 only through Juker (67 against 79 on average; 92.8 against 92.5 without Juker); on the exam it is 3.4 ahead. The mark goes by the practice mean and the exam chooses nothing, so .85. ANALYSIS, medium confidence: below .90 the choice between .85 and .80 is open, single seeds differ by up to 3 points. Not shown yet: that it holds at 20M; the speed session trains .90 and .85 to 20M (seed 7) as the test of its start script, and that pair is to be read here.
+.80 is behind .85 only through Juker (67 against 79 on average; 92.8 against 92.5 without Juker); on the exam it is 3.4 ahead. The mark goes by the practice mean and the exam chooses nothing, so .85. ANALYSIS, medium confidence: below .90 the choice between .85 and .80 is open, single seeds differ by up to 3 points. Not shown yet: that it holds at 20M (L90_7 and L85_7 in `bfu-tryout` and `bfu-trylap` are 300k tests of a start script and say nothing about lambda).
+**.80 is the default from scratch after all (Allen, 2026-12-30: "let's default to 0.8 actually. This seems like a huge jump"),** for its exam score.
+**Lower still (Allen: "0.7, 0.5, 0.2, and 0"):** the same recipe, 6M, seeds 7 to 9. Seed 7 on the laptop in the folder of the others (`bfu-walk/lowmac.sh`), 8 and 9 on the PC (`bfu-wal/wal/lowpc.sh`) with P80_8 beside them: L80_8 of the laptop once more, to see whether the machine matters. At 0 a move is credited with one step only and everything later must come through the critic, which learns its own value one step at a time too.
+**Mark, before the runs** (practice and exam count the same, as in Allen's choice of .80: mean of the two .90 72.9, .85 75.1, .80 75.9): a value replaces .80 if its mean of practice and exam is 1 or more above 75.9 and ahead with at least two of three seeds. The exam now helps to choose this one setting, so its number is a little too kind to the winner. ANALYSIS, low confidence: the best lies between .5 and .85, 0 is much worse.
+**Full length (20M) waits for this** (`lam20.sh`, stopped before its first run; its mark is to be written again for the best two values and .90).
 
 ## D253 (2026-12-30): held walking, so that a net from scratch explores in stretches (row 154; built by the Quality session, f364519)
 Allen: "how can we force exploration even more?", literature first, then "ok".
