@@ -5317,3 +5317,16 @@ Counted with the averaged nets, 55 pairings and about 2,300 rounds, no tick paid
 **Runs:** 8M each, these six enemies with the same share of the time, folder `~/src/bfu-clo` at 2f3bcac, after the main session's row of trainings.
 **Marks, against PC_s55 as for the map:** (1) the right disc has the largest share of its kills; (2) 25 dashes a minute or more over whole rounds; (3) at least half of its kills from within 4.5 units; (4) 45% or more over 288 rounds, draw = half. One run each.
 **What may go wrong:** quick kills up close leave little time to dash, so CT_many may end up in "few dashes", where GP_walk is already. That fills nothing. CR_many starts just under the line for dashes; a pass by a dash or two is a pass, but hardly a new style, and gets reported so.
+**Result (2026-12-30, 17:20): one box filled, one not.** Trained on the laptop in 21 minutes, scored on the PC, 288 rounds each against PC_s55; gate passed for both.
+| mark | CR_many (its start RQ_few) | CT_many (its start GA_walk) |
+|---|---|---|
+| the right disc has the largest share of its kills | recalled 69% (64) yes | thrown 100% (99) yes |
+| 25 dashes a minute or more | 33 (23) yes | 13 (31) **no** |
+| half of its kills from within 4.5 units | 60% (53), 60 in both halves, yes | 99% (16) yes |
+| 45% or more, draw = half | 74% (63) yes | 88% (82) yes |
+- **CR_many fills "recalled, many dashes, up close"**, not by a hair on any mark.
+- **CT_many learned what it was paid for** (up close 16 to 99%) and went where the plan feared: rounds last 3.4 s, so there is hardly time to dash. It stands beside GP_walk in "thrown, few dashes, up close", as the stronger of the two. "Thrown, many dashes, up close" stays weak only (RW_36 42%, main2 on 7 kills).
+- Neither met Mick in training: CT_many wins 57% against it now, its start 96%. Practice bots for one style, not all-rounders.
+- **Different from the runs before:** without --foresee. It reads "I kill" off a pay of .5 or more, so with kill .1 it answered no for plain kills in GA, GO, GC, GP, RE and RQ (a side question at weight .05; what it cost them was not measured). ST_far and ST_pat had kill 1.0.
+- Correction to the plan: 55 pairings were about 2,400 rounds.
+**Map now:** 8 covered, 3 weak only, 3 missing (all three: kills by the map), 2 not possible. Nets kept: `bfu-like/new/nets/CR_many.pt`, `CT_many.pt`.
