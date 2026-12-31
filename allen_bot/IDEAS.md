@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T00:51
+Read up to: 2026-12-31T03:00
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -167,3 +167,4 @@ Read up to: 2026-12-31T00:51
 | 154 | "how can we force exploration even more?" / "can you look up literature to see what other people did when running into this problem?" / "ok" (Quality talk) | out | D253 | held walking lost twice at 6M: 80.3 against 85.6 on the practice bots, also after the bonus for staying random was repaired |
 | 155 | "a predictor that looks at current game state and says 'ur gonna lose'. like if it sees a boomerang coming at us and it's undodgeable [...]" / "this could be useful for the value function? could it be or am i wrong" / "im confused on why the bots are making certain choices when the predictor would already know that it would be a bad move" (Quality talk) | open | D252 | answered there; next step is that session's: replay our deaths and find the last move that would have saved us, once Allen says yes |
 | 156 | "do we need to retune lambda?" (Quality talk) | running | D257 | .90 and .98 against our .95, from scratch to 6M, on the laptop |
+| 157 | "can it generalize which way to push an opponent into the nearest hazard [...] and how far it is", "modifying that distance with like an inverse log", "enemy, then wall, then water [...] a very large number", edge of the map and hot zone as one thing (AURORA session) | open | D258 | next: the count of map kills there says whether there is enough to learn from; then the hazard numbers as an input |

@@ -5388,3 +5388,12 @@ Counted with the averaged nets, 55 pairings and about 2,300 rounds, no tick paid
 - "All 29 map deaths of PC_s55 on Maze came from staying outside": 6 did, 23 were neither outside nor (Maze has no water) a fall, so crushed by a gate. `STAT_HAZARD_DEATHS` counts squished too.
 
 **For a run:** the pay `sunk` also pays for deaths in sudden death; a bot could wait for the zone. Pay falls and edges only (new term). `--dash-ahead`'s "water behind him" (D175) stops at a wall and is 1 beyond 4 units (checked), but does not know the border or the zone: add that as two numbers of its own, since outside he has 3 s to come back.
+
+## D259 (2026-12-30): how Allen beats ALW_1: a wall in between, let it throw, slash first at the corner
+Allen played ALW_1 on the laptop: 5 of the first 20 rounds won, all five with a slash (replays `bfu-play/replays/played/20261230_2055*` to `2059*`; one round in which Allen carried a shield, it was not needed).
+| | rounds | wall between the two while within 5 units | Allen near a wall | Allen dashes a minute | stunned a minute | bot throws a minute |
+|---|---|---|---|---|---|---|
+| wins | 5 | 84% | 69% | 0 | 4 | 66 |
+| losses | 15 | 29% | 42% | 7 | 14 | 30 |
+- The two kills Allen asked about (205716, 205754, both maze): the bot threw 8 and 16 times and hit nothing, its disc ended behind the wall, it stood unarmed for 1.7 and 2.1 s, walked back into reach, and Allen slashed as the view opened (.15 and .60 s of clear view before the kill). Same as against K2 (D210: no dash, one slash).
+- On the map: "slash, few dashes, up close". Covered on paper (SA_118, which ALW_1 trained against, and GA_pat), but the map has no column for walls. **Not measured:** whether any league bot fights around walls like this. 20 rounds by one person, so a lead and not a rate.
