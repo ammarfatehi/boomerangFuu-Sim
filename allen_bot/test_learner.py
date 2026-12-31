@@ -46,7 +46,7 @@ def trainer(monkeypatch):
         return out
     see.kl = []
 
-    for o, k, v in ((PE, "ParallelAllenEnv", One), (PE, "mp", type("M", (), {"get_context": staticmethod(lambda _: Thread)})), (lstm.Core, "__init__", loud), (PO, "draw", listen), (TP, "ppo_update", see)):
+    for o, k, v in ((PE, "ParallelAllenEnv", One), (PE, "crew", lambda *_: Thread), (lstm.Core, "__init__", loud), (PO, "draw", listen), (TP, "ppo_update", see)):
         monkeypatch.setattr(o, k, v)
 
     def run(folder, updates, extra="", stop=None, again=False, plain=False, alone=False):

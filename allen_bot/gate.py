@@ -20,9 +20,10 @@ import math
 import os
 import sys
 import tempfile
-from multiprocessing import get_context
 
 import numpy as np
+
+from allen_bot.cores import CHECKS, crew
 
 
 def _train_side(args):
@@ -223,7 +224,7 @@ def main() -> int:
     parts = 2 * max(2, math.ceil(a.procs / 2))  # up to 4 processes: the same rounds, however many there are
     per = math.ceil(a.episodes / parts)
     quick = _side_by_side(npz, opp_h, a.episodes, a.seed, a.greedy, arenas, a.procs)  # it forks: before the pool and its threads are there
-    ctx = get_context("spawn")
+    ctx = crew(*CHECKS)
     with ctx.Pool(a.procs) as pool:
         tr = [x for part in pool.map(_train_side, [(a.ckpt, a.opp, per, a.seed + 7919 * i, a.greedy, 16, i % 2) for i in range(parts)], chunksize=1) for x in part]
         hr, how = harness_rounds(npz, opp_h, a.episodes, a.seed, a.greedy, arenas, a.procs, pool, quick)

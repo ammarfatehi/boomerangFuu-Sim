@@ -189,3 +189,24 @@ def test_the_same_rollouts(tmp_path, hold):
     far = max(float(np.abs(a["state"][:, lo:lo + 16] - b["state"][:, lo:lo + 16]).max()) for i, (a, b) in enumerate(zip(*plays)) for j, lo in enumerate((0, 16)) if same[i][j])
     assert far < 1e-3 and len(infos[0]) > 3
     assert sum(map(sum, same)) >= 20  # of 28
+
+
+def test_the_card_reads_what_the_workers_wrote():
+    """From shared memory itself, from a part of it, and by a copy where it may not: the same numbers. And it lets go of the memory."""
+    from multiprocessing import shared_memory
+    from allen_bot.cardplay import Card, Reads
+    m = shared_memory.SharedMemory(create=True, size=5 * 64 * 33 * 4)
+    a, r = np.ndarray((5, 64, 33), np.float32, m.buf), Reads()
+    try:
+        a[:] = np.random.default_rng(2).normal(size=a.shape)
+        assert r.add(a) and r.has(a[3, 16:48]) and not r.has(a[3, :, ::2]) and not r.has(a.copy())  # a part in one piece; not every other number
+        card = Card.__new__(Card); pin = torch.zeros(32, 33).pin_memory()
+        for reads in (r, Reads()):
+            card.reads = reads
+            for t in range(5):
+                x = torch.zeros(33, 33, device="cuda"); card._send(a[t, 16:48], pin, x[:-1]); torch.cuda.synchronize()
+                assert np.array_equal(x[:-1].cpu().numpy(), a[t, 16:48]) and not x[-1].any()
+        r.let_go(); assert not r.at and not r.has(a) and r.add(a)  # given back, so it can be taken again
+        r.let_go()
+    finally:
+        del a, card; m.close(); m.unlink()

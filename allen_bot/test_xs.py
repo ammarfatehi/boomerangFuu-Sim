@@ -1,4 +1,5 @@
 """xs.sh with a python that only notes what it is called for: in which order the check, the training and the last check go (Speed 11)."""
+import json
 import os
 import shutil
 import subprocess
@@ -23,14 +24,14 @@ exit 0
 """
 
 
-def go(tmp_path, mode: str, check=1.0, train=0.2, says=0, train_says=0) -> tuple[int, list[str], Path]:
+def go(tmp_path, mode: str, check=1.0, train=0.2, says=0, train_says=0, **more) -> tuple[int, list[str], Path]:
     (tmp_path / "allen_bot").mkdir(); (tmp_path / "bin").mkdir()
     for f in ("xs.sh", "trainq.py"):
         shutil.copy(HERE / f, tmp_path / "allen_bot" / f)
     (tmp_path / "allen_bot/battery.sh").write_text("exit 0\n"); (tmp_path / "allen_bot/COMMIT").write_text("abc")
     fake = tmp_path / "bin/python"; fake.write_text(FAKE); fake.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}/bin:{os.environ['PATH']}", "LOG": str(tmp_path / "log"), "CHECK": str(check), "TRAIN": str(train), "CHECK_SAYS": str(says), "TRAIN_SAYS": str(train_says),
-           "BFU_START": "1", "SKIP_EVAL": "1", "OLD_INPUTS": "a test", "PREFLIGHT": mode, "ALLEN_QUEUE_DIR": str(tmp_path / "q"), "ALLEN_QUEUE": "off"}
+           "BFU_START": "1", "SKIP_EVAL": "1", "OLD_INPUTS": "a test", "PREFLIGHT": mode, "ALLEN_QUEUE_DIR": str(tmp_path / "q"), "ALLEN_QUEUE": "off", **more}
     r = subprocess.run(["bash", "allen_bot/xs.sh", "R", "1000"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
     return r.returncode, (tmp_path / "log").read_text().split(), tmp_path / "runs/xs/R"
 
@@ -39,6 +40,11 @@ def test_a_check_that_only_warns_does_not_hold_up_the_training(tmp_path):
     rc, log, d = go(tmp_path, "warn", check=2.0, train=0.3)
     assert rc == 0 and log.index("train+") < log.index("check-") < log.index("gate") and not (d / "STOPPED.txt").exists()  # and the last check waits for the first
     assert (d / "preflight.txt").read_text().split("\n")[:2] == ["ok", "GATE PASS"]
+
+
+def test_a_look_is_the_start_of_the_run_and_nothing_else(tmp_path):
+    rc, log, d = go(tmp_path, "stop", train_says=3, LOOK="1", ALLEN_QUEUE="")
+    assert rc == 3 and log == ["train+", "train-"] and not (tmp_path / "q").exists()  # no check before it, no place in the line; it says whether it could start
 
 
 def test_a_check_that_says_no_only_warns(tmp_path):
@@ -61,3 +67,27 @@ def test_no_check_is_left_behind_by_a_run_that_dies(tmp_path):
     time.sleep(0.5)
     left = subprocess.run(["pgrep", "-f", f"{tmp_path}/bin/python"], capture_output=True, text=True).stdout.split()
     assert rc == 7 and "check-" not in log and not left
+
+
+def test_a_plan_that_does_not_fit_ends_before_its_trials(tmp_path, monkeypatch):
+    """`look`: every arm up to its first round, without a place in the line. What cannot start, what was not taken over and what differs in more than the test ends the plan there."""
+    from allen_bot import bfu_there as T
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(T, "RUNS", tmp_path)
+    plan = dict(name="p", steps=9, test=["--lr"], trial=5, runs={f"{a}_{s}": dict(arm=a, seed=s, args=[], env={}, pool={}) for a in ("A", "B") for s in (1, 2)})
+    asked, wrote = [], {}
+
+    def go(self, name, run, total, **more):
+        asked.append((name, more))
+        d = tmp_path / "runs/xs" / name; d.mkdir(parents=True, exist_ok=True)
+        (d / "train.log").write_text("train_ppo.py: error: unrecognized arguments: --lrr\n")
+        if wrote.get(name):
+            (d / "args.json").write_text(json.dumps(wrote[name]))
+        return subprocess.Popen(["true" if wrote.get(name) else "false"])
+    monkeypatch.setattr(T.Runner, "go", go)
+    want = {n: dict(flags={"--ent": "0.01"}, missing=[], error="") for n in plan["runs"]}
+    look = lambda a, b: (wrote.update(TRY_A_1=a, TRY_B_1=b), T.Runner(plan).look(want))[1]
+    assert look(dict(ent=.01, lr=1), dict(ent=.01, lr=2)) == "" and [n for n, _ in asked] == ["TRY_A_1", "TRY_B_1"] and all(m == dict(LOOK="1", PREFLIGHT="off") for _, m in asked)
+    assert "same settings" in look(dict(ent=.01, lr=1), dict(ent=.01, lr=1))
+    assert "more than the test: --gamma" in look(dict(ent=.01, lr=1, gamma=1), dict(ent=.01, lr=2, gamma=2))
+    assert "does not train what was asked: --ent" in look(dict(ent=.02, lr=1), dict(ent=.01, lr=2))
+    shutil.rmtree(tmp_path / "runs"); assert "B_1 cannot start (exit 1): died: train_ppo.py: error: unrecognized arguments" in look(dict(ent=.01, lr=1), None)

@@ -5779,3 +5779,23 @@ Allen: "maybe we should just have the router stay routed to the enemy. [...] tes
 **Test, plan `router3`** (PC, from scratch, 6M, seeds 7 to 9, all else as router2): a fixed router that knows two sentences. **ES:** always the enemy. **ED:** the enemy, or its own disc when it has none (that place exists only then).
 **Marks, before the runs.** Scored as L80, NL, NT: practice six and exam three, 240 rounds each, seed 9900000. Staying on the enemy beats a learning router if it is 3.5 or more above NL in the mean of both; it goes into the real recipe in place of NT if it is 3.5 or more above NT, or level with it (simpler) and not more than 1 under L80's 75.9.
 **Old navigator on purpose:** the Quality session is repairing the arrow and the routes; NL and NT ran on the old ones, so these runs do too.
+
+## Speed 12 (2026-12-31): no waiting for trials, a wrong plan ends in seconds, and a training on the PC takes a quarter less memory (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+| | before | now |
+|---|---|---|
+| a plan with a mistake says so (q_mix, 5 arms, laptop) | after 8 min | after 32 s |
+| `bfu start` asks every run for its settings (15 runs, laptop) | 86 s | 10-12 s |
+| a trial of half a minute waits for a place | 8-10 min | goes beside the two trainings |
+| memory of a training on the PC (6 workers, 14 bots) | 4.4 GB | 3.2 GB |
+
+1. **A look before the trials** (`bfu_there.look`, `LOOK=1` in xs.sh, `ALLEN_LOOK=1` in train_ppo.py): every arm goes its real way up to the first round, small, on the processor and without a place in the line. A flag that does not exist, a start net or
+   an opponent that does not fit, a setting that was not taken over, arms that differ in more than the test: all of it was found by the trials, and those waited for a place first. The trials stay.
+2. **One trial goes beside the full trainings** (`trainq.py`). A third long run is not worth it: two make 13,200 steps/s together on the laptop, three 14,300 (+8%), each one a quarter slower. On the PC the memory still decides.
+3. **Linux: all workers are copies of one process** that has loaded everything (`cores.crew`, forkserver), where each held its own 0.3 GB of the same libraries. The processes of the checks too, and the watcher beside a run no longer keeps torch in memory (0.35 GB).
+   WSL's 12 GB and its swap were full with two trainings and a check. `ALLEN_CREW=0`: as before.
+4. **The card reads what the workers wrote** from the shared memory itself (`cardplay.Reads`). The trainer copied it first, 2 x 2 MB for every decision; torch shares such a copy among two threads and waits for the later one. Beside other work .15 to .18 ms
+   instead of .8 to 1.4 of the main thread, at worst .6 instead of 16. In a run on a busy PC the two copies had 20% of the trainer's samples (py-spy). **On a quiet PC a training is not faster for it** (.45 s of play each way). `ALLEN_CARD_READS=0`: copies.
+
+**The same training?** Twice the old way and twice the new way, 24 updates each: the first rollout is the same in all four (kills, throws, wins); the learning differs from its first update in the 6th digit, two old runs from each other as much as old from new.
+**What slows the PC is the rest of the PC:** the same run made 1.0 s of play an update at first and 2.2 later, while Bambu Studio sliced on 7 to 10 cores. Quiet, one training makes 7,300 steps/s.
+**Not a cause:** the load of 36 in WSL. 28 processes of the robot tests hang in the kernel's network code since 29 December and count as load, but use no processor. WSL's network is stuck for everybody through them (`uv`, `pip`), until WSL starts again.

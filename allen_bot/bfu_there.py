@@ -386,7 +386,7 @@ def surroundings(run: dict) -> dict[str, str]:
     return e
 
 
-KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH OLD_INPUTS ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE").split()
+KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH OLD_INPUTS ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE LOOK").split()
 
 
 def files_missing(run: dict) -> list[str]:
@@ -396,13 +396,14 @@ def files_missing(run: dict) -> list[str]:
 
 def asked(plan: dict) -> dict:
     """{run: {flags, missing files}} by xs.sh itself, so that its own defaults and additions are in"""
-    out = {}
-    for n, r in plan["runs"].items():
+    def ask(n: str, r: dict) -> dict:
         miss = files_missing(r)
         p = None if miss else subprocess.run(["bash", "allen_bot/xs.sh", n, str(plan["steps"])], env={**surroundings(r), "ARGS_ONLY": "1"}, capture_output=True, text=True, timeout=90)
         lines = p.stdout.splitlines() if p else []
-        out[n] = dict(missing=miss, flags=flags(lines[lines.index("ARGS") + 1:]) if "ARGS" in lines else {}, error="" if p is None or "ARGS" in lines else (p.stdout + p.stderr).strip()[-400:])
-    return out
+        return dict(missing=miss, flags=flags(lines[lines.index("ARGS") + 1:]) if "ARGS" in lines else {}, error="" if p is None or "ARGS" in lines else (p.stdout + p.stderr).strip()[-400:])
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6 if MAC else 3) as many:  # 15 runs one after the other: 86 s (Speed 12)
+        return dict(zip(plan["runs"], many.map(ask, plan["runs"], plan["runs"].values())))
 
 
 def got(run: str) -> dict:
@@ -504,11 +505,34 @@ class Runner:
                     del left[n]
                     done(n, p.returncode)
 
-    def trials(self, want: dict) -> str:
-        """A short run of every arm, with its exact settings. "" or what is wrong. Two arms that train the same bot, or differ in something that is not the test, end here."""
+    def kinds(self) -> dict[str, str]:
+        """{arm: its first run}"""
         first = {}
         for n, r in self.p["runs"].items():
             first.setdefault(r["arm"], n)
+        return first
+
+    def look(self, want: dict) -> str:
+        """Every arm by its real start, up to the first round, without a place in the line: "" or what is wrong, in seconds. The trials found the same after 8 minutes, most of it waiting (Speed 12)."""
+        first = self.kinds()
+        self.tell("trial", f"looks whether everything fits together: {', '.join(first)}")
+        names, bad, jobs, todo = {f"TRY_{n}": n for n in first.values()}, [], {}, [f"TRY_{n}" for n in first.values()]
+        while todo or jobs:
+            while todo and len(jobs) < (4 if MAC else 2):
+                t = todo.pop(0)
+                jobs[t] = self.go(t, self.p["runs"][names[t]], self.p["steps"], LOOK="1", PREFLIGHT="off")
+            time.sleep(.5)
+            for t in [t for t, p in jobs.items() if p.poll() is not None]:
+                rc, d = jobs.pop(t).returncode, Path("runs/xs") / t
+                if rc or not (d / "args.json").exists():
+                    bad.append(f"{names[t]} cannot start (exit {rc}): {why_ended(d)}" + ("" if (d / "train.log").exists() else " " + " ".join(tail(Path(f"out/{t}.log"), 400).split())[-300:]))
+                elif x := not_as_asked(want[names[t]]["flags"], got(t)):
+                    bad.append(f"{names[t]} does not train what was asked: " + "; ".join(x))
+        return " / ".join(bad) or self.compare(names)
+
+    def trials(self, want: dict) -> str:
+        """A short run of every arm, with its exact settings. "" or what is wrong. Two arms that train the same bot, or differ in something that is not the test, end here."""
+        first = self.kinds()
         self.tell("trial", f"a short run of {len(first)} kind{'s' * (len(first) > 1)}: {', '.join(first)}")
         jobs, bad, names = {}, [], {f"TRY_{n}": n for n in first.values()}
         for t, n in names.items():
@@ -523,8 +547,10 @@ class Runner:
             elif x := not_as_asked(want[names[t]]["flags"], got(t)):
                 bad.append(f"{names[t]} does not train what was asked: " + "; ".join(x))
         self.all_of(jobs, done)
-        if bad:
-            return " / ".join(bad)
+        return " / ".join(bad) or self.compare(names)
+
+    def compare(self, names: dict[str, str]) -> str:
+        """What the arms wrote down themselves, {folder: run}: do they differ, and only in the test?"""
         a, arms = {t: got(t) for t in names}, list(names)
         for t in arms[1:]:
             d = apart(a[arms[0]], a[t]) + ["--init"] * (self.p["runs"][names[t]]["env"].get("INIT") != self.p["runs"][names[arms[0]]]["env"].get("INIT"))
@@ -547,6 +573,8 @@ class Runner:
         for n in self.p["runs"]:
             if n not in todo:
                 self.s["runs"][n].update(state="cut", why=out[n]) if n in out else self.s["runs"][n].update(state="done")
+        if todo and (bad := self.look(want)):
+            return self.fail(bad)
         if todo and self.p["trial"] and (bad := self.trials(want)):
             return self.fail(bad)
         if todo:

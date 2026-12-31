@@ -33,6 +33,7 @@ SETTLE = 90  # s until a training has the memory it needs
 CHECK_GB = ((3.5, 4), (1.8, 2))  # free memory -> processes a check may use
 CHECK_TAKES = {4: 2.0, 2: 1.2}  # GB, by its processes
 OVER = 1.0  # GB of memory and swap that have to stay free
+SHARES = 0.19  # GB a worker holds by itself where all are copies of one process (cores.crew): 6 workers and 14 bots 3.2 GB in all instead of 4.4 (Speed 12)
 TRAINER, WORKER, NET, GONE = 1.85, 0.38, 0.0103, 0.0007  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers); a net whose weights were let go
 
 
@@ -59,14 +60,20 @@ def lets_go(args: list[str]) -> bool:
     return f.exists() and "def let_go(" in f.read_text(encoding="utf-8") and os.environ.get("ALLEN_CARD_PLAY", "1") != "0" and not {"--overlap", "--rewind", "--own-router", "--router-from", "--oracle-actor", "--no-rollout-workers"} & set(args)
 
 
-def need(args: list[str], net: float = NET) -> float:
+def shares() -> bool:
+    """Whether the workers of this folder's code share what they load (cores.crew; Linux only)."""
+    f = Path(__file__).with_name("parallel_env.py")
+    return sys.platform == "linux" and os.environ.get("ALLEN_CREW", "1") != "0" and f.exists() and "ctx = crew(" in f.read_text(encoding="utf-8")
+
+
+def need(args: list[str], net: float = NET, worker: float = WORKER) -> float:
     """GB a training with these arguments will take in all. net: for each opponent's net in a worker; a past self ("self") always keeps its weights"""
     def after(flag):
         at = args.index(flag) + 1 if flag in args else len(args)
         return args[at:next((i for i in range(at, len(args)) if args[i].startswith("--")), len(args))]
     scripted = lambda x: x in ("mickbot", "juker", "jukers") or x.startswith(("aimbot:", "fighter:", "commit:"))
     w = after("--workers")
-    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (WORKER + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
+    return TRAINER + (int(w[0]) if w and w[0].isdigit() else 6) * (worker + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
 
 
 def own_args() -> list[str]:
@@ -86,7 +93,7 @@ def taken(pid: int, ps: dict) -> float:
         p = todo.pop()
         todo += below.get(p, [])
         with contextlib.suppress(OSError):
-            kb += sum(int(x) for x in re.findall(r"^(?:RssAnon|VmSwap):\s+(\d+)", Path(f"/proc/{p}/status").read_text(), re.M))
+            kb += sum(int(x) for x in re.findall(r"^(?:Pss_Anon|SwapPss):\s+(\d+)", Path(f"/proc/{p}/smaps_rollup").read_text(), re.M))  # workers share a part (cores.crew): each has its share of it
     return kb / 1e6
 
 
@@ -180,7 +187,10 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
         n = next((n for least, n in CHECK_GB if gb >= least), 0)
         return n, "" if n else f"{gb:.1f} GB free, {CHECK_GB[-1][0]} needed"
     other = strangers(ps, all_)
-    if len(run) + len(other) >= slots("train"):
+    # One trial goes beside the full trainings: it is over in half a minute, and a whole plan waits for it (Speed 12)
+    short = sum(0 < t["total"] <= TRIAL for t in run)
+    long_, trial = len(run) - short + len(other), 0 < me["total"] <= TRIAL
+    if long_ + short > slots("train") if trial else long_ + max(short - 1, 0) >= slots("train"):
         return 0, "running: " + ", ".join([t["name"] for t in run] + [x[2] for x in other])
     first = min(wait, key=lambda t: (t["total"] > TRIAL, not t["first"], sum(r["folder"] == t["folder"] for r in run), t["t"]))
     if first["pid"] != me["pid"]:
@@ -208,7 +218,7 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     me = dict(kind=kind, name=name, folder=os.getcwd(), pid=pid, born=ps[pid][1], t=t0, total=total, first=os.environ.get("QUEUE_FIRST") == "1", state="wait", since=t0)
     if kind == "train":
         args = args or own_args()
-        me["need"] = round(need(args, GONE if lets_go(args) else NET), 2)
+        me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
     with locked():
         save(me)
     told = None
@@ -265,6 +275,11 @@ def play(line: list[dict], now: float, speed: float) -> None:
             wait.append(x)
     for i, x in enumerate(sorted((x for x in line if x["state"] == "last check"), key=lambda x: x.get("asked", now))):
         x["ends"] = now + CHECKS * (i + 1)  # one at a time
+    free = max([now, *(x["ends"] for x in line if x["state"] == "trains" and 0 < x["size"] <= TRIAL)])
+    busy = [(x["ends"], x["folder"]) for x in line if x["state"] == "trains" and not 0 < x["size"] <= TRIAL]
+    for x in sorted((x for x in wait if 0 < x["size"] <= TRIAL), key=lambda x: (not x.get("first"), x.get("asked", now))):  # one after the other, beside the full ones
+        x["ends"] = free = free + x["size"] / speed + CHECKS
+        wait.remove(x)
     while wait:
         busy.sort()
         at = now

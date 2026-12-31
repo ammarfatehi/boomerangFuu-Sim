@@ -8,6 +8,23 @@ import os
 import sys
 
 URGENT = 0x19  # QOS_CLASS_USER_INITIATED in <sys/qos.h>
+CHECKS = ("torch", "allen_bot.env", "allen_bot.policy", "allen_bot.snapshot", "allen_bot.lstm", "allen_bot.fastnet")  # what the processes of a check load (`crew`)
+_settings: dict | None = None  # of `crew`, when its first helper was asked for
+
+
+def crew(*modules: str):
+    """Where helpers (workers, processes of a pool) come from; use it like multiprocessing.get_context(). Linux: all are copies of one process that has loaded `modules`, so they share that
+    memory, 0.3 GB each otherwise, and need not load it again (Speed 12). Elsewhere every helper starts from nothing, as before; also when the settings have changed since that process
+    began, for it would not know them. ALLEN_CREW=0: always from nothing."""
+    global _settings
+    import multiprocessing as mp
+    if sys.platform != "linux" or os.environ.get("ALLEN_CREW", "1") == "0":
+        return mp.get_context("spawn")
+    now = {k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"}
+    if _settings is None:
+        _settings = now
+        mp.set_forkserver_preload(list(modules))
+    return mp.get_context("forkserver" if now == _settings else "spawn")
 
 
 def first() -> bool:
