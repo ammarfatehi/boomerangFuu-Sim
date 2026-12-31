@@ -6201,6 +6201,11 @@ Allen: "teach our bot different play styles so it can generalize to multiple dif
 
 **Changed before any run began (2026-12-31, 09:49):** Allen: "No, I want to keep the router." So the marks above are void and NO is not trained; the question stays unanswered on purpose. The five ED runs stay: they are the recipe that the next ideas are compared with, and the nets for teaching the router anew (D283).
 
+**Change of mark 2, 14:15 on Dec 31, before any score of MIX or FADE was seen (Allen asked how much luck there is).** The five P13 nets, same settings, score 55.5, 36.0, 53.6, 53.8, 37.7 against the 8 unseen league bots: a scatter of 9.6 points, not the 2.3 the mark of 2.9 came from (D265's margin: exam bots). It is two groups: P13_8 and P13_11 win 20 to 23% against GA_walk and SA_119 where the others win 55 to 66%; against RR_1, RW_49 and CR_many they are as good. In training all five look alike (87 to 91% wins).
+- So 5 against 5 shows only a gap of about 14 points here. Mark 2 is now the margin `bfu judge` works out from these runs, and below it the answer is "cannot tell", not "no gain".
+- Also counted: how many of five nets fall into the weak group (under 40% against GA_walk and SA_119).
+- Scatter of repeats in other tests (standard deviation): started from a trained bot 2.1 points (arrow, way, map, pull, q_mix; 21 degrees of freedom), 3.4 with pull3 (8.9 and 4.2); from scratch 5.5 (17 degrees of freedom), from .4 (L85) to 9.6 (P13).
+
 ## D283 (2026-12-31): A router put into a finished net (widen.py router), for flagship 2
 Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give flagship 2 the router".
 **Built.** `python -m allen_bot.widen OUT.pt IN.pt router enemy_or_disc.pt`: a finished net with an LSTM gets the auto router of D278 (the enemy, or its own disc when it has none). It is shown the places, the way there and where the router sends it; the weights of all that start at 0, in the actor and in the critic. So it plays and values as before, move for move, until training finds a use for the arrow (`test_widen.py`, in torch and in Rust, with and without the standard inputs, the prediction net, the two-step menu and residual blocks).
