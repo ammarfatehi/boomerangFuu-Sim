@@ -90,15 +90,16 @@ def test_it_plays_as_before_until_it_has_learned(monkeypatch, tmp_path):
     assert arch_from_state_dict(new.state_dict())["style"] == 4 and ckpt_obs_dim(new.state_dict()) == env.obs_dim
     o, pv, st = torch.from_numpy(env.learner_obs()), torch.from_numpy(env.privileged_obs()), torch.randn(2, env.num_agents, 16)
     assert style_of(o).any()
+    same = lambda x, y: torch.testing.assert_close(x, y, rtol=1e-5, atol=2e-6)  # to the last digits: the wider first layer adds up in another order (the Mac, seen 2026-12-31)
     with torch.no_grad():
         for p, q in zip(old.step(o, st)[0], new.step(o, st)[0]):
-            assert torch.equal(p, q)
-        assert torch.equal(old.get_value(o, pv), new.get_value(o, pv))
+            same(p, q)
+        same(old.get_value(o, pv), new.get_value(o, pv))
         _teach(new)
         told, blank = new.step(o, st)[0][0], o.clone()
         style_of(blank)[:] = 0
         assert not torch.allclose(told, old.step(o, st)[0][0])
-        assert torch.equal(new.step(blank, st)[0][0], old.step(blank, st)[0][0]), "nothing known: the net it came from"
+        same(new.step(blank, st)[0][0], old.step(blank, st)[0][0])  # nothing known: the net it came from
 
 
 def test_the_gates_and_the_trunk_learn(monkeypatch, tmp_path):
