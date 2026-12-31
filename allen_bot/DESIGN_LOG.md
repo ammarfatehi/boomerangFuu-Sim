@@ -6088,7 +6088,7 @@ The recorded step ends where the step job by job ends, to 1e-4 of the way learne
 |---|---|---|---|---|---|---|
 | SMCW4, slash many close wall | 87% | slash 98% | 26 (was 18) | 100% | 40% | misses the wall line of 45%; fresh seeds 31 to 36: 38% |
 | **DMCW4, direct many close wall** | 82% | direct 99% | 26 (22) | 97% | 60% | **fits**; fresh seeds: 81%, 28 dashes, wall 54%. In the league as DMCW |
-| RFFO4, recall few far open | 71% | recall 46% | 21 (44) | 40% | 2% | fits here; fresh seeds: below |
+| RFFO4, recall few far open | 71% | recall 46% | 21 (44) | 40% | 2% | **fits**; fresh seeds 51 to 54: 68%, 21 dashes, 37% close. In the league as RFFO |
 | BFFO4, bounce few far open | 89% | bounce 49% | 40 (40) | 3% | 11% | still dashes: the third try that ends as bounce many far open |
 
 ## Speed 14 (2026-12-31): a check of a minute no longer waits hours behind a scoring job, and router bots read their route tables from the disk (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
@@ -6277,3 +6277,5 @@ Allen: "If the bot devolves into a different form of playstyle, but it ends up p
 - **Allen's "better training recipe": supported, not proven.** The new ones started from a STRONG bot of a box next door (SMCW4 from WS_pat, 80.5) and were paid towards the missing part; the old ones came from random pay. The start net, 5M more steps and the newer inputs all differ, so which of them does it is open.
 - **PC_s55 alone is a poor measure:** RW_46 wins 89% against it and 15% against ALW_1. The win column of league.toml is against PC_s55 only.
 **For the close calls, before their rounds:** the four new seeds alone count, same 5 points.
+**Close calls, result (seeds 51 to 54):** RFFO3 60.9 (92 52 39) against RE_many 55.2 and ST_far 52.8: 5.7 above, in as RMFO; ST_far, RE_many, ST_pat, SA_117 out. DMCW3 64.9 against WT_near 60.8: 4.1, not enough, WT_near stays.
+**The empty box recall few far open (D281):** RFFO4 on these seeds: 68% against PC_s55, 21 dashes, 37% close, 52.8 over the three. It fits, in as RFFO.
