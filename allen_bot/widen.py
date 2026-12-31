@@ -44,6 +44,13 @@ def add_res(sd: dict, n: int, seed: int = 0) -> dict:
     return out | {k: v for k, v in fresh.items() if "_enc.res." in k and k.split(".")[0] in has}
 
 
+def _deaf_seer(out: dict, inputs) -> None:
+    """D269: the finished prediction net (seer.py) learned without these inputs: it does not listen there. The auto router's net holds the same one under its own name."""
+    from allen_bot.seer import places
+    for k in out:
+        if k.startswith("actor_enc.") and k.endswith("seer.w0"): out[k][:, places(inputs)] = 0
+
+
 def add_seat(sd: dict) -> dict:
     """D237: the same net, told whether it moves before the enemy. The weights at that place, where nothing but 0 ever came in, start at 0, so nothing changes (but for a look or two while he falls) until training finds a use for it."""
     from allen_bot.features import SEAT_AT
@@ -52,7 +59,7 @@ def add_seat(sd: dict) -> dict:
     for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out):  # a name that is not there is an error, never skipped
         out[f"{k}.self_enc.0.weight"][:, SEAT_AT] = 0
     if a["router"]: out["actor_enc.router.enc.self_enc.0.weight"][:, SEAT_AT] = 0  # it reads the same inputs
-    out["actor_enc.seat_input"] = torch.tensor(1.0)
+    out["actor_enc.seat_input"] = torch.tensor(1.0); _deaf_seer(out, [SEAT_AT])
     return out
 
 
@@ -76,7 +83,7 @@ def add_push(sd: dict) -> dict:
     if a["push"] or a["ready"] or not (a["true"] and a["menu"]): raise ValueError("it is told already, or it has the ready inputs, or not the true inputs, or not the menu")
     for k in ["actor_enc"] + ["critic_enc"] * any(x.startswith("critic_enc.") for x in out): out[f"{k}.self_enc.0.weight"][:, PUSH_AT] = 0
     if a["router"]: out["actor_enc.router.enc.self_enc.0.weight"][:, PUSH_AT] = 0
-    out["actor_enc.push_input"] = torch.tensor(1.0)
+    out["actor_enc.push_input"] = torch.tensor(1.0); _deaf_seer(out, PUSH_AT)
     return out
 
 

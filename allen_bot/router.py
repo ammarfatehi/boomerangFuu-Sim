@@ -71,6 +71,7 @@ def taught(router: Router, path: str, sharp: float = 200.0, unheard: tuple = ())
     sd[k] = torch.cat([sd[k], old.new_zeros(len(old), late)], 1); router.load_state_dict(sd)
     with torch.no_grad():
         router.enc.self_enc[0].weight[:, list(unheard)] = 0
+        if hasattr(router.enc, "seer"): router.enc.seer.deaf(unheard)  # it came in anew with the file
         router.head.weight.mul_(sharp); router.head.bias.mul_(sharp)
     for p in router.parameters():
         p.requires_grad_(False)
