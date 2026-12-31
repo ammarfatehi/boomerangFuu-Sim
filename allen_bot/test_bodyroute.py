@@ -79,6 +79,24 @@ def test_who_follows_the_navigator_gets_there(monkeypatch, arena):
     assert there.all(), (place[~there], x[~there], g.next[~there, place[~there]])
 
 
+@pytest.mark.parametrize("arena", ("rooms", "maze", "crate_yard"))
+def test_the_walking_pay_is_for_getting_closer(monkeypatch, arena):
+    """Who walks the way he is shown gets full pay; who pushes at a wall gets nothing; and there and back again pays nothing either: with the line to the next point as the measure it did in 1 place of 20, without end"""
+    n = 200; I, nav, L = world(monkeypatch, arena, n); rng = np.random.default_rng(12); ai, i = np.zeros(n, np.int64), np.arange(n); mw, pb, sw = L.home[ai], np.ones((n, L.n_pr), np.float32), np.zeros((n, 4), np.float32); L.sync(ai, mw, pb)
+    x, disc = spots(rng, nav, 0, n) + rng.uniform(-.3, .3, (n, 2)).astype(np.float32), spots(rng, nav, 0, n); g = G.Goals(I, n, body=True); wh, mid = np.repeat(np.array([I[0]["size"]], np.float32), n, 0), np.repeat(np.array([I[0]["center"]], np.float32), n, 0)
+    f = np.zeros((n, F.DISC_SLICE_END), np.float32); f[:, [F.OPP_SLICE_START + 4, F.DISC_SLICE_START + 6, F.DISC_SLICE_START + 7]] = 1; away = np.linalg.norm(disc - x, axis=1) > 2.5
+    def look(x):
+        f[:, :2], f[:, F.OPP_SLICE_START:F.OPP_SLICE_START + 2], f[:, F.DISC_SLICE_START:F.DISC_SLICE_START + 2] = (x - mid) / wh * 2, (disc - x) / wh, (disc - x) / wh
+        g.refresh(ai, f, wh, mid, np.zeros((n, 5), np.float32), (mw, sw, pb), None, L); g.seen[:] = G.DISC; return away & (g.dist[:, G.DISC] < 39) & ~g.jump[:, G.DISC] & (g.lever[:, G.DISC] < 0)
+    def step(v, far=.25): y = x.copy(); slide(L, i, y, v / np.maximum(np.linalg.norm(v, axis=1), 1e-6)[:, None], np.full(n, far)); return y, ~L.over_hazard(i, y)
+    ok = look(x); y, dry = step(g.next[:, G.DISC] - x); w = g.pay(y)[ok & dry & (np.linalg.norm(g.next[:, G.DISC] - x, axis=1) > .3)]; assert w.mean() > .93 and (w > .5).mean() > .97, (w.mean(), w.min())
+    assert np.abs(g.pay(x)[ok]).max() < 1e-3  # stands, or pushes at a wall
+    most = np.full(n, -9.0)
+    for z in range(16):
+        a = 2 * np.pi * z / 16; one = look(x); y, dry = step(np.tile([np.cos(a), np.sin(a)], (n, 1))); s = g.pay(y); two = look(y); s = s + g.pay(x); most = np.where(one & two & dry, np.maximum(most, s), most)
+    assert (most > .2).mean() <= .02 and most.max() < 1.3, np.sort(most)[-6:]
+
+
 def test_one_row_and_many_rust_and_numpy_say_the_same(monkeypatch):
     """The match bot asks for one row at a time, on numpy where there is no Rust"""
     n = 24; I, nav, L = world(monkeypatch, "rooms,pinball", n); _, _, slow = world(monkeypatch, "rooms,pinball", 1, fast=False); rng = np.random.default_rng(8); from allen_bot.zonenav import ZoneNav
