@@ -46,6 +46,9 @@ def test_the_gate_plays_with_the_inputs_of_the_run():
     new, odd = preflight.dressed(sd, run); a = arch_from_state_dict(new); assert odd == [] and a["map"] and a["lock"] and a["true"] and not a["seat"] and not a["clock"]
     held, odd = preflight.dressed(sd, run + ["--move-hold", "8"]); assert odd == [] and AllenPolicy.from_checkpoint(held, obs_dim=FULL).hold == 8 and AllenPolicy.from_checkpoint(new, obs_dim=FULL).hold == 1
     AllenPolicy.from_checkpoint(new, obs_dim=FULL); assert preflight.dressed(sd, run + ["--two-step"])[1] == ["--two-step"] and preflight.dressed(sd, run[:-3])[1] == ["--lstm"]
+    # D264: --push-input became the default, the oldest practice net has no menu to go with it, and the check before every run from scratch broke for hours with nothing but a line in a file
+    plain = {k: v for k, v in AllenPolicy(obs_dim=FULL, true=True).state_dict().items()}; out, odd = preflight.dressed(plain, run + ["--push-input"])
+    assert "--push-input" in odd and not {"actor_enc.push_input", "actor_enc.lock"} & set(out); assert "actor_enc.push_input" in preflight.dressed(sd, run + ["--push-input"])[0]
 
 
 def test_the_gate_is_played_again_when_something_changed(tmp_path, monkeypatch):

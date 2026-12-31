@@ -299,7 +299,7 @@ def gate_key(net: str, arenas: str) -> str:
 NOT_THE_GAME = {"ALLEN_QUEUE", "ALLEN_QUEUE_DIR", "ALLEN_QUEUE_SLOTS", "ALLEN_QUEUE_GB", "ALLEN_GATES_FILE", "ALLEN_ARENAS", "ALLEN_CACHE", "ALLEN_FIELD", "ALLEN_CLIP_REWARD", "ALLEN_SPEEDUPS_FILE", "ALLEN_WORKER_THREADS", "ALLEN_ENVS_SCALE", "ALLEN_PFSP_EXP"}  # they say where files are, who plays or what is paid; ARENAS is in the key already
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--shield-input": "shield_input", "--push-input": "push_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
-WITH_MENU = ("--stick-lock", "--no-slash", "--hold")  # of these, the ones a net without the menu refuses
+WITH_MENU = ("--stick-lock", "--no-slash", "--hold", "--push-input")  # of these, the ones a net without the menu refuses
 SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--own-router": "router", "--opp-label": "label", "--input-scales": "scale"}
 NUMBERS = {"--lstm": "lstm", "--attn": "attn", "--router-lstm": "router_lstm", "--style-heads": "style"}
 

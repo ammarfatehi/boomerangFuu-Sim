@@ -3,6 +3,7 @@
   bfu status                what runs, waits, ended and died on both machines, and the time left
   bfu start PLAN.toml       starts trainings, and says "started" only when they really train        (bfu help start)
   bfu wait PLAN             comes back when the plan is done, or as soon as something is wrong
+  bfu stop PLAN             ends a plan and everything it started
   bfu judge PLAN            better, worse or can't tell, with the error margin                      (bfu help judge)
   bfu play NET              Allen plays against this net on the laptop (or --on pc)                 (bfu help play)
   bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
@@ -77,6 +78,7 @@ looks whether it trained what was asked, then starts all runs in the line of the
 --check: everything up to the start, and stops there. Put plans into allen_bot/plans/ and commit them: they are the record of a run. The same plan again goes on where it broke off.
 Run it in the background (it can take 15 minutes until a run has its turn). Exit 0: trains. 1: not started, and why. 3: all fine but still waiting in line.""",
     "wait": """bfu wait PLAN [--minutes 600]      exit 0: done, 1: something is wrong (it says what), 3: the time is over. Start it in the background and do something else.""",
+    "stop": """bfu stop PLAN      ends the plan and everything it started, nothing else. The same plan started again goes on: finished runs stay.""",
     "status": """bfu status [--json] [--hours 24]      both machines, trouble first""",
     "judge": """bfu judge PLAN [--score FILE ...]                         the arms of a plan, the first one is what the others are compared with
 bfu judge --score pc:~/src/bfu-res/out/a.json [--score ...] --arm old=ALW_1 --arm new=ALN_1,ALN_2      any score files of quickexam
@@ -505,6 +507,12 @@ def wait(a) -> int:
     return 3
 
 
+def stop(a) -> int:
+    m, _ = find_plan(a.plan)
+    print(there(m, "stop", a.plan))
+    return 0
+
+
 # --------------------------------------------------------------------------------------------------------------- judge
 LUCK, LUCK_ONE, LUCK_DF = 1.9, 3.2, 36  # points between two trainings with the same settings, beyond the luck of the rounds: the mean of three opponents, one opponent (66 runs of 30 kinds, PC and laptop, December 2026)
 
@@ -650,6 +658,8 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("wait")
     p.add_argument("plan")
     p.add_argument("--minutes", type=float, default=600)
+    p = sub.add_parser("stop")
+    p.add_argument("plan")
     p = sub.add_parser("judge")
     p.add_argument("plan", nargs="?")
     p.add_argument("--score", action="append", default=[])
@@ -671,7 +681,7 @@ def main(argv: list[str]) -> int:
             sys.path.insert(0, str(HERE))
             import bfu_play
             return bfu_play.play(a, sys.modules[__name__])
-        return dict(start=start, status=status, wait=wait, judge=judge, log=log)[a.do](a)
+        return dict(start=start, status=status, wait=wait, stop=stop, judge=judge, log=log)[a.do](a)
     except Bad as e:
         print(f"{'NOT STARTED' if a.do in ('start', 'play') else 'bfu'}: {e}", file=sys.stderr)
         return 1

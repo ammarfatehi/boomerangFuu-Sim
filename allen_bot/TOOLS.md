@@ -9,6 +9,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | see what runs, waits, died, and the time left | `bfu status` |
 | train something, or compare two settings | write a plan (below), `bfu start plans/NAME.toml` |
 | hear when it is done or broken | `bfu wait NAME` in the background |
+| end it early | `bfu stop NAME` |
 | know whether it is better | `bfu judge NAME` |
 | compare nets that have scores already | `bfu judge --score pc:~/src/.../a.json --arm old=A_1 --arm new=B_1,B_2` |
 | let Allen play against a net | `bfu play ALW_1`, afterwards `bfu play --done` |

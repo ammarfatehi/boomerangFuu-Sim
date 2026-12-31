@@ -144,6 +144,27 @@ def test_report_says_when_a_runner_is_gone(machine):
     assert len(look) == 1 and "plan lam: its runner is gone" in look[0]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="ends processes of the training machines")
+def test_stop_ends_the_plan_and_nothing_else(tmp_path, monkeypatch):
+    monkeypatch.setattr(there, "RUNS", tmp_path)
+    other = subprocess.Popen(["sleep", "60"])
+    mine = subprocess.Popen(["bash", "-c", "sleep 61 & sleep 62; true"], start_new_session=True)
+    try:
+        time.sleep(.5)
+        ps = there.queue().processes()
+        kids = there.below(mine.pid, ps)
+        assert len(kids) == 2
+        there.save(tmp_path / "lam.json", dict(name="lam", state="runs", say="", pid=mine.pid, born=ps[mine.pid][1]))
+        assert there.stop("lam") == "stopped lam: 3 processes"
+        mine.wait(5)
+        time.sleep(.3)
+        assert other.poll() is None and not set(kids) & {p for p, (_, _, c) in there.queue().processes().items() if "sleep" in c}
+        assert there.load(tmp_path / "lam.json")["say"] == "stopped by hand" and "does not run" in there.stop("lam")
+    finally:
+        other.kill()
+        mine.kill()
+
+
 def exam(**nets):
     return {f"{n} vs {o}": dict(win=w / 100, rounds=480, first=9900000) for n, v in nets.items() for o, w in zip(("Ammar", "Chiraag", "Ian"), v)}
 
@@ -202,6 +223,6 @@ def test_xs_by_hand_says_how_it_is_done():
 
 def test_every_command_has_its_help_and_is_in_the_guide():
     guide = (bfu.HERE / "TOOLS.md")
-    for c in ("start", "status", "wait", "judge", "play", "log"):
+    for c in ("start", "status", "wait", "stop", "judge", "play", "log"):
         assert f"bfu {c}" in bfu.HELP[c] and f"bfu {c}" in bfu.__doc__
         assert not guide.exists() or f"bfu {c}" in guide.read_text(encoding="utf-8")

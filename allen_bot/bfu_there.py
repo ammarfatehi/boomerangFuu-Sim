@@ -3,6 +3,7 @@
   report                 what runs, waits, died and is wrong here, as JSON (sent over stdin, so it needs no folder there)
   args PLAN.json         the arguments every run of a plan would get, as xs.sh works them out, as JSON
   run PLAN.json          the runner behind `bfu start`: trials, checks, the runs, their scores
+  stop PLAN              ends a plan and all it started
   pause / resume [MIN]   halts the trainings while somebody plays; resume waits until nobody has had the game open for MIN minutes
 
 Only the standard library: `report` also has to work where a build is broken."""
@@ -471,6 +472,23 @@ def scores(f: str) -> dict:
             for k, v in load(Path(os.path.expanduser(f))).items() if isinstance(v, dict) and " vs " in k}
 
 
+def stop(name: str) -> str:
+    """Ends a plan: its runner, its runs, their workers. What is saved stays, and the same plan can go on from the finished runs."""
+    f = RUNS / f"{name}.json"
+    p, ps = load(f), queue().processes()
+    if not p:
+        return "no such plan"
+    if not (p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120):
+        return f"it does not run: {p.get('state')}, {p.get('say')}"
+    tree = [p["pid"], *below(p["pid"], ps)]  # the runner first, or it would report its runs as dead
+    for sig in (signal.SIGKILL, signal.SIGCONT):
+        for x in tree:
+            with contextlib.suppress(OSError):
+                os.kill(x, sig)
+    save(f, {**p, "state": "failed", "say": "stopped by hand"})
+    return f"stopped {name}: {len(tree)} processes"
+
+
 # ---------------------------------------------------------------------------------------------------------------- play
 def pause() -> list[int]:
     """Halts every training that runs, and remembers which: one that was halted before stays as it is"""
@@ -523,6 +541,8 @@ def main(a: list[str]) -> int:
         if not (s := scores(a[1])):
             raise SystemExit(f"{a[1]} is not there, or has no scores of quickexam in it")
         print(json.dumps(s))
+    elif a[0] == "stop":
+        print(json.dumps(stop(a[1])))
     elif a[0] == "pause":
         print(len(pause()))
     elif a[0] == "resume":
