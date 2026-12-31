@@ -5761,6 +5761,16 @@ The mark was that the deaf copies lose 3 or more against a shielded enemy: misse
 | the same nets, told another bot's | 56.4, 55.3 = 55.9 | | |
 Both marks missed (4 above SC10 against strangers: it is 1.1 below; 3 above the same net told nothing: 1.3 below). With D255 (16 counts) that is the second form of it that fails. Two seeds, first look at 10M of 20M; the runs are not carried on.
 
+**Question 2, result (2026-12-31): yes, all three keep their style and win more: Gen 1 can start this way.** 5M each on the whole league with the pay for a kill of their own box; `bfu style gen1_trial`, wins against its four foes, 540 to 920 rounds a net:
+| bot | from | its parent | the save that is kept | the average of the last three |
+|---|---|---|---|---|
+| G1_SLASH | SA_118, slash few close open | 38% | **57%** (that average) | 57% |
+| G1_THROW | GP_far, direct few far open | 64% | **73%** (3M) | 64% |
+| G1_RECALL | RQ_few, recall few close open | 60% | **65%** (5M) | 63%, but kills mostly by direct |
+- By the mark (a save that keeps its style and wins 3 or more above its parent; two of three) passed, 3 of 3.
+- **Limits:** the kept save is the best of eight, so its number is a little too kind. Only G1_SLASH is ahead with its average as well; G1_THROW and G1_RECALL are "not worse, probably a little better". More steps did not help G1_THROW: 73% at 3M, 50% at 5M.
+- **G1_RECALL sits on the line:** 4 of its 7 saves killed more by a straight throw than by recall. Bots of recall boxes need `bfu style` before they enter the league, which the plan of Gen 1 does for every bot anyway.
+
 ## Speed 11 (2026-12-31): checks beside the training, tests on the laptop (Allen: "we are gonna run sooooo many tests in other sessions that this matters a ton")
 1. **A check that can only warn no longer stands in front of the training** (`xs.sh`). Plans run with `PREFLIGHT=warn`, so its answer never stopped a run, yet every run waited for it, one check at a time for the whole machine: from the launch to
    the first step 4.0 min at the median on the PC and 1.8 on the laptop (30 December, waiting for a place included), with places for trainings free meanwhile. Now it goes on beside the run, and the check after the run waits for it.
