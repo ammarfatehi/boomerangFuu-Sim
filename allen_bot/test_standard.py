@@ -50,7 +50,7 @@ def test_the_match_bot_plays_a_net_with_all_of_them(tmp_path):
     assert {key for key, *_ in S.INPUTS.values()} <= M.KNOWN
 
 
-@pytest.mark.parametrize("bad", [["--menu"], ["--true-inputs"], OK + ["--ready-inputs"], OK + ["--no-history"], OK + ["--fight-inputs"]])
+@pytest.mark.parametrize("bad", [["--menu"], ["--true-inputs"], OK + ["--ready-inputs"], OK + ["--no-history"]])
 def test_what_cannot_have_them_does_not_start(bad, tmp_path):
     with pytest.raises(ValueError):
         S.standard(bad, str(tmp_path))
@@ -70,7 +70,7 @@ def test_a_plan_without_them_has_to_say_why():
     import sys
     sys.path.insert(0, str(HERE))
     import bfu
-    p = lambda **e: bfu.plan_of(dict(name="xx", where="pc", why="w", steps=1000, pool={"mickbot": 1}, all=e, arms=dict(A=dict(seeds=[1])), score=False))
+    p = lambda **e: bfu.plan_of(dict(name="xx", where="pc", why="w", title="Some test", about="What it tests", steps=1000, pool={"mickbot": 1}, all=e, arms=dict(A=dict(seeds=[1])), score=False))
     p()
     for bad in (dict(PUSH=0), dict(OLD_INPUTS="1"), dict(OLD_INPUTS="")):
         with pytest.raises(bfu.Bad):

@@ -638,6 +638,7 @@ def main() -> None:
     ap.add_argument("--goal-pay-fade", action="store_true", help="D195: that pay fades like the recipe's own walking pay (--shaping-anneal, --shaping-floor); without it, it stays in full to the end")
     ap.add_argument("--goal-ent", type=float, default=0.0075, help="D177: --ent for the choice of the place")
     ap.add_argument("--dash-ahead", action="store_true", help="D175, with --menu --true-inputs: where each of the 8 dashes would end (wall, shore, enemy, water), and who has water behind him if we clash")
+    ap.add_argument("--dash-right", action="store_true", help="D275: scripted bots and old button nets in the pool turn first and dash one tick later, so the dash goes where they mean it (dashright.py)")
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--edge-input", action="store_true", help="D264, with --true-inputs --menu: where each of the 8 dashes lands and how near a drop it comes (--init: widen.py edge)")
     ap.add_argument("--push-input", action="store_true", help="D262, with --true-inputs --menu: who is thrown into water or over the border if we clash (--init: widen.py push)")
@@ -773,6 +774,9 @@ def main() -> None:
     np.random.seed(seed)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"))
     torch.set_num_threads(2)
+    look = os.environ.get("ALLEN_LOOK", "0") == "1"  # Speed 12: only up to the first round, small and without workers: do the settings, the start net and the opponents fit together?
+    if look:
+        device = torch.device("cpu")
 
     env_cls = AllenVecEnv
     env_extra = {}
@@ -784,9 +788,11 @@ def main() -> None:
                                                 "worker_envs": args.worker_envs}
         if args.worker_envs:
             args.envs = sum(args.worker_envs)
+    if look:
+        env_cls, env_extra = AllenVecEnv, {}
     env = env_cls(
         **env_extra,
-        num_envs=args.envs,
+        num_envs=2 if look else args.envs,
         learner_seats=args.learner_seats,
         opp_mix=tuple(args.opp_mix),
         aimbot_skill=tuple(args.skill),
@@ -820,6 +826,7 @@ def main() -> None:
         ready_inputs=args.ready_inputs,
         kill_input=args.kill_input,
         fight_inputs=args.fight_inputs,
+        dash_right=args.dash_right,
         seat_input=args.seat_input,
         dash_clock=args.dash_clock,
         map_truth=args.map_truth,
@@ -1097,6 +1104,7 @@ def main() -> None:
             pool.avg_ticks, pool.n_timed = map(list, was["pool_ticks"])
         if args.workers > 1:
             assert args.pool_ckpts, "--workers > 1 needs --pool-ckpts (workers rebuild the pool from checkpoints)"
+        if args.workers > 1 and not look:
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
                                 "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
@@ -1133,6 +1141,9 @@ def main() -> None:
             raise SystemExit(f"--pull-first {first}: the pool has {len(args.pool_ckpts)} members")
         old_self = OldSelf(args.init if args.pull_to == "init" else args.pull_to, first, env.obs_dim, device, args.pull_coef)
         same_inputs(old_self.net, policy.arch, f"--pull-to {args.pull_to}")
+    if look:
+        print("everything fits together", flush=True)
+        return
 
     T = args.num_steps
     B = env.num_agents

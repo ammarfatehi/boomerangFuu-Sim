@@ -1,0 +1,36 @@
+name  = "again"
+where = "laptop"
+title = "Old ideas tested again"
+about = "Which ideas help now that the bugs they were tested with are gone?"
+why   = "D275: the retests of D274. RIGHT is the control of the others, IN_7 to _9 (D273) the control of RIGHT"
+steps = 20_000_000
+stop_at = 6_000_000
+test  = ["--hold", "--fight-inputs", "--ent"]
+cut   = false
+score = false                       # again_score.sh: practice, exam, second exam
+
+[pool]
+practice = 1
+
+[all]
+LAMBDA = 0.80
+args = "--dash-right"
+
+[arms.RIGHT]
+seeds = [7, 8, 9]
+
+[arms.HOLD]                         # an output of its own: keep holding or stop
+seeds = [7, 8, 9]
+args = "--hold"
+
+[arms.STUN]                         # how long stuns last, can he slash now, is the line clear, how long I have to react
+seeds = [7, 8, 9]
+args = "--fight-inputs"
+
+[arms.ENT10]                        # tries more at random
+seeds = [7, 8, 9]
+ENT = 0.01
+
+[arms.ENT1]                         # tries less
+seeds = [7, 8, 9]
+ENT = 0.001

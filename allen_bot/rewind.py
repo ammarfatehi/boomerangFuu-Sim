@@ -190,7 +190,7 @@ def noise(net, opp, seed, dices=6, N=64, steps=None):
     def one(d, k):
         def see(_, earned, over):
             with torch.no_grad(): v = full.get_value(torch.from_numpy(np.array(env.learner_obs())), priv=torch.from_numpy(np.array(env.privileged_obs()))).numpy()
-            Q[d, k] = earned + np.where(over, 0, v * .998 ** steps)
+            Q[d, k] = earned + np.where(over | ~np.asarray(env.current_alive()), 0, v * .998 ** steps)
         dice(env, 77 + 13 * d); play_on(env, run, L, M[:, k], steps, .998, (steps,), see)
     copies([lambda d=d, k=k: one(d, k) for d in range(dices) for k in range(TRIES)])
     ok = live & (M >= 0).all(1); q = np.array(Q)[:, :, ok]; pi = torch.softmax(torch.from_numpy(np.take_along_axis(L[0].numpy(), np.maximum(M, 0), 1)[ok]), -1).numpy().T
@@ -214,7 +214,7 @@ def noise_places(net, opp, seed, dices=5, N=64, steps=60):
     def one(d, k):
         def see(_, earned, over):
             with torch.no_grad(): v = full.get_value(look(), priv=torch.from_numpy(np.array(env.privileged_obs()))).numpy()
-            Q[d, k] = earned + np.where(over, 0, v * .998 ** steps)
+            Q[d, k] = earned + np.where(over | ~np.asarray(env.current_alive()), 0, v * .998 ** steps)
         dice(env, 77 + 13 * d); play_on(env, run, L, M[:, k], steps, .998, (steps,), see, True)
     copies([lambda d=d, k=k: one(d, k) for d in range(dices) for k in range(K)])
     use = live & ((M >= 0).sum(1) > 1); q = np.where((M >= 0).T[None], np.array(Q), np.nan)[:, :, use]; pi = torch.softmax(torch.from_numpy(np.where(M >= 0, np.take_along_axis(L[1].numpy(), np.maximum(M, 0), 1), -1e9)[use]), -1).numpy().T
@@ -243,7 +243,7 @@ def collect(out, net, opp, seed, secs, N=64, place=False):
         def one(k):
             def see(_, earned, over):
                 with torch.no_grad(): v = full.get_value(look(), priv=torch.from_numpy(np.array(env.privileged_obs()))).numpy()
-                Q[k] = earned + np.where(over, 0, v * .998 ** STEPS)
+                Q[k] = earned + np.where(over | ~np.asarray(env.current_alive()), 0, v * .998 ** STEPS)
             dice(env, 1000 * seed + k_); play_on(env, run, L, M[:, k], STEPS, .998, (STEPS,), see, place)
         copies([lambda k=k: one(k) for k in range(K)])
         use = env.alive[:, 0] & ((M >= 0).sum(1) > 1); R.append(dict(o=o.numpy()[use].astype(np.float32), st=st.numpy().transpose(1, 0, 2)[use], m=M[use], q=np.array(Q).T[use], l=L[int(place)].numpy()[use].clip(-1e8), pv=pv[use]))

@@ -12,6 +12,8 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | end it early | `bfu stop NAME` |
 | end obviously bad runs early | nothing: `bfu start` watches every run and cuts them, `bfu status` says why. `cut = false` in the plan turns it off; `python -m allen_bot.curvewatch RUN_DIR` asks about one run |
 | know whether it is better | `bfu judge NAME` |
+| tell Allen what came out | `bfu result NAME good\|bad\|unclear "one or two plain sentences"`: on the page he looks at. Every finished job needs it; NAME/ARM for a meta bot (`metas = true` in the plan) |
+| see that page | `bfu board` (`--open` shows it on the laptop). `title` and `about` in the plan are what he reads there: plain words, one short sentence of what we are testing |
 | compare nets that have scores already | `bfu judge --score pc:~/src/.../a.json --arm old=A_1 --arm new=B_1,B_2` |
 | let Allen play against a net | `bfu play ALW_1`, afterwards `bfu play --done` |
 | put rounds of net A against net B into Allen's replay list | on the laptop: `python -m allen_bot.addreplays "Edge bot"=A.pt "Main bot"=B.pt --win 1 --count 3` |
@@ -20,6 +22,8 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | know who is in the league, or put a bot in | `bfu league`; `bfu league add NAME=laptop:~/.../net.pt --box "slash many close open"`. The list is `league.toml`; in a plan `[pool] league = 1` stands for everybody |
 | know whether a bot still plays its style after training | `bfu style NAME`: every saved net against its parent, and the strongest that keeps it |
 | get a new speedup into the trainings that already wait in line | `bfu speedup` (`bfu start` does it by itself) |
+| test what you changed | `bfu test` (all tests that use it), or `bfu test edges env.py`; `--all` for every test file. Never pytest on this PC |
+| run a measuring script of yours | `bfu run SCRIPT.py ARGS`: on the laptop, with your folder as it is |
 | write a section into DESIGN_LOG.md | `bfu log "TITLE"` gives you the heading with a number nobody else gets |
 | all options of one of them | `bfu help start` |
 
@@ -57,6 +61,12 @@ The same plan again goes on where it broke off.
 Two trainings with the same settings end about 2.3 points apart by luck (66 runs of 30 kinds). That is in the margin, so one run against one run shows nothing under 6.5 points; three against three, 3.6; six against six, 2.4.
 "CAN'T TELL" means just that: not "no difference", and not "a little better".
 
+## Tests run on the laptop
+`bfu test` takes your folder as it is (uncommitted changes and new files too) to a folder of its own on the laptop and plays the test files side by side, long ones in parts. About 5 s until they run. What fails is played again
+without your change: `YOUR CHANGE` or `failed before it too`. Two calls at once get a folder each. If the laptop sleeps, the PC does it on 4 of its 16 threads.
+Why: on 30 December tests, measuring scripts and other programs cost the PC's trainings a third of their time, and the tests themselves took several times as long as on the laptop, whose trainings always go first (`cores.py`).
+So `pytest allen_bot/...` on the Windows side refuses (`ALLEN_TEST_HERE=1`: here all the same).
+
 ## Speedups reach every training
 A change that makes something faster and leaves the results as they are is ONE commit, with `LEVEL = N` in `speedups.py`, `## Speed N` in DESIGN_LOG.md and the last line `Speedup: N`. Merge it, push it, run `bfu speedup`.
 Trainings that wait in line then get this commit and nothing else of the newer code, so a comparison keeps its recipe; what trains goes on as it is. After that no training starts on older code on that machine.
@@ -66,6 +76,7 @@ Trainings that wait in line then get this commit and nothing else of the newer c
 |---|---|
 | `xs.sh` | one training with its checks. Refuses to be called by hand (`ALLEN_BY_HAND=1` for a real exception) |
 | `trainq.py` | the line of a machine: which training runs next, by memory and places |
+| `bfu_jobs.py` | the one list of all jobs, speeds and ends of both machines: `look()`. Show or read a job only from there or from `~/.bfu_runs/board/state.json`, never count it anew |
 | `battery.sh` | the laptop trains above 50% battery, pauses there, goes on with its charger |
 | `pcsync.sh NAME sim`, `macsync.sh NAME` | a folder with the last commit, for tests by hand. Never into another session's folder |
 | `standard.py` | the inputs every net gets |

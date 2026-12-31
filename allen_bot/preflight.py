@@ -370,7 +370,7 @@ def run_gate(net: str, opp: str, procs: int, episodes: int, log: Path) -> tuple[
 
 
 def before(out: Path, train_args: list[str], procs: int) -> int:
-    from multiprocessing import get_context
+    from allen_bot.cores import CHECKS, crew
     from allen_bot.snapshot import bare
     c, bad = parse_train(train_args), []
     log = out / "preflight.txt"
@@ -394,7 +394,7 @@ def before(out: Path, train_args: list[str], procs: int) -> int:
         keys = {s: opponent_key(code, s) for s in known}
         todo = [s for s in known if keys[s] not in old]
         if todo:
-            with get_context("spawn").Pool(max(1, min(procs, len(todo)))) as P:
+            with crew(*CHECKS).Pool(max(1, min(procs, len(todo)))) as P:
                 fresh = {keys[s]: m for s, m in zip(todo, P.imap(measure_opponent, [(s, net, *MEASURE) for s in todo], chunksize=1))}
             old.update(fresh)
             now = json.loads(book.read_text()) if book.exists() else {}  # another check may have written meanwhile
@@ -449,9 +449,12 @@ def _alive(pid: int) -> bool:
 
 def _stop(pid: int) -> None:
     """The trainer and its workers, nothing else."""
-    kids = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
+    kids = lambda p: list(map(int, subprocess.run(["pgrep", "-P", str(p)], capture_output=True, text=True).stdout.split()))
+    tree = [pid]
+    for p in tree:  # workers can be one step further down (cores.crew)
+        tree += kids(p)
     for sig in (signal.SIGTERM, signal.SIGKILL):
-        for q in [pid, *map(int, kids)]:
+        for q in tree:
             try:
                 os.kill(q, sig)
             except OSError:
@@ -482,6 +485,12 @@ def missed(a: dict | None, recs: list, used: bool, windows: int, ck_seen: bool) 
         n = recs[-1].get("opp/win") or []
         out.append(f"the win rate against its own best: fewer than two windows of 1M have one ({sum(v is None for v in n)} of {len(n)} opponents never had a number)")
     return out
+
+
+def one_apart():
+    """One process for what needs torch: in the watcher it would hold 0.35 GB until the run is over (Speed 12)."""
+    from multiprocessing import get_context
+    return get_context("spawn").Pool(1)
 
 
 def watch(out: Path, pid: int, mode: str, every: float) -> int:
@@ -516,24 +525,25 @@ def watch(out: Path, pid: int, mode: str, every: float) -> int:
             ck = out / f"ckpt_{USE_AT // 1_000_000}M.pt"
             if not used and ours(ck) and recs and recs[-1]["step"] > USE_AT + 50_000:  # the file is complete by then
                 used = True
-                for flag in GROUPS:
-                    if not a.get(flag[2:].replace("-", "_")):
-                        continue
-                    if flag == "--recall-feats" and a.get("menu"):  # the menu needs them to know what is possible (D140): not an input on trial
-                        say("ok   --recall-feats: not judged, the menu blocks moves with it")
-                        continue
-                    u = input_use(str(ck), flag)
-                    t = f"{flag}: blanking it changes {u:.2%} of the movement choices at {USE_AT // 1_000_000}M (needs {USE_MIN:.1%})"
-                    if u >= USE_MIN:
-                        say("ok   " + t)
-                    elif act(t + ": the net ignores this input"):
-                        return 1
-                if a.get("menu"):
-                    u = locked_share(str(ck)); t = f"locked by his own dashes and slashes in {u:.0%} of the decisions at {USE_AT // 1_000_000}M (at most {LOCK_MAX:.0%})"
-                    if u <= LOCK_MAX:
-                        say("ok   " + t)
-                    elif act(t + ": something pays him for dashing or slashing at nothing"):
-                        return 1
+                with one_apart() as P:
+                    for flag in GROUPS:
+                        if not a.get(flag[2:].replace("-", "_")):
+                            continue
+                        if flag == "--recall-feats" and a.get("menu"):  # the menu needs them to know what is possible (D140): not an input on trial
+                            say("ok   --recall-feats: not judged, the menu blocks moves with it")
+                            continue
+                        u = P.apply(input_use, (str(ck), flag))
+                        t = f"{flag}: blanking it changes {u:.2%} of the movement choices at {USE_AT // 1_000_000}M (needs {USE_MIN:.1%})"
+                        if u >= USE_MIN:
+                            say("ok   " + t)
+                        elif act(t + ": the net ignores this input"):
+                            return 1
+                    if a.get("menu"):
+                        u = P.apply(locked_share, (str(ck),)); t = f"locked by his own dashes and slashes in {u:.0%} of the decisions at {USE_AT // 1_000_000}M (at most {LOCK_MAX:.0%})"
+                        if u <= LOCK_MAX:
+                            say("ok   " + t)
+                        elif act(t + ": something pays him for dashing or slashing at nothing"):
+                            return 1
             win = by_million(recs, fixed_weights(a))
             for i in range(done_m, len(win)):
                 v, t = drop_verdict(win[:i + 1])

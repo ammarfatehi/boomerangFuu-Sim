@@ -178,7 +178,7 @@ class AllenBotV2:
                              key=lambda n: int(n.rsplit(".", 1)[1]))
         self.trunk_norm = "actor_enc.trunk_norm" in self.w  # D116
         self.res = [f"actor_enc.res.{i}." for i in range(sum(k.startswith("actor_enc.res.") and k.endswith(".a.weight") for k in self.w))]  # D235
-        self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob, fix="actor_enc.true_inputs" in self.w, ready="actor_enc.ready_inputs" in self.w, kill="actor_enc.kill_input" in self.w, fight="actor_enc.fight_inputs" in self.w)
+        self.fe = FeatureExtractor(num_agents=1, frame_skip=self.frame_skip, oob=self.oob, fix="actor_enc.true_inputs" in self.w, ready="actor_enc.ready_inputs" in self.w, kill="actor_enc.kill_input" in self.w, fight=(2 if "actor_enc.seat_input" in self.w else 1) if "actor_enc.fight_inputs" in self.w else 0)
         # D51: egocentric grid inputs (conv weights kept 4D in the npz; pre-reshaped to im2col matrices here)
         self.grid = "actor_enc.grid_enc.near.0.weight" in self.w
         self._cw = {k[:-7]: np.ascontiguousarray(v.reshape(v.shape[0], -1).T) for k, v in self.w.items()

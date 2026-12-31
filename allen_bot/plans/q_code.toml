@@ -1,0 +1,66 @@
+name  = "q_code"
+where = "pc"
+why   = "D273, question 5: the enemy's style squeezed into 3 numbers by an autoencoder, told to the bot. As ST_1 and ST_2 of D255 (16 counts); the controls are SC_1 and SC_2"
+idea  = 153
+steps = 20_000_000
+stop_at = 10_000_000                # first look; the controls have a save at every million
+test  = ["--opp-style"]
+cut   = false
+score = false                       # as D255: ten bots it never met, told right, told nothing, told another one's
+
+[pool]                              # the 46 of D255, in the order of the style file
+"mickbot" = 1
+"juker" = 1
+"pc:~/src/bfu-train/ckpt/d73.pt" = 1
+"aimbot:1.0" = 1
+"pc:~/src/bfu-like/new/nets/GA_far.pt" = 1
+"pc:~/src/bfu-like/new/nets/GA_pat.pt" = 1
+"pc:~/src/bfu-like/new/nets/GA_walk.pt" = 1
+"pc:~/src/bfu-like/new/nets/GC_far.pt" = 1
+"pc:~/src/bfu-like/new/nets/GC_walk.pt" = 1
+"pc:~/src/bfu-like/new/nets/GO_far.pt" = 1
+"pc:~/src/bfu-like/new/nets/GP_far.pt" = 1
+"pc:~/src/bfu-like/new/nets/GP_walk.pt" = 1
+"pc:~/src/bfu-two/nt/nets/PA.pt" = 1
+"pc:~/src/bfu-two/nt/nets/PK.pt" = 1
+"pc:~/src/bfu-two/nt/nets/RR_1.pt" = 1
+"pc:~/src/bfu-two/nt/nets/RR_3.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_26.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_29.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_35.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_36.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_38.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_3.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_42.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_44.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_46.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_49.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_4.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_52.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_53.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_55.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_68.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_7.pt" = 1
+"pc:~/src/bfu-gap/league/nets/RW_81.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SA_116.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SA_117.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SA_118.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SA_119.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SB_116.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SB_117.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SB_118.pt" = 1
+"pc:~/src/bfu-round3/nets/s/SB_119.pt" = 1
+"pc:~/src/bfu-like/new/nets/ST_far.pt" = 1
+"pc:~/src/bfu-like/new/nets/ST_pat.pt" = 1
+"pc:~/src/bfu-gap/league/nets/main0.pt" = 1
+"pc:~/src/bfu-gap/league/nets/main1.pt" = 1
+"pc:~/src/bfu-gap/league/nets/main2.pt" = 1
+
+[all]
+INIT = "pc:~/src/bfu-res/style/start_told.pt"
+NAV = 0
+OLD_INPUTS = "the controls SC_1 and SC_2 of D255 have none but the dash clocks"
+args = "--pool-live --dash-clock --opp-style /home/alljiang/src/bfu-res/style/codes.npz --style-heads 4"
+
+[arms.CODE]
+seeds = [471, 472]

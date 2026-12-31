@@ -1,0 +1,17 @@
+name  = "q_inputs"
+where = "laptop"
+why   = "D273, question 1: do the five standard inputs make a bot from scratch stronger? The control is there: L80_7 to _9 (D257), the same recipe, seeds and steps without them"
+steps = 20_000_000
+stop_at = 6_000_000
+test  = ["--map-truth"]             # one arm; its args are held against L80_7's by hand
+cut   = false
+score = false                       # the rounds of L80: practice and exam, 240 each, seed 9900000
+
+[pool]
+practice = 1
+
+[all]
+LAMBDA = 0.80
+
+[arms.IN]
+seeds = [7, 8, 9]

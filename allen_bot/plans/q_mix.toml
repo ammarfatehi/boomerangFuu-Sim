@@ -1,0 +1,54 @@
+name  = "q_mix"
+where = "pc"
+title = "Which practice bots help most"
+about = "Does the bot get better from practice bots unlike each other, and from bots that fight like Ian's?"
+why   = "D273, questions 3 and 4: do unlike bots in the league make the main bot better than alike ones, and does practice against a bot like Ian's help against Ian's?"
+steps = 4_000_000
+test  = ["--pool"]
+cut   = false                       # all have to be scored
+
+[pool]                              # half of the time in every arm but BASE, where it is all of it
+practice = 1
+
+[all]
+INIT = "laptop:~/.bfu/league/PC_s55.pt"
+args = "--dash-right"
+
+[score]                             # the three tournament bots (only as the exam) and eight of our kinds that no arm meets
+vs = "ammar,chiraag,ian,~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/CT_many.pt"
+rounds = 240
+
+[arms.BASE]
+seeds = [1, 2, 3]
+
+[arms.ALIKE]                        # six bots that all fight like the main bot: bounced and recalled discs, many dashes, far, open. 75% against PC_s55 on average
+seeds = [1, 2, 3]
+[arms.ALIKE.pool]
+"past:laptop:~/.bfu/league/RW_46.pt" = 1.583
+"past:laptop:~/.bfu/league/ST_far.pt" = 1.583
+"past:laptop:~/.bfu/league/RE_many.pt" = 1.583
+"past:laptop:~/.bfu/league/WB_maze.pt" = 1.583
+"past:laptop:~/.bfu/league/RW_81.pt" = 1.583
+"past:laptop:~/.bfu/league/RW_3.pt" = 1.583
+
+[arms.UNLIKE]                        # six bots of six other kinds, as strong: 75%
+seeds = [1, 2, 3]
+[arms.UNLIKE.pool]
+"past:laptop:~/.bfu/league/SA_118.pt" = 1.583
+"past:laptop:~/.bfu/league/GP_walk.pt" = 1.583
+"past:laptop:~/.bfu/league/WT_near.pt" = 1.583
+"past:laptop:~/.bfu/league/MK_push.pt" = 1.583
+"past:laptop:~/.bfu/league/RQ_few.pt" = 1.583
+"past:laptop:~/.bfu/league/WT_far.pt" = 1.583
+
+[arms.NEAR]                        # the two that fight most like Ian's bot (habits 4.7 and 4.6 away), 67%
+seeds = [1, 2, 3]
+[arms.NEAR.pool]
+"past:laptop:~/.bfu/league/RW_81.pt" = 4.75
+"past:laptop:~/.bfu/league/C1.pt" = 4.75
+
+[arms.FAR]                        # two that fight least like it (10.6 and 9.3), as strong: 67%
+seeds = [1, 2, 3]
+[arms.FAR.pool]
+"past:laptop:~/.bfu/league/WS_pat.pt" = 4.75
+"past:laptop:~/.bfu/league/SA_116.pt" = 4.75

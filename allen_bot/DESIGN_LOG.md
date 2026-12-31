@@ -5594,6 +5594,17 @@ Allen: "are there things that should really be made as scripts, things that we d
 - **Marks, before the runs.** The better version goes into the real run's recipe if the mean of practice and exam is not more than 1 under L80's 75.9 and it stands about less. If it is further behind, it is not dropped: first find out what it does with its time and why (Allen has decided that he wants it), and tell him.
 - **Open in SPEC_AUTOROUTER:** row 19 (one router taught across many bots) and row 20 (the dodge spot).
 
+### D267, result (2026-12-31): the fixed taught router (NT) passes both marks, the one that learns along (NL) does not
+| 6M, seeds 7, 8, 9 | practice six | exam three | mean of both | spells of 3 s on one spot, a minute |
+|---|---|---|---|---|
+| L80, no router | 88.5 (89 87 89) | 63.3 (63 65 63) | 75.9 | .32 (.41 .28 .28) |
+| **NT, taught and fixed** | **91.9** (94 93 89) | **64.6** (66 70 58) | **78.2** | **.15** (.16 .13 .16) |
+| NL, learns along | 88.5 (92 89 85) | 55.6 (57 49 60) | 72.0 | .17 (.19 .06 .25) |
+- Marks: not more than 1 under 75.9 (NT +2.3, inside the luck of 3 to 3.6 between two threes: "not worse" is shown, "better" is not) and standing about less (half as often: 14 against 31 spells in 96 min each). NT passes both, NL fails the first.
+- **What changed in play:** the bots with a router throw. L80 has its disc in flight .8 to 2.3 s a minute, NT 3.4 to 8.0. So they are also more often without it while it lies on the ground (1.4 s a minute against .1); no router leaves it lying for long.
+- **Caveat (AURORA session):** the teacher of `own_1.pt` was locked 86% of the time, and `rewind.py` rated dead players too. A router taught properly may do more.
+- **NT goes into the real recipe unless `router3` (D278) shows that a router that never chooses does as well.**
+
 ## D268 (2026-12-30): Why the first grid bots failed, and a pay that asks for the dashes only when he kills
 
 - **First eight of D266, against PC_s55 (288 rounds; style over 900 steps): none in its box.** BFFW 82%, RFFO 76%, RFCW 79%, RMCW 80%, but recalled or bounced kills in the open at 32 to 48 dashes a minute, which filled boxes have already. DMCO 32%, DMCW 39%, DMFW 28%, SMCW 10%.
@@ -5675,3 +5686,157 @@ One training beside two unmarked ones: 1.24 and 1.06 -> .79 and .84 s.
 - Checks: PC 3.5 min before and 3.2 after a run, laptop .7 and .4 (medians).
 
 **Lesson:** half the cores idle and everything slow at once: look at which cores the work is on before looking at the code.
+
+## D273 (2026-12-31): Six open questions, five tests
+**Allen**, shown the list of what this line of work left open: "lets do all of these except 'Bots that rarely dash'. get all fo these questions answered". Everything below was written before a run started. Arms of three seeds: two groups of three differ by 3.6 points or more, or the judge says nothing.
+| # | question | test | mark |
+|---|---|---|---|
+| 1 | do the five standard inputs make a bot stronger? | `q_inputs`: from scratch, 6M, seeds 7 to 9, against L80_7 to _9 (D257: same recipe, without them), on the same rounds: practice and exam, 240 each | stronger or worse when `bfu judge` says so on the mean of practice and exam; else "no difference", and they stay because they are true |
+| 2 | do bots keep their style in Gen 1? | `gen1_trial`: SA_118, GP_far, RQ_few, 10M each on the whole league, `bfu style` | yes for a bot with a save that keeps its style and wins 3 or more above its parent against the four foes; two of three = Gen 1 can start this way |
+| 3 | do unlike bots in the league make the main bot better? | `q_mix`: PC_s55 + 4M, half practice, half six bots: ALIKE (all bounce or recall, many, far, open) or UNLIKE (six other boxes), both 75% against PC_s55 | UNLIKE above ALIKE by the judge against eight bots of eight boxes that no arm met; the exam is read as well |
+| 4 | does practice against a bot like Ian's help against Ian's? | same plan: NEAR (RW_81, C1: habits 4.7, 4.6 from Ian's) or FAR (WS_pat, SA_116: 10.6, 9.3), both 67% against PC_s55. PA stays out: its pay came from a study of Ian's bot | NEAR 5 or more above FAR against Ian's bot, and more so than against the other two; and above BASE |
+| 5 | can it read the enemy's style and adapt? | `q_code`: ST of D255 with an autoencoder's few numbers in place of the 16 counts, to 10M, against SC at 10M | against the ten strangers 4 above SC, and 3 above the same net told nothing. If only the first: the style did not do it, as in D255 |
+| 6 | does a shield input help when it practises with shields? | `q_shield`: PC_s55 + 6M, one player shielded in half of the rounds (D240: one in ten) | uses it: deaf copies lose 3 or more against a shielded enemy; helps: 5 or more above BASE there; ordinary exam not more than 2 under BASE |
+Limits known now: one main net (PC_s55); 4M; NEAR and FAR were chosen by the distance to an exam bot, because that is the question; nothing is tuned on it.
+**Size of the code (question 5), chosen before the runs** (`style_code.py`; five times a fifth of the 46 bots left out): 2, 3, 4 numbers keep 58, 69, 77% of what sets unseen bots apart (PCA 48, 55, 68), and one draw of 5 minutes names its own bot in 55, 69, 76%. **3:** the 16 counts did it in 85%, and learning bots by heart was the trouble in D255.
+
+
+## Speed 11 (2026-12-31): checks beside the training, tests on the laptop (Allen: "we are gonna run sooooo many tests in other sessions that this matters a ton")
+1. **A check that can only warn no longer stands in front of the training** (`xs.sh`). Plans run with `PREFLIGHT=warn`, so its answer never stopped a run, yet every run waited for it, one check at a time for the whole machine: from the launch to
+   the first step 4.0 min at the median on the PC and 1.8 on the laptop (30 December, waiting for a place included), with places for trainings free meanwhile. Now it goes on beside the run, and the check after the run waits for it.
+   `PREFLIGHT=stop`: first the check, as before. `test_xs.py` plays the script with a python that only notes what it is called for.
+2. **`bfu test` and `bfu run`** (`bfu_test.py`, TOOLS.md): the folder as it is goes to one of its own on the laptop, test files side by side there, long ones in parts, 8 at a time for all sessions together. What fails is played again without the
+   change. Between 14:30 and 23:30 on 30 December four sessions waited 144 minutes for tests, mostly on this PC, where they also slowed the trainings. pytest on the Windows side refuses now (`ALLEN_TEST_HERE=1`), and in WSL it stays on 4 threads.
+   All 97 files: 713 s for 4,856 s of tests, with a second full run by mistake beside it.
+3. Found by that run, not from this change: `test_submission.py` (needs pufferlib), `test_round_start.py` (3), `test_rust_bots.py::test_the_ported_defaults_are_still_the_defaults`, `test_manager.py::test_fixed_equals_plain`, `test_stylein.py` (1),
+   `test_winchance.py` (1, not every time) fail on the laptop.
+
+**Lesson:** a remote test goes on when the caller is cut off. The first version left two whole runs behind and slowed the laptop to a crawl; now what runs there ends with the program that asked for it.
+
+## D274 (2026-12-31): Old tests and meta bots reviewed for broken inputs and tools
+**Allen:** "review all of our previous tests as well and see if there's any that kind of we fucked up on. It's running broken stuff and we should retest the hypothesis [...] And then for any of our existing metabots, see if there's any that we should be retraining because its performance is probably super ass because of broken inputs or something."
+**How:** the whole log read in four parts by four readers with one list of known faults (when repaired, who had them), then the suspects checked by me in code, args.json and manifests.
+
+**Meta bots: none is weak because of its inputs.** Of the 61, 55 have their run folder still: all 55 had `--true-inputs`, `--stick-lock`, `--menu`, both seats; none had all five standard inputs (MK_push the clash one, EDGE_1 clash and edges). With the same inputs their wins against PC_s55 go from 5 to 94%. The weak ones and why:
+| bots | wins | cause | the same box is held by |
+|---|---|---|---|
+| SB_116, SB_118, SB_119 | 5, 5, 28 | no strong enemy in training (D226) | SA_118 85; many |
+| RE_far, RE_few | 11, 22 | dashes cost more than the kills paid (D250) | GP_walk 80; WT_near 88 |
+| SK_116, SK_119 | 24, 32 | odd pay that never faded (D232) | WS_pat 90; SA_118 85 |
+Retraining them one by one fills no box. Proposed, not decided: leave the seven out of Gen 1.
+
+**New faults found, checked in the code**
+1. **The practice bots dash the wrong way since Dec 24** (D145 said so: "not fixed"). A dash leaves along the stick of the tick before; `menu.py` was changed for it, `juker.py`, its Rust copy, Mick and the button nets (d73, ns_s2, hot_s1, mid_s1) were not. **Measured on today's code** (`probes/aimfirst.py`: the same bot, but it turns first and dashes one tick later; real harness, 240 rounds a cell, draw = half, +- is 95%):
+   | | against | as it is | dashes right |
+   |---|---|---|---|
+   | Juker | Ammar | 48 | **80** (+-8) |
+   | Juker | Chiraag, Self-play A | 58, 51 | 59, 48 |
+   | Juker | PC_s55 | 17 | 24 (+-7) |
+   | d73, ns_s2, Mick | PC_s55 | 6, 3, 3 | 10, 4, 3 |
+   | **Self-play A** | PC_s55 | 41 | **72** (+-8) |
+   | **Chiraag** | PC_s55 | 32 | **63** (+-8) |
+   | Ammar | PC_s55 | 10 | 10 |
+   72 to 94% of Juker's dashes and 42 to 48% of those of Self-play A and Chiraag are pressed together with a new direction. **So the exam flatters us:** the submitted bots were made for the tournament simulator, where such a dash goes the new way; on the real game's rule (121 of 121 dashes, test in `sim.rs`) they dash wrong. As submitted, the score is right; a next version of them that dashes right beats PC_s55. ANALYSIS, not tested: our nets may have learned to live off wrong dashes, for every script and button net they practise on makes them. Comparisons between our own nets had the same exam on both sides, so they stay fair, but against such bots their order could change.
+2. **`rewind.py` still counts a value for a dead player** in `noise`, `noise_places` and `collect` (repaired on Dec 30 only in the training and in `check`). `collect` taught the auto router `own_1.pt`, and it was taught on r2ORC_s4, locked 86% of the time by the wrong walking pay (D195). **The NT arm of D267 uses that router: if NT is behind, that is no verdict on a router taught right.**
+3. **grid3: the critic does not see the dashes so far**, on which `pace_many` and `pace_few` pay (D242, D246: told of them it learns, `ALLEN_STYLE_CRITIC` never came into the repo). A grid3 bot that misses its dashes does not show that the box is impossible.
+4. `--pool-keep` was missing in ALL, ALW, ALR and ALN (known, D244).
+
+**To test again** (each from scratch, 6M, seeds 7 to 9, against IN_7 to _9 of D273, unless it says otherwise)
+| | idea | why the old verdict does not hold |
+|---|---|---|
+| 1 | practice bots that dash right; and score all our best nets a second time against exam bots that dash right | fault 1; never trained against, never scored |
+| 2 | "keep holding or stop" (Allen, rows 49, 67: "I would bet we probably did something wrong there") | D168: a dash threw the charged disc away and a recall after a dash did not start. With both repaired only tried on top of two steps, which cost .056 themselves (D192) |
+| 3 | auto router | fault 2: repair, record with a healthy net, fit again, then as D267 |
+| 4 | how long a stun lasts, can he slash now (`--fight-inputs`, D153) | judged at 10M, where the score says "has it jumped yet" (D154), with dead walks; "judge again" was written down and not done. Needs another place in the inputs, the seat has its own |
+| 5 | "it's extremely safe to throw" as an input (Allen, row 75) | the forced throws of D196 did not check that he can aim: 94% kills within 3.2 if he can, 8% if not (D197). Count first how often it comes up, then the input |
+| 6 | staying near the old self while learning the league (`--pull-to`, D249) | not broken: exam 66.6 against a mark of 66.7, two seeds, +4.4 over the league without it. Two more seeds, with the practice share kept |
+| 7 | how much it tries at random (`--ent`, .003) | chosen in D92 because a throw BUTTON flickered; the menu has no buttons |
+Second row, only if time is left: past selves (D142: +.071 and -.063), death at -1 with rounds played out (D114, D220 only apart), random starts (D208), aim lock at 6M (D197), normalisation from scratch (D116), gamma (D98).
+**Broken but settled since, no retest:** training as player 1 only, wrong inputs of D148, league scores from one seat, rounds ended early, box bots that farmed dashes, everything before D83.
+
+## D275 (2026-12-31): The seven ideas of D274 tested again, with practice bots that dash right
+**Allen (2026-12-31), to the list of D274, to repairing the practice bots, to a second exam and to leaving seven bots out of Gen 1:** "yes. all of these."
+
+**The repair** (`dashright.py`, one code for training and exam): a scripted bot or old button net that presses the dash together with a new direction turns first and dashes one tick later, as the menu nets do. Training: `--dash-right`. Exam: a name with `+right` (`ammar+right,chiraag+right,ian+right`), the **second exam**. The first exam stays: those are the bots as submitted. Nobody trains on either.
+**Runs.** All from scratch, 6M of a 20M schedule, lambda .80, five standard inputs, **with `--dash-right`**, seeds 7, 8, 9, laptop. RIGHT is the control of the others; IN_7 to _9 (D273) is the control of RIGHT.
+| arm | what is different |
+|---|---|
+| RIGHT | only the repaired practice bots (against IN) |
+| HOLD | `--hold` |
+| STUN | `--fight-inputs`; my own stun clock moves to another place, the seat has the old one |
+| ENT1, ENT10 | `--ent` .001 and .01 instead of .003 |
+| ROUTER | auto router taught again: `rewind.py` repaired, recorded with a healthy net |
+| SAFE | an input that says "a throw now is safe", only if the count below allows it |
+| PULL, FREE | from PC_s55, 8M, 80% practice and 20% SA_117 to 119, with and without `--pull-to init`, three new seeds each, PC |
+
+**Score:** practice (the six of D273, repaired), first exam and second exam, 240 rounds a pair, seed 9900000.
+**Marks, before any run.** The number is the mean of practice and first exam as in D273, three against three, judge margin 3.6.
+1. RIGHT: in for good if the second exam is above IN by the margin and the first is not more than 2 below. If it is level, it goes in all the same as the truer game, and is called "no gain".
+2. HOLD, STUN, ENT1, ENT10, ROUTER: above RIGHT by the margin = goes into the recipe, after three more seeds confirm it (five arms at once: one of them wins by luck more easily). Between -3.6 and +3.6 = cannot tell. Below = out for good.
+3. SAFE, count first (healthy net, no training): moments with the enemy unarmed, within 3.2, a clear line and my aim working. The input is built if a throw then kills 70% or more AND such moments in which the net does not throw come .1 a round or more often. Else out, with the count as the reason.
+4. PULL: first exam above FREE by the margin, and not more than 10 below it against SA_117 to 119.
+5. ROUTER, before it trains: on recordings it never saw, +.03 or more over the bot's own choice, clear of 0 (the bar of D187). Below it nothing is trained.
+
+**The night of December 31, changed before any of these runs had a step** (Allen: "finish up the rest of the Gen 0 bots and then do Gen 1 [...] 40 million steps, 4x the size [...] train it on all of the bots except the tournament bots", then "you should answer the questions first. So then if we learn stuff from the questions, you can change our training or architecture respectively"):
+- All question runs that start now have `--dash-right`: q_mix, q_shield, gen1_trial, pull3, again. Its own gain (RIGHT) is still measured; it goes in either way (mark 1).
+- gen1_trial (D273, question 2): 5M instead of 10M, so that Gen 1 fits into the night. The marks stay.
+- q_mix moved from the laptop to the PC. All its arms are on the PC, so they compare; SHD against its BASE (question 6) is now laptop against PC.
+- ROUTER is not run here: D278 (router3) asks that question already. SAFE waits for its count.
+- **How the recipe of the flagship and of Gen 1 is set:** an arm that passes its mark goes in on three seeds, called "not confirmed", because there is no time for three more before the flagship starts. An arm that does not pass stays out.
+
+## D276 (2026-12-31): A page with all jobs for Allen: bfu board
+Allen: "a dashboard or just something extremely simple i can view to just track what are all the jobs in queue, ongoing, and done [...] when it's done, i should be able to see the results in this dashboard as a dropdown [...] super simple and reliable", "add like an eta for each job too with like basic info like num steps and what it's training. like every time claude queues this, it should add a very short description of what we're testing", "a final eta for all jobs to finish. also note we have both laptop and desktop to track as separate" (IDEAS row 179).
+- **What he sees:** one file, `~/bfu-jobs.html` on the laptop. The end of everything, then laptop and desktop side by side, each with its own end, what runs and what waits; below, what is done, a click shows the result. An experiment is one job; in a plan with `metas = true` every arm (a meta bot) is one.
+- **How** (`bfu_board.py`): no server. A small process on the PC asks both machines once a minute (2 to 3 s) and writes the file anew. Every `bfu` command starts it again if it was silent for 5 min; killed for a test, it came back with the next command. Standing still is said in red by the page itself; a machine that sleeps keeps its jobs as last seen; finished jobs stay.
+- **End of a job:** the line of `trainq.py` played forward with the speed measured now, 90 s of checks a run, 10 exam rounds a second. Both of these are rough. First comparison: 2.0 h for the laptop where trainq.py said 1.7.
+- **Every plan now needs `title` and `about`** in plain words (60 and 160 characters, no log numbers or flags), or `bfu start` refuses it. **Every finished job needs `bfu result JOB good|bad|unclear "..."`**; without it the page says that nobody has written the result.
+- **Not in it:** trainings started without a plan show their name only, and leave the page when they end. After a restart of the PC it stands still until the next `bfu` command of any session.
+- **Tests:** `test_bfu_board.py`, 17.
+
+## D277 (2026-12-31): Speed and use of the machines, and one list of jobs for everything
+Allen: "show utilization and speed [...] speed per job and also speed total for like laptop and CPU [...] You might need to refactor our pipeline or something to make this work well and cleanly, so that it's like one source of truth to handle everything" (IDEAS row 183).
+- **Before:** the end of a job was worked out in three places (`trainq.py`, `bfu_there.py`, `bfu_board.py`) with three results, the state of a job in two.
+- **Now, each fact once:** `trainq.py`: whose turn it is, how fast a run is (`pace`), when each is through (`play`). `bfu_there.py report`: one machine now, with `forecast` (runs, plans, ends) and `busy` (CPU, GPU, mean of the last 3 min). `bfu_jobs.look()`: both machines, titles, answers, finished jobs, written to `~/.bfu_runs/board/state.json`. The page (`bfu_board.py`) and `bfu status` only show that. A test compares the two.
+- **Speed is that of the last two minutes.** The number in `metrics.jsonl` is the mean since the start, too low for hours after a halt.
+- **CPU of the PC is the whole PC, measured on Windows:** Linux sees only itself (40% while the PC was at 93%, checked against the counter of Hyper-V). The page names the part that is not from training.
+- **Found on the way:** a training on the laptop that `battery.sh` halted was shown as running, because only its workers were looked at.
+- Rough: memory is left out of the forecast; the first look after a long pause covers one second only.
+
+## D278 (2026-12-31): Should the auto router just stay on the enemy? And why the learning one is worse
+Allen: "maybe we should just have the router stay routed to the enemy. [...] test and determine this and maybe see why. If so, possibly like training the router to change targets is bad, like root cause it" (IDEAS row 184).
+
+**What router2 (D267) shows so far.** Exam, mean of three seeds: no router (L80) 63.3, fixed taught router (NT) **64.6**, learning router (NL) **55.6**. Luck between two threes is about 3 to 3.6 points, so NL is behind and NT is level.
+
+**From the logs of those six runs:**
+| | NL (learns along) | NT (taught, fixed) |
+|---|---|---|
+| spread of its choice, start -> 6M (a net that knows nothing: 2.3) | 2.27 to 2.32 -> 2.19 to 2.23 | does not learn |
+| changes the place, share of decisions | 4 to 5% | 14 to 16% |
+| sends to the enemy, at 6M | 24 to 34% | 7 to 11% |
+- **Changing targets is not what hurts:** NT changes three times as often and seldom names the enemy, and is level.
+- **ANALYSIS (medium): the learning router hardly learns.** After 6M decisions its choice is nearly as open as at the start, so the bot is paid .25 on every decision for walking to places picked almost by chance. It gets one lesson from each fight, with the luck of the whole fight in it, and is paid for staying open (`--goal-ent`).
+- **Being measured** (`goaluse.py`, on the trained nets): own choices against random ones and always the enemy. If own is not better than random, the analysis holds.
+
+**Test, plan `router3`** (PC, from scratch, 6M, seeds 7 to 9, all else as router2): a fixed router that knows two sentences. **ES:** always the enemy. **ED:** the enemy, or its own disc when it has none (that place exists only then).
+**Marks, before the runs.** Scored as L80, NL, NT: practice six and exam three, 240 rounds each, seed 9900000. Staying on the enemy beats a learning router if it is 3.5 or more above NL in the mean of both; it goes into the real recipe in place of NT if it is 3.5 or more above NT, or level with it (simpler) and not more than 1 under L80's 75.9.
+**Old navigator on purpose:** the Quality session is repairing the arrow and the routes; NL and NT ran on the old ones, so these runs do too.
+
+## Speed 12 (2026-12-31): no waiting for trials, a wrong plan ends in seconds, and a training on the PC takes a quarter less memory (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+| | before | now |
+|---|---|---|
+| a plan with a mistake says so (q_mix, 5 arms, laptop) | after 8 min | after 32 s |
+| `bfu start` asks every run for its settings (15 runs, laptop) | 86 s | 10-12 s |
+| a trial of half a minute waits for a place | 8-10 min | goes beside the two trainings |
+| memory of a training on the PC (6 workers, 14 bots) | 4.4 GB | 3.2 GB |
+
+1. **A look before the trials** (`bfu_there.look`, `LOOK=1` in xs.sh, `ALLEN_LOOK=1` in train_ppo.py): every arm goes its real way up to the first round, small, on the processor and without a place in the line. A flag that does not exist, a start net or
+   an opponent that does not fit, a setting that was not taken over, arms that differ in more than the test: all of it was found by the trials, and those waited for a place first. The trials stay.
+2. **One trial goes beside the full trainings** (`trainq.py`). A third long run is not worth it: two make 13,200 steps/s together on the laptop, three 14,300 (+8%), each one a quarter slower. On the PC the memory still decides.
+3. **Linux: all workers are copies of one process** that has loaded everything (`cores.crew`, forkserver), where each held its own 0.3 GB of the same libraries. The processes of the checks too, and the watcher beside a run no longer keeps torch in memory (0.35 GB).
+   WSL's 12 GB and its swap were full with two trainings and a check. `ALLEN_CREW=0`: as before.
+4. **The card reads what the workers wrote** from the shared memory itself (`cardplay.Reads`). The trainer copied it first, 2 x 2 MB for every decision; torch shares such a copy among two threads and waits for the later one. Beside other work .15 to .18 ms
+   instead of .8 to 1.4 of the main thread, at worst .6 instead of 16. In a run on a busy PC the two copies had 20% of the trainer's samples (py-spy). **On a quiet PC a training is not faster for it** (.45 s of play each way). `ALLEN_CARD_READS=0`: copies.
+
+**The same training?** Twice the old way and twice the new way, 24 updates each: the first rollout is the same in all four (kills, throws, wins); the learning differs from its first update in the 6th digit, two old runs from each other as much as old from new.
+**What slows the PC is the rest of the PC:** the same run made 1.0 s of play an update at first and 2.2 later, while Bambu Studio sliced on 7 to 10 cores. Quiet, one training makes 7,300 steps/s.
+**Not a cause:** the load of 36 in WSL. 28 processes of the robot tests hang in the kernel's network code since 29 December and count as load, but use no processor. WSL's network is stuck for everybody through them (`uv`, `pip`), until WSL starts again.

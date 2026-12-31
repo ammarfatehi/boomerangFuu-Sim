@@ -156,7 +156,36 @@ class Together:
         return out.reshape(-1)
 
 
+class Reads:
+    """Lets the card fetch arrays from the memory where the workers wrote them. Otherwise the trainer copies each into memory that the card can reach: 2 x 2 MB per decision, 4.6 ms each on a
+    busy PC, for torch shares a copy among two threads and waits for the later one (Speed 12). Where the driver refuses, numpy copies, alone."""
+
+    def __init__(self):
+        self.at: list[tuple[int, int]] = []
+
+    def add(self, a: np.ndarray) -> bool:
+        if a.nbytes and os.environ.get("ALLEN_CARD_READS", "1") != "0":
+            try:
+                if int(torch.cuda.cudart().cudaHostRegister(a.ctypes.data, a.nbytes, 0)) == 0:
+                    self.at.append((a.ctypes.data, a.nbytes))
+            except (AssertionError, AttributeError, RuntimeError):
+                pass
+        return self.has(a)
+
+    def has(self, a: np.ndarray) -> bool:
+        p = a.ctypes.data
+        return a.flags.c_contiguous and any(lo <= p and p + a.nbytes <= lo + n for lo, n in self.at)
+
+    def let_go(self) -> None:
+        """Before the memory goes back to the system."""
+        for p, _ in self.at:
+            torch.cuda.cudart().cudaHostUnregister(p)
+        self.at = []
+
+
 class Card:
+    reads = Reads()  # none: everything is copied
+
     def __init__(self, policy, nets: dict, box: dict[str, np.ndarray]):
         """nets: {place in the pool: net on the card}; box: the arrays of `buffers`"""
         self.p, self.nets, self.box = policy, nets, box
@@ -176,6 +205,14 @@ class Card:
         if nets:
             self.ox, self.opin = gpu(self.seats + 1, box["x"].shape[1]), torch.zeros(self.seats, box["x"].shape[1]).pin_memory()
         self.graph = None
+
+    def _send(self, a: np.ndarray, pin: torch.Tensor, to: torch.Tensor) -> None:
+        """a -> to, on the card. `a` has to stay as it is until the card is done."""
+        if self.reads.has(a):
+            to.copy_(torch.from_numpy(a), non_blocking=True)
+        else:
+            np.copyto(pin.numpy(), a)
+            to.copy_(pin, non_blocking=True)
 
     @property
     def room(self) -> dict[int, int]:
@@ -235,8 +272,7 @@ class Card:
                 s.room, short = -(-(most * 5 // 4) // ROOM) * ROOM, True
         if short or self.graph is None:
             self._record()
-        self.pin.copy_(torch.from_numpy(obs))
-        self.x.copy_(self.pin, non_blocking=True)
+        self._send(obs, self.pin, self.x)
         self.freshpin.numpy()[:] = fresh
         self.fresh.copy_(self.freshpin, non_blocking=True)
         if self.sets:
@@ -245,8 +281,7 @@ class Card:
             who[:] = self.seats
             who[row] = seat
             self.who.copy_(self.whopin, non_blocking=True)
-            self.opin.copy_(torch.from_numpy(b["x"]))
-            self.ox[:-1].copy_(self.opin, non_blocking=True)
+            self._send(b["x"], self.opin, self.ox[:-1])
             self.newpin.numpy()[:] = b["new"]
             self.new[:-1].copy_(self.newpin, non_blocking=True)
         self.graph.replay()
@@ -269,9 +304,17 @@ class Cards:
         """groups: (its workers, their agents, their opponents' seats)"""
         self.p = policy
         self.parts = [(Card(policy, nets, {k: v[agents if k == "say" else seats] for k, v in box.items()}), list(workers), agents) for workers, agents, seats in groups]
+        self.reads = Reads()
+        for card, _, _ in self.parts:
+            card.reads = self.reads
+        if "x" in box:
+            self.reads.add(box["x"])
         self.seen: torch.Tensor | None = None  # (T, B, inputs) of the last rollout, on the card already
         self.enc = self.said = None  # (T, B, ...) what the trunk and what the whole net made of it: PPO needs both again
         self.meanwhile = None  # called whenever no group waits for an answer: work for the card that can wait (graphed.Later)
+
+    def let_go(self) -> None:
+        self.reads.let_go()
 
     @torch.no_grad()
     def serve(self, conns, roll: dict) -> None:

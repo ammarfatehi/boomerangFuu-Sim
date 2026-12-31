@@ -1,0 +1,296 @@
+"""`bfu test` and `bfu run`: tests and measuring scripts on the laptop, with the code as it stands in this folder (Speed 11).
+
+Five sessions tested on this PC at once, next to two trainings: a test file took 3 to 10 times as long there, and the trainings lost a third of their time to it. The laptop's trainings go first on its
+fast cores (cores.py), so there a test disturbs nobody. When the laptop does not answer the PC does it, tied to 4 of its 16 threads.
+
+What the folder holds is put together as a commit that no branch knows (nothing has to be committed, nothing here changes), and goes to ~/src/bfu-test-NAME through the same sync as a training folder."""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+PARTS = ("allen_bot", "bfu_sim", "sim_core", "data", "tournament", "training", "pyproject.toml")
+HERE_ONLY = {"test_bfu": "asks this folder's git", "test_bfu_test": "this PC's half"}  # these run on this PC
+PROCS = {"laptop": 8, "pc": 3}
+TIP = "origin/policy/allen/rl"
+
+LEASH = r'''
+import os, signal, sys, threading
+if os.getpid() != os.getpgid(0): os.setpgid(0, 0)
+def _leash():  # the other end keeps this open as long as it lives: with it all ends that was started here
+    while os.read(0, 1): pass
+    os.killpg(0, signal.SIGKILL)
+threading.Thread(target=_leash, daemon=True).start()
+'''
+
+RUNNER = r'''
+import json, os, re, subprocess, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+files, expr, procs, full = json.loads(ARGS)
+book = Path.home() / ".bfu_test_times.json"
+try: took = json.loads(book.read_text())
+except (OSError, ValueError): took = {}
+t0, lock, bad, slow, count = time.time(), threading.Lock(), [], [], {"passed": 0, "failed": 0, "skipped": 0, "error": 0}
+jobs = []
+for f in files:
+    n = 1 if expr or "::" in f else min(8, max(1, round(took.get(f, 20) / 25)))
+    jobs += [(took.get(f, 20) / n, f, i, n) for i in range(n)]
+jobs.sort(reverse=True)
+spent = {}
+def seat():
+    """One of the places that all `bfu test` of this machine share"""
+    import fcntl
+    d = Path.home() / ".bfu_test_seats"; d.mkdir(exist_ok=True)
+    while True:
+        for k in range(procs):
+            h = open(d / str(k), "w")
+            try: fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB); return h
+            except OSError: h.close()
+        time.sleep(0.2)
+def one(j):
+    with seat(): return play(j)
+def play(j):
+    _, f, i, n = j
+    t = time.time()
+    env = dict(os.environ, PYTHONPATH=".", OMP_NUM_THREADS="1", BFU_PART=f"{i}/{n}")
+    cmd = [sys.executable, "-W", "ignore", "-m", "pytest", "-p", "no:cacheprovider", "--durations=4", "--tb=short", f if "::" in f else f"allen_bot/{f}.py", *(["-k", expr] if expr else [])]
+    try:
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900); o, rc = r.stdout + r.stderr, r.returncode
+    except subprocess.TimeoutExpired as e:
+        o, rc = (e.stdout or b"").decode(errors="replace") + f"\nERROR allen_bot/{f}.py - no end after 15 minutes", 1
+    with lock:
+        spent[f] = spent.get(f, 0) + time.time() - t
+        said = re.findall(r"(\d+) (passed|failed|skipped|error)", next((x for x in reversed(o.splitlines()) if re.search(r"\d+ (passed|failed|skipped|error|deselected).* in [\d.]+", x)), ""))
+        for k, w in said: count[w] += int(k)
+        for s, w in re.findall(r"([\d.]+)s (?:call|setup)\s+\S*?(test_\w+\.py::\S+)", o): slow.append((float(s), w))
+        if rc not in (0, 5) and not (rc == 4 and "::" in f):  # 4: the older code has no such test
+            names = re.findall(r"^(?:FAILED|ERROR) (\S+)", o, re.M) or [f"allen_bot/{f}.py"]
+            bad.extend(names)
+            print(f"{time.time() - t0:4.0f} s  FAILED {', '.join(names)}\n" + "\n".join("        " + x for x in o.strip().splitlines()[-(400 if full else 45):]), flush=True)
+with ThreadPoolExecutor(procs) as P: list(P.map(one, jobs))
+if not expr and not any("::" in f for f in files):
+    try: now = json.loads(book.read_text())
+    except (OSError, ValueError): now = {}
+    tmp = book.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps({**now, **{k: round(v, 1) for k, v in spent.items()}})); tmp.replace(book)
+print("RESULT " + json.dumps(dict(bad=bad, count=count, slow=sorted(slow, reverse=True)[:5], wall=round(time.time() - t0), work=round(sum(spent.values())))))
+'''
+
+
+def snapshot(B) -> str:
+    """-> a commit of what lies in this folder now. The real index is not touched."""
+    from bfu_speedup import git
+    with tempfile.TemporaryDirectory() as d:
+        index = str(Path(d) / "index")
+        git(B.ROOT, "read-tree", "HEAD", index=index)
+        git(B.ROOT, "-c", "core.autocrlf=input", "-c", "core.safecrlf=false", "add", "-A", "--", *(x for x in PARTS if (B.ROOT / x).exists()), index=index)
+        tree = git(B.ROOT, "write-tree", index=index).decode().strip()
+    if tree == git(B.ROOT, "rev-parse", "HEAD^{tree}").decode().strip():
+        return git(B.ROOT, "rev-parse", "HEAD").decode().strip()
+    return git(B.ROOT, "commit-tree", tree, "-p", "HEAD", "-m", "what lies in the folder, for a test").decode().strip()
+
+
+def changed(B, commit: str) -> list[str]:
+    """Files under allen_bot, sim_core that differ from what policy/allen/rl had when this work began"""
+    base = B.git("merge-base", "HEAD", TIP)
+    return [f for f in B.git("diff", "--name-only", "--diff-filter=d", base, commit, "--", "allen_bot", "sim_core", "bfu_sim").splitlines() if f.endswith((".py", ".rs", ".sh"))]
+
+
+def tests_of(B, names: list[str]) -> list[str]:
+    """Test files for names of tests, of modules or of files: a module stands for its own test and all that import it"""
+    have = {f.stem: f.read_text(encoding="utf-8", errors="replace") for f in sorted((B.ROOT / "allen_bot").glob("test_*.py"))}
+    out: set[str] = set()
+    for n in names:
+        f = Path(n.replace("\\", "/"))
+        m = f.name.removesuffix(f.suffix) if f.suffix in (".py", ".rs", ".sh") else f.name
+        if m in have:
+            out.add(m)
+        elif f.suffix == ".rs" or n.startswith("bfu_sim"):  # the compiled half: all that compare it with numpy
+            out |= {t for t in have if t.startswith(("test_fast", "test_rust")) or m in have[t]}
+        else:
+            hit = {t for t, s in have.items() if t == f"test_{m}" or re.search(rf"from allen_bot\.{m} import|import allen_bot\.{m}\b|from allen_bot import [^\n]*\b{m}\b|^import {m}\b", s, re.M)}
+            if not hit:
+                raise B.Bad(f"no test of that name, and none that uses it: {n}")
+            out |= hit
+    return sorted(out)
+
+
+def python(B) -> str:
+    """One with pytest: `bfu` itself needs nothing installed"""
+    import importlib.util
+    if importlib.util.find_spec("pytest"):
+        return sys.executable
+    f = (B.ROOT / B.git("rev-parse", "--git-common-dir")).resolve().parent / ".venv/Scripts/python.exe"
+    if not f.exists():
+        raise B.Bad(f"no pytest here, and no {f}")
+    return str(f)
+
+
+def awake(B) -> bool:
+    try:
+        return B.on("laptop", "true", t=15).returncode == 0
+    except B.Bad:
+        return False
+
+
+def folder(B, base: bool = False) -> str:
+    """One per checkout, so that two sessions never share one"""
+    import hashlib
+    return "bfu-test-base" if base else "bfu-test-" + re.sub(r"\W+", "", B.ROOT.name)[:18] + hashlib.sha1(str(B.ROOT).lower().encode()).hexdigest()[:4]
+
+
+_held = []
+
+
+def alone(d: str) -> str:
+    """The first of d, d-2, d-3 ... that no other `bfu test` of this PC uses now; ours until this program ends. A second one would change the code under the feet of the first."""
+    for n in range(1, 9):
+        f = open(Path(tempfile.gettempdir()) / f"{d}-{n}.lock", "a+b")
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            continue
+        _held.append(f)
+        return d if n == 1 else f"{d}-{n}"
+    raise RuntimeError(f"eight tests run in {d} already")
+
+
+def bring(B, m: str, commit: str, d: str) -> None:
+    """The code to the machine, unless it is there already"""
+    was = B.text(B.on(m, f"cat ~/src/{d}/.whole 2>/dev/null; true")).strip()
+    if was == commit:
+        return
+    if was and quick(B, m, was, commit, d):
+        return
+    B.on(m, f"rm -f ~/src/{d}/.whole")
+    r = subprocess.run([B.bash(), "allen_bot/macsync.sh", d] if m == "laptop" else [B.bash(), "allen_bot/pcsync.sh", d, "sim"], cwd=B.ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       env={**os.environ, "SAME_FOLDER": "1", "AT": commit, "NOTE": "0"})
+    o = (r.stdout + r.stderr).replace("\0", "")
+    if r.returncode or not B.fit(o):
+        raise B.Bad(f"the code does not run on the {m}: {o.strip()[-900:]}")
+    B.on(m, f"echo {commit} > ~/src/{d}/.whole")
+
+
+def quick(B, m: str, was: str, commit: str, d: str) -> bool:
+    """Only the files that differ from what is there. Not when the simulator, the data or MickBot (the sync has a version of its own) changed, or this git does not know what is there."""
+    from bfu_speedup import git
+    try:
+        new = git(B.ROOT, "diff", "--name-only", "--no-renames", "--diff-filter=d", was, commit).decode().split()
+        gone = git(B.ROOT, "diff", "--name-only", "--no-renames", "--diff-filter=D", was, commit).decode().split()
+    except ValueError:
+        return False
+    ours = [f for f in new + gone if f.startswith(PARTS)]
+    if any(not f.startswith("allen_bot/") or f == "allen_bot/mickbot.py" or not re.fullmatch(r"[\w./-]+", f) for f in ours):
+        return False
+    send = [f for f in new if f in ours]
+    tar = b""
+    if send:
+        import io
+        import tarfile
+        src, out = tarfile.open(fileobj=io.BytesIO(git(B.ROOT, "archive", commit, *send))), io.BytesIO()
+        with tarfile.open(fileobj=out, mode="w") as t:
+            for x in src:
+                if x.isfile():
+                    b = src.extractfile(x).read()
+                    if x.name.endswith((".py", ".sh")):
+                        b = b.replace(b"\r\n", b"\n")
+                    x.size = len(b); t.addfile(x, io.BytesIO(b))
+        tar = out.getvalue()
+    drop = "".join(f" && mv {f} .gone-{Path(f).name}" for f in gone if f in ours)
+    r = B.on(m, f"cd ~/src/{d} && mv .whole .was && {'tar -xf -' if tar else 'true'}{drop} && echo {commit} > .whole", tar, t=90)
+    return r.returncode == 0
+
+
+def stream(B, m: str, d: str, code: str) -> tuple[int, str]:
+    """python there with `code`, its words shown as they come -> (exit, the RESULT line)"""
+    import shlex
+    head = ["wsl.exe", "--"] if m == "pc" else ["ssh", "-o", "ConnectTimeout=12", "-o", "BatchMode=yes", "laptop"]
+    tie = "taskset -c 0-3 " if m == "pc" else ""
+    sh = f"cd ~/src/{d} && export PATH={B.VENV[m]}/bin:$PATH PYTHONPATH=. OMP_NUM_THREADS=1 && exec {tie}python -W ignore -u .job.py\n"
+    B.put(m, f"~/src/{d}/.job.py", (LEASH + code).encode())
+    p = subprocess.Popen([*head, "bash", "-s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    p.stdin.write(sh.encode()); p.stdin.flush()  # and stays open: LEASH
+    last = ""
+    for raw in p.stdout:
+        x = raw.replace(b"\0", b"").decode(errors="replace").rstrip("\r\n")
+        if x.startswith("RESULT "):
+            last = x[7:]
+        else:
+            print(x, flush=True)
+    p.stdin.close()
+    return p.wait(), last
+
+
+def play(B, m: str, d: str, files: list[str], expr: str, full: bool, procs: int = 0) -> dict:
+    import json
+    rc, last = stream(B, m, d, f"ARGS = {json.dumps([files, expr, procs or PROCS[m], full])!r}\n" + RUNNER)
+    if not last:
+        raise B.Bad(f"the tests ended without a result (exit {rc})")
+    return json.loads(last)
+
+
+def main(a, B) -> int:
+    t0 = time.time()
+    say = lambda s: print(f"{time.time() - t0:4.0f} s  {s}", flush=True)
+    commit = snapshot(B)
+    m = a.on or ("laptop" if awake(B) else "pc")
+    d = alone(folder(B))
+    if a.do == "run":
+        f = Path(a.script)
+        if not f.exists():
+            raise B.Bad(f"no such file: {f}")
+        bring(B, m, commit, d)
+        say(f"{f.name} on the {m}, in ~/src/{d}")
+        code = f"import sys; sys.argv = {[f.name, *a.args]!r}; sys.path.insert(0, '.')\n__file__ = '.job.py'\nexec(compile({f.read_text(encoding='utf-8')!r}, {f.name!r}, 'exec'))\n"
+        if "multiprocessing" in f.read_text(encoding="utf-8"):  # its workers import the main file again: it has to be the script itself
+            B.put(m, f"~/src/{d}/{f.stem}_job.py", f.read_bytes())
+            code = f"import subprocess, sys; sys.exit(subprocess.run([sys.executable, '-W', 'ignore', '-u', {f.stem + '_job.py'!r}, *{list(a.args)!r}]).returncode)\n"
+        return stream(B, m, d, code)[0]
+    names = a.names or ([] if a.all else changed(B, commit))
+    if not names and not a.all:
+        say(f"nothing differs from {TIP}: name the tests, or --all")
+        return 0
+    files = sorted(f.stem for f in (B.ROOT / "allen_bot").glob("test_*.py")) if a.all else tests_of(B, names)
+    here = [f for f in files if f in HERE_ONLY]
+    there = [f for f in files if f not in HERE_ONLY]
+    ok = True
+    if here:
+        r = subprocess.run([python(B), "-W", "ignore", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=short", *(f"allen_bot/{f}.py" for f in here), *(["-k", a.k] if a.k else [])], cwd=B.ROOT,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "ALLEN_TEST_HERE": "1"})
+        ok = r.returncode in (0, 5)
+        say(f"{', '.join(here)} on this PC: " + ("passed" if ok else "FAILED\n" + r.stdout[-3500:]))
+    if there:
+        bring(B, m, commit, d)
+        say(f"{len(there)} test files on the {m}: {', '.join(x.removeprefix('test_') for x in there)}")
+        r = play(B, m, d, there, a.k or "", a.full)
+        c = r["count"]
+        say(f"{c['passed']} passed" + (f", {c['skipped']} skipped" if c["skipped"] else "") + (f", {len(r['bad'])} FAILED" if r["bad"] else "") + f"; {r['wall']} s for {r['work']} s of tests"
+            + (f"; slowest {r['slow'][0][1]} {r['slow'][0][0]:.0f} s" if r["slow"] and r["slow"][0][0] > 20 else ""))
+        if r["bad"]:  # is that this change, or was it so before?
+            base, db = B.git("merge-base", "HEAD", TIP), alone(folder(B, base=True))
+            bring(B, m, base, db)
+            old = {x if "::" in x else x.split("/")[-1].removesuffix(".py") for x in r["bad"]
+                   if subprocess.run(["git", "cat-file", "-e", f"{base}:{x.partition('::')[0]}"], cwd=B.ROOT, capture_output=True).returncode == 0}
+            import contextlib
+            import io
+            before: set[str] = set()
+            if old:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    before = set(play(B, m, db, sorted(old), a.k or "", False)["bad"])
+            new = [x for x in r["bad"] if x not in before]
+            for x in r["bad"]:
+                say(f"{'YOUR CHANGE' if x in new else 'failed before it too'}: {x}")
+            ok = ok and not new
+    say("ALL GOOD" if ok else "NOT GOOD")
+    return 0 if ok else 1

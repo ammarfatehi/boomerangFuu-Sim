@@ -30,17 +30,24 @@ LOOK = 60  # s between two looks at the curves of the runs
 STUCK = 300  # s without a new line of numbers before a training counts as stuck
 DAY = 86400
 PORT = 8765
+EXAM = 10  # rounds a second of an exam, about
+SPEED = 6500 if MAC else 4500  # steps/s of one training while two run, until one was seen
 LOW = 50  # % of the laptop's battery, as in battery.sh
+
+
+def beside(name: str):
+    """A module of this folder, by its path: this file runs with `python -I`, which does not look here."""
+    import importlib.util
+    s = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    m = importlib.util.module_from_spec(s)
+    s.loader.exec_module(m)
+    return m
 
 
 def queue():
     """trainq.py, from beside this file, or from the text that came along with it"""
     if "TRAINQ" not in globals():
-        import importlib.util
-        s = importlib.util.spec_from_file_location("trainq", Path(__file__).with_name("trainq.py"))
-        m = importlib.util.module_from_spec(s)
-        s.loader.exec_module(m)
-        return m
+        return beside("trainq")
     m = types.ModuleType("trainq")
     m.__file__ = "/nowhere/trainq.py"
     exec(globals()["TRAINQ"], m.__dict__)
@@ -97,6 +104,105 @@ def numbers(d: Path) -> dict | None:
     return None
 
 
+def ticks() -> tuple[int, int] | None:
+    """(busy, all) ticks of all cores since the start of the machine. In WSL only what Linux does itself; on Windows everything, WSL too (compared with the counter of Hyper-V: 92.7 and 93)."""
+    import ctypes
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if os.name == "nt":
+            idle, kernel, user = (ctypes.c_ulonglong() for _ in range(3))
+            ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref, (idle, kernel, user)))
+            return kernel.value + user.value - idle.value, kernel.value + user.value  # kernel has the idle time in it
+        if MAC:
+            lib, b, n = ctypes.CDLL("/usr/lib/libSystem.B.dylib"), (ctypes.c_uint * 4)(), ctypes.c_uint(4)
+            lib.mach_host_self.restype = ctypes.c_uint
+            if lib.host_statistics(lib.mach_host_self(), 3, b, ctypes.byref(n)):
+                return None
+            return sum(b) - b[2], sum(b)  # user, system, idle, nice
+        x = [int(v) for v in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+        return sum(x) - x[3] - x[4], sum(x)
+    return None
+
+
+def gpu() -> int | None:
+    s = sh("ioreg", "-r", "-d", "1", "-c", "IOAccelerator", t=4) if MAC else sh("nvidia-smi", "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits", t=4)
+    m = re.search(r'"Device Utilization %"=(\d+)' if MAC else r"(\d+)", s)
+    return int(m.group(1)) if m else None
+
+
+def memory() -> tuple[float, float] | None:
+    """(used, all) GB"""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        if not MAC:
+            t = Path("/proc/meminfo").read_text()
+            free, all_ = (int(re.search(k + r":\s+(\d+)", t).group(1)) / 1024**2 for k in ("MemAvailable", "MemTotal"))
+            return round(all_ - free, 1), round(all_, 1)
+        v = sh("vm_stat")
+        page = int(re.search(r"page size of (\d+)", v).group(1))
+        n = sum(int(re.search(k + r":\s+(\d+)", v).group(1)) for k in ("Pages active", "Pages wired down", "Pages occupied by compressor"))
+        return round(n * page / 1024**3, 1), round(int(sh("sysctl", "-n", "hw.memsize")) / 1024**3, 1)
+    return None
+
+
+def busy(f: Path, see_gpu: bool = True) -> dict:
+    """{cpu, gpu}: % in use, the mean of the last three minutes. f keeps the earlier looks; without one it takes a second."""
+    old = [x for x in load(f).get("seen", []) if 0 <= time.time() - x["at"] < 180]
+    look = lambda: dict(at=time.time(), t=ticks(), gpu=gpu() if see_gpu else None)
+    x = look()
+    old = [o for o in old if o["t"] and x["t"] and x["t"][1] > o["t"][1] and x["t"][0] >= o["t"][0]]  # not from before a restart
+    if not old or x["at"] - old[0]["at"] < 1:
+        old.append(x)
+        time.sleep(1)
+        x = look()
+    if x["at"] - old[-1]["at"] > 10 or len(old) == 1:
+        with contextlib.suppress(OSError):
+            save(f, dict(seen=[*old, x]))
+    a, b, g = old[0]["t"], x["t"], [o["gpu"] for o in [*old, x] if o["gpu"] is not None]
+    return dict(cpu=round(100 * (b[0] - a[0]) / max(1, b[1] - a[1])) if a and b else None, gpu=round(sum(g) / len(g)) if g else None)
+
+
+def forecast(q, r: dict, now: float) -> None:
+    """Where every run of every plan stands (`now` of the plan: state, step, sps, win, ends), when each run and plan is through (`ends`), and the speed of the machine.
+    Everybody who shows a job takes it from here (bfu_jobs.py)."""
+    live, line, mine = {(x["folder"], x["name"]): x for x in r["runs"]}, [], set()
+    for p in r["plans"]:
+        folder, p["now"] = f"bfu-{p['name']}", {}
+        p["size"] = p.get("stop_at") or p.get("steps") or max([x["total"] for x in r["runs"] if x["folder"] == folder], default=0)
+        for i, (n, k) in enumerate((p.get("runs") or {}).items()):
+            x, last = live.get((folder, n)), numbers(SRC / folder / "runs/xs" / n) or {}
+            step, w, size = max(last.get("step", 0), (x or {}).get("step", 0)), [v for v in last.get("opp/win") or [] if v is not None], p["size"] or (x or {}).get("total", 0)
+            s = k["state"]
+            if s not in ("done", "cut", "failed"):
+                s = "stopped" if not p["alive"] else "waits" if not x else ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if size and step >= .98 * size else "waits"
+            y = dict(folder=folder, name=n, size=size, state=s, step=size if s == "done" else step, sps=x["sps"] if x and s == "trains" else 0, since=(x or {}).get("since", now), first=bool(x and x.get("first")),
+                     asked=(x or {}).get("asked", now + i), win=100 * sum(w) / len(w) if w else None, ends=None)
+            p["now"][n] = y
+            mine.add((folder, n))
+            if s in ("trains", "last check", "waits"):
+                line.append(y)
+    for k, x in live.items():
+        if k not in mine:
+            s = ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if x["total"] and x["step"] >= .98 * x["total"] else "waits"
+            line.append(dict(folder=k[0], name=k[1], size=x["total"], state=s, step=x["step"], sps=x["sps"], since=x["since"], first=x.get("first"), asked=x.get("asked", now)))
+    seen = sorted(x["sps"] for x in line if x["state"] == "trains" and x["sps"] > 500 and x["step"] >= q.WARM)
+    r["speed"] = sum(x["sps"] for x in line if x["state"] == "trains")
+    f = RUNS / "machine/speed.json"
+    usual = load(f).get("sps") or SPEED
+    if seen:
+        usual = round(.8 * usual + .2 * seen[len(seen) // 2])
+        with contextlib.suppress(OSError):
+            save(f, dict(sps=usual))
+    q.play(line, now, usual)
+    for y in line:
+        if x := live.get((y["folder"], y["name"])):
+            x["ends"] = y["ends"]
+    for p in r["plans"]:
+        c = p.get("score") or {}
+        p["exam"] = len(c.get("vs", "").split(",")) * c.get("rounds", 0) * len(p["now"]) / EXAM if p["alive"] else 0
+        t = [y["ends"] for y in p["now"].values() if y["ends"]]
+        p["ends"] = (max(t, default=now) + p["exam"]) if p["alive"] and (t or p["exam"]) else None
+    r["ends"] = max([x["ends"] for x in line if x["ends"]] + [p["ends"] for p in r["plans"] if p["ends"]], default=None)
+
+
 def cwd(pid: int) -> str:
     if Path("/proc").is_dir():
         with contextlib.suppress(OSError):
@@ -137,24 +243,28 @@ def report(hours: float = 24) -> dict:
     out: dict = dict(mac=MAC, battery=battery(), empty=empty(), runs=[], ended=[], plans=[], jobs=[], look=[])
     mem, swap = q.free_gb()
     out["free_gb"] = None if mem > 900 else round(mem, 1)
+    out["use"] = {**busy(RUNS / "machine/use.json"), "memory": memory(), "cores": os.cpu_count()}
     out["disk_gb"] = round(shutil.disk_usage(HOME).free / 1e9)
     if MAC:
         out["awake"] = any(re.match(r"(\S*/)?caffeinate\b", c) for _, _, c in ps.values())
     seen = set()
 
-    def add(name, folder, state, total=0, why="", since=now, pid=0):
+    def add(name, folder, state, total=0, why="", since=now, pid=0, **more):
         d = Path(folder) / "runs/xs" / name
-        n = numbers(d) if state == "trains" else None
-        r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=(n or {}).get("step", 0), sps=round((n or {}).get("sps", 0)))
+        step, sps = q.pace(d)
+        r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=step, sps=sps if state == "trains" else 0, **more)
         if state == "trains":
             f = d / "metrics.jsonl"
             r["quiet"] = round(now - (f.stat().st_mtime if f.exists() else since))
             stop = re.search(r"--stop-at (\d+)", ps.get(pid, (0, 0, ""))[2])
             r["total"] = min(total or 10**12, int(stop.group(1)) if stop else 10**12) % 10**12
-            r["left"] = round(max(0, r["total"] - r["step"]) / r["sps"] / 60) if r["sps"] else None
+            if r["quiet"] > STUCK:
+                r["sps"] = 0
             if tree := below(pid, ps):
                 r["gb"] = 0 if MAC else round(q.taken(pid, ps), 1)
-                r["halted"] = any(ps[p][2].startswith(q.PAUSED) for p in tree if "train_ppo" in ps[p][2])
+            r["halted"] = any(ps[p][2].startswith(q.PAUSED) for p in (pid, *tree) if p in ps and "train_ppo" in ps[p][2])
+            if r.get("halted"):
+                r["sps"] = 0
         out["runs"].append(r)
         seen.add((r["folder"], name))
 
@@ -162,13 +272,16 @@ def report(hours: float = 24) -> dict:
     for p, (up, _, c) in ps.items():
         if "allen_bot.train_ppo" in c and "allen_bot.train_ppo" not in ps.get(up, (0, 0, ""))[2]:
             trainer[up] = p
+    training = {(t["folder"], t["name"]) for t in tickets if t["kind"] == "train"}  # Speed 11: its check may go on beside it
     for t in tickets:
+        if t["kind"] == "check" and (t["folder"], t["name"]) in training:
+            continue
         if t["kind"] == "train" and t["state"] == "run":
             add(t["name"], t["folder"], "trains", t["total"], since=t["since"], pid=trainer.get(t["pid"], t["pid"]))
         elif t["kind"] == "train":
-            add(t["name"], t["folder"], "waits", t["total"], q.turn(t, tickets, ps, now, (mem, swap))[1] or "starts now")
+            add(t["name"], t["folder"], "waits", t["total"], q.turn(t, tickets, ps, now, (mem, swap))[1] or "starts now", asked=t["t"], first=bool(t.get("first")))
         else:
-            add(t["name"], t["folder"], "is checked" if t["state"] == "run" else "waits for its check", t["total"], since=t["since"])
+            add(t["name"], t["folder"], "is checked" if t["state"] == "run" else "waits for its check", t["total"], since=t["since"], asked=t["t"], first=bool(t.get("first")))
     for pid, (up, born, c) in ps.items():  # trainings that did not ask the queue, and halted ones
         if not re.match(r"\S*python\S* (-\S+ )*(\S+ )?-m allen_bot\.train_ppo ", c.replace(q.PAUSED, "", 1)) or "allen_bot.train_ppo" in ps.get(up, (0, 0, ""))[2]:
             continue
@@ -176,13 +289,13 @@ def report(hours: float = 24) -> dict:
         if not any(r["name"] == name for r in out["runs"]):
             add(name, cwd(pid), "trains", int(m.group(1)) if (m := re.search(r"--total (\d+)", c)) else 0, since=born, pid=pid)
             if c.startswith(q.PAUSED):
-                out["runs"][-1]["halted"] = True
+                out["runs"][-1].update(halted=True, sps=0)
     alive = {m.group(1) for _, _, c in ps.values() if (m := re.search(r"xs\.sh (\S+)", c))}
     for d in SRC.glob("*/runs/xs/*/"):
         with contextlib.suppress(OSError):
             f = [x.stat().st_mtime for x in (d / "metrics.jsonl", d / "STOPPED.txt", d / "manifest.txt", d / "final.pt") if x.exists()]
-            if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name):
-                continue  # the last: moved aside by hand
+            if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name) or d.parents[2].name.startswith("bfu-test-") or "everything fits together" in tail(d / "train.log", 300):
+                continue  # the last three: moved aside by hand, a folder of `bfu test`, a look before the trials (Speed 12)
             said = " ".join(tail(d / "STOPPED.txt", 300).split())
             early = said if re.match(r"GOOD|clearly worse", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
             ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists() or bool(early)
@@ -193,7 +306,8 @@ def report(hours: float = 24) -> dict:
         p = load(f)
         if p and now - f.stat().st_mtime < 7 * DAY:
             here = p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120
-            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs")}, "alive": here, "at": f.stat().st_mtime})
+            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "score")}, "alive": here, "at": f.stat().st_mtime})
+    forecast(q, out, now)
     jobs = HOME / ".bgjobs"
     for f in jobs.glob("*.pid") if jobs.is_dir() else []:
         with contextlib.suppress(OSError, ValueError):
@@ -272,7 +386,7 @@ def surroundings(run: dict) -> dict[str, str]:
     return e
 
 
-KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH OLD_INPUTS ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE").split()
+KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH OLD_INPUTS ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE LOOK").split()
 
 
 def files_missing(run: dict) -> list[str]:
@@ -282,13 +396,14 @@ def files_missing(run: dict) -> list[str]:
 
 def asked(plan: dict) -> dict:
     """{run: {flags, missing files}} by xs.sh itself, so that its own defaults and additions are in"""
-    out = {}
-    for n, r in plan["runs"].items():
+    def ask(n: str, r: dict) -> dict:
         miss = files_missing(r)
         p = None if miss else subprocess.run(["bash", "allen_bot/xs.sh", n, str(plan["steps"])], env={**surroundings(r), "ARGS_ONLY": "1"}, capture_output=True, text=True, timeout=90)
         lines = p.stdout.splitlines() if p else []
-        out[n] = dict(missing=miss, flags=flags(lines[lines.index("ARGS") + 1:]) if "ARGS" in lines else {}, error="" if p is None or "ARGS" in lines else (p.stdout + p.stderr).strip()[-400:])
-    return out
+        return dict(missing=miss, flags=flags(lines[lines.index("ARGS") + 1:]) if "ARGS" in lines else {}, error="" if p is None or "ARGS" in lines else (p.stdout + p.stderr).strip()[-400:])
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(6 if MAC else 3) as many:  # 15 runs one after the other: 86 s (Speed 12)
+        return dict(zip(plan["runs"], many.map(ask, plan["runs"], plan["runs"].values())))
 
 
 def got(run: str) -> dict:
@@ -299,6 +414,11 @@ def got(run: str) -> dict:
 
 
 APART = {"--out", "--seed", "--total", "--stop-at", "--init"}  # differ between any two runs, or are looked at by themselves
+
+
+def not_the_test(test: list[str], differs: list[str]) -> list[str]:
+    """What differs although it is not the test. Other opponents ("--pool") are two arguments of the training, and how many there is room for follows from them"""
+    return [k for k in differs if k not in test and not ("--pool" in test and k in ("--pool-ckpts", "--pool-weights", "--snapshot-max"))]
 
 
 def not_as_asked(want: dict[str, str], a: dict) -> list[str]:
@@ -385,11 +505,34 @@ class Runner:
                     del left[n]
                     done(n, p.returncode)
 
-    def trials(self, want: dict) -> str:
-        """A short run of every arm, with its exact settings. "" or what is wrong. Two arms that train the same bot, or differ in something that is not the test, end here."""
+    def kinds(self) -> dict[str, str]:
+        """{arm: its first run}"""
         first = {}
         for n, r in self.p["runs"].items():
             first.setdefault(r["arm"], n)
+        return first
+
+    def look(self, want: dict) -> str:
+        """Every arm by its real start, up to the first round, without a place in the line: "" or what is wrong, in seconds. The trials found the same after 8 minutes, most of it waiting (Speed 12)."""
+        first = self.kinds()
+        self.tell("trial", f"looks whether everything fits together: {', '.join(first)}")
+        names, bad, jobs, todo = {f"TRY_{n}": n for n in first.values()}, [], {}, [f"TRY_{n}" for n in first.values()]
+        while todo or jobs:
+            while todo and len(jobs) < (4 if MAC else 2):
+                t = todo.pop(0)
+                jobs[t] = self.go(t, self.p["runs"][names[t]], self.p["steps"], LOOK="1", PREFLIGHT="off")
+            time.sleep(.5)
+            for t in [t for t, p in jobs.items() if p.poll() is not None]:
+                rc, d = jobs.pop(t).returncode, Path("runs/xs") / t
+                if rc or not (d / "args.json").exists():
+                    bad.append(f"{names[t]} cannot start (exit {rc}): {why_ended(d)}" + ("" if (d / "train.log").exists() else " " + " ".join(tail(Path(f"out/{t}.log"), 400).split())[-300:]))
+                elif x := not_as_asked(want[names[t]]["flags"], got(t)):
+                    bad.append(f"{names[t]} does not train what was asked: " + "; ".join(x))
+        return " / ".join(bad) or self.compare(names)
+
+    def trials(self, want: dict) -> str:
+        """A short run of every arm, with its exact settings. "" or what is wrong. Two arms that train the same bot, or differ in something that is not the test, end here."""
+        first = self.kinds()
         self.tell("trial", f"a short run of {len(first)} kind{'s' * (len(first) > 1)}: {', '.join(first)}")
         jobs, bad, names = {}, [], {f"TRY_{n}": n for n in first.values()}
         for t, n in names.items():
@@ -404,14 +547,16 @@ class Runner:
             elif x := not_as_asked(want[names[t]]["flags"], got(t)):
                 bad.append(f"{names[t]} does not train what was asked: " + "; ".join(x))
         self.all_of(jobs, done)
-        if bad:
-            return " / ".join(bad)
+        return " / ".join(bad) or self.compare(names)
+
+    def compare(self, names: dict[str, str]) -> str:
+        """What the arms wrote down themselves, {folder: run}: do they differ, and only in the test?"""
         a, arms = {t: got(t) for t in names}, list(names)
         for t in arms[1:]:
             d = apart(a[arms[0]], a[t]) + ["--init"] * (self.p["runs"][names[t]]["env"].get("INIT") != self.p["runs"][names[arms[0]]]["env"].get("INIT"))
             if not d:
                 return f"{names[arms[0]]} and {names[t]} trained with the same settings: there is nothing to compare"
-            if odd := [k for k in d if k not in self.p["test"]]:
+            if odd := not_the_test(self.p["test"], d):
                 return f"{names[t]} differs from {names[arms[0]]} in more than the test: " + ", ".join(f"{k} {a[arms[0]].get(k)} / {a[t].get(k)}" for k in odd)
         self.s["differs"] = {names[t]: {k: [a[arms[0]].get(k), a[t].get(k)] for k in apart(a[arms[0]], a[t])} for t in arms[1:]}
         for t in names:
@@ -419,6 +564,7 @@ class Runner:
         return ""
 
     def run(self) -> int:
+        watch = beside("curvewatch").Watch if self.p.get("cut", True) else None  # now, not after the trials: if it does not load, that is said at once
         want = asked(self.p)
         if x := [f"{n}: " + ("not here: " + ", ".join(w["missing"]) if w["missing"] else w["error"]) for n, w in want.items() if w["missing"] or w["error"]]:
             return self.fail("; ".join(x))
@@ -427,6 +573,8 @@ class Runner:
         for n in self.p["runs"]:
             if n not in todo:
                 self.s["runs"][n].update(state="cut", why=out[n]) if n in out else self.s["runs"][n].update(state="done")
+        if todo and (bad := self.look(want)):
+            return self.fail(bad)
         if todo and self.p["trial"] and (bad := self.trials(want)):
             return self.fail(bad)
         if todo:
@@ -447,8 +595,7 @@ class Runner:
                 x = not_as_asked(want[n]["flags"], got(n)) if ok else []
                 self.s["runs"][n].update(state="done" if ok and not x else "failed", why="; ".join(x) if x else "" if ok else why_ended(d))
                 self.tell(say=f"{n}: {self.s['runs'][n]['state']} {self.s['runs'][n]['why']}")
-            import curvewatch
-            self.all_of(jobs, done, {n: curvewatch.Watch(Path("runs/xs") / n, SRC) for n in jobs} if self.p.get("cut", True) else None)
+            self.all_of(jobs, done, {n: watch(Path("runs/xs") / n, SRC) for n in jobs} if watch else None)
         if bad := [n for n, r in self.s["runs"].items() if r["state"] not in ("done", "cut")]:
             return self.fail("; ".join(f"{n} {self.s['runs'][n].get('why')}" for n in bad))
         gone = [n for n, r in self.s["runs"].items() if r["state"] == "cut"]

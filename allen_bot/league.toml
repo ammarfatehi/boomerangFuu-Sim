@@ -74,6 +74,9 @@ N2 = { gen = 0, win = 50, sum = "10146eede5ed9447" }
 C2 = { gen = 0, box = "recall many far open", win = 47, sum = "05989f4f8d541946" }
 MK_plain = { gen = 0, box = "map many close wall", sum = "ca12844718ff2d8c" }
 EDGE_1 = { gen = 1, box = "map many close wall", sum = "46eabc9b7c647c2d", note = "Edge bot 2: MK_push + 10M on the league (D264)" }
+MFCO = { gen = 0, box = "map few close wall", win = 52, sum = "5640f8e4871eb579" }
+MFCW = { gen = 0, box = "map few close open", win = 60, sum = "548e0c2250e54929" }
+MMCO = { gen = 0, box = "map many close wall", win = 59, sum = "35b88af0a8eb030b" }
 
 [out]
 PA = "paid by what a study of Ian's bot showed (D206)"

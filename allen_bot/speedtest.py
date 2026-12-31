@@ -151,7 +151,7 @@ def run(kind: str, envs: int, seed: int, job, on=lambda: None, off=lambda: None,
             raise KeyboardInterrupt  # not caught by anything on the way out
 
     keep, P.ParallelAllenEnv = P.ParallelAllenEnv, One
-    get, P.mp = P.mp, type("M", (), {"get_context": staticmethod(lambda _: Ctx)})
+    get, P.crew = P.crew, lambda *_: Ctx
     argv, tmp = sys.argv, tempfile.mkdtemp()
     sys.argv = ["train_ppo", *launch(kind, tmp, envs, seed, ["--device", "cuda" if CARD[0] else "cpu", "--save-play", "none", *extra, *EXTRA])]
     say, sys.stdout = sys.stdout, open(os.devnull, "w")
@@ -162,7 +162,7 @@ def run(kind: str, envs: int, seed: int, job, on=lambda: None, off=lambda: None,
     except KeyboardInterrupt:
         pass
     finally:
-        sys.argv, P.ParallelAllenEnv, P.mp, sys.stdout = argv, keep, get, say
+        sys.argv, P.ParallelAllenEnv, P.crew, sys.stdout = argv, keep, get, say
 
 
 def weights(path, sd):

@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bfu  # noqa: E402
 import bfu_there as there  # noqa: E402
 
-PLAN = dict(name="lam", where="laptop", why="w", steps=20_000_000, test=["--gae-lambda"], pool={"practice": 1},
+PLAN = dict(name="lam", where="laptop", why="w", title="Shorter credit", about="Does it learn more this way?", steps=20_000_000, test=["--gae-lambda"], pool={"practice": 1},
             arms={"L90": dict(seeds=[7, 8], args="--gae-lambda 0.90"), "L85": dict(seeds=[7, 8], args="--gae-lambda 0.85")})
 
 
@@ -78,6 +78,20 @@ def test_arms_that_are_the_same_or_differ_in_more_than_the_test():
         bfu.first_look(knob)
 
 
+def test_an_arm_can_have_opponents_of_its_own():
+    """D273: beside those of [pool], and only when the plan says that this is the test"""
+    arms = {"A": dict(seeds=[1]), "B": dict(seeds=[1], pool={"past:laptop:~/x/n.pt": 3})}
+    p = plan(arms=arms, test=["--pool"]); a, b = p["runs"]["A_1"]["pool"], p["runs"]["B_1"]["pool"]
+    assert len(a) == 7 and b == {**a, "past:laptop:~/x/n.pt": 3} and there.surroundings(p["runs"]["B_1"])["POOLW"].endswith(" 3")
+    real = {n: dict(flags={**there.flags(r["args"]), "--pool-ckpts": " ".join(r["pool"]), "--pool-weights": str(r["pool"].values())}) for n, r in p["runs"].items()}  # as the machine says it
+    assert bfu.compare(p, real) and "--pool-ckpts" not in "".join(bfu.compare(p, real))
+    assert "n.pt*3" in "".join(bfu.compare(p, {n: dict(flags=there.flags(r["args"])) for n, r in p["runs"].items()}))
+    assert there.not_the_test(["--pool"], ["--pool-ckpts", "--pool-weights", "--snapshot-max"]) == [] and there.not_the_test(["--pool"], ["--pool-ckpts", "--lr"]) == ["--lr"] and there.not_the_test(["--lr"], ["--pool-ckpts"]) == ["--pool-ckpts"]
+    for bad in (dict(arms=arms), dict(arms={**arms, "B": dict(seeds=[1])}, test=["--pool"]), dict(arms={**arms, "B": dict(seeds=[1], pool={"juker": 0})}, test=["--pool"])):
+        with pytest.raises(bfu.Bad):
+            q = plan(**bad); bfu.first_look(q)
+
+
 def test_a_training_that_did_not_take_a_setting_over():
     a = {"--gae-lambda": .85, "--menu": True, "--lstm": 128, "--pool-weights": [2.0, .5], "--lr": 3e-4}
     assert there.not_as_asked({"--gae-lambda": "0.85", "--menu": "", "--lstm": "128", "--pool-weights": "2 0.5", "--lr": "3e-4", "--seed": "3"}, a) == []
@@ -127,16 +141,62 @@ def test_report_finds_what_died_and_what_does_not_move(machine):
     machine("bfu-b", "DONE_1", step=6_000_000, age=100, final__pt="x")
     machine("bfu-b", "WATCH_1", step=6_000_000, age=100, STOPPED__txt="preflight: frozen")
     machine("bfu-b", "WORSE_1", step=2_000_000, age=100, STOPPED__txt="clearly worse at 2.0M: wins 57.1%")  # a result, no trouble
+    machine("bfu-b", "TRY_LOOK_1", age=100, train__log="everything fits together\n")  # it only looked, nothing died
     machine("bfu-b", "OLD_1", age=3 * 86400, train__log="Error")
     r = there.report()
     go = next(x for x in r["runs"] if x["name"] == "GO_1")
-    assert (go["step"], go["total"], go["left"]) == (2_000_000, 6_000_000, 67)  # up to its stop, not its schedule
+    assert (go["step"], go["total"], round((go["ends"] - time.time() - 90) / 60)) == (2_000_000, 6_000_000, 67)  # up to its stop, not its schedule
     look = "\n".join(r["look"])
     assert "STUCK_1 (bfu-a) has not moved for 15 min" in look and "DEAD_1 (bfu-b) died: RuntimeError: out of memory" in look and "WATCH_1 (bfu-b) stopped by its checks: preflight: frozen" in look
-    assert "GO_1" not in look and "OLD_1" not in look and "DONE_1" not in look
+    assert "LOOK_1" not in look and "GO_1" not in look and "OLD_1" not in look and "DONE_1" not in look
     assert "WORSE_1" not in look and "ended early, on purpose: WORSE_1 clearly worse at 2.0M" in bfu.show("pc", r, 24)
     assert {x["name"] for x in r["ended"] if x["ok"]} == {"DONE_1", "WORSE_1"}
     assert "DEAD_1" in bfu.show("pc", r, 24)
+
+
+def test_a_plan_knows_its_runs_speed_and_end(machine, monkeypatch):
+    """what the page and the status show is worked out here, once"""
+    machine("bfu-p", "A_1", step=6_000_000, age=100, final__pt="x")
+    machine("bfu-p", "A_2", step=2_000_000, pid=100)
+    f = there.SRC / "bfu-p/runs/xs/A_2/metrics.jsonl"
+    f.write_text(json.dumps({"step": 2_000_000, "sps": 1000.0, "opp/win": [None, .5, 1.0]}) + "\n")  # one he has not met yet
+    machine("bfu-x", "HALT_1", step=1_000_000, pid=300)
+    q = there.queue()
+    ps = q.processes()
+    ps[301] = (*ps[301][:2], q.PAUSED + ps[301][2])
+    ps[50] = (1, 5.0, "python bfu_there.py run plan.json")
+    there.save(there.RUNS / "p.json", dict(name="p", state="runs", say="", pid=50, born=5.0, stop_at=6_000_000, steps=20_000_000, score=dict(vs="a,b", rounds=100), arms=["A"],
+                                           runs={"A_1": dict(arm="A", state="done"), "A_2": dict(arm="A", state="in line"), "A_3": dict(arm="A", state="in line")}))
+    r = there.report()
+    p, now = r["plans"][0], time.time()
+    assert {n: x["state"] for n, x in p["now"].items()} == dict(A_1="done", A_2="trains", A_3="waits") and p["size"] == 6_000_000 and p["now"]["A_2"]["win"] == 75
+    assert r["speed"] == p["now"]["A_2"]["sps"] == 1000 and next(x for x in r["runs"] if x["name"] == "HALT_1")["sps"] == 0  # a halted one makes no speed
+    usual = there.load(there.RUNS / "machine/speed.json")["sps"]
+    assert p["now"]["A_3"]["ends"] - now == pytest.approx(90 + 6e6 / usual, abs=5)  # one place is free
+    assert p["ends"] == pytest.approx(max(x["ends"] for x in p["now"].values() if x["ends"]) + 60) and r["ends"] == p["ends"]  # 2 x 100 x 3 rounds, 10 a second
+
+
+def test_how_busy_a_machine_is(tmp_path, monkeypatch):
+    f, now, T, G = tmp_path / "machine/use.json", [1000.0], [(100, 1000)], [50]
+    monkeypatch.setattr(there.time, "time", lambda: now[0])
+    monkeypatch.setattr(there, "ticks", lambda: T[0])
+    monkeypatch.setattr(there, "gpu", lambda: G[0])
+
+    def sleep(s):
+        now[0], T[0] = now[0] + s, (T[0][0] + 50, T[0][1] + 100)
+    monkeypatch.setattr(there.time, "sleep", sleep)
+    assert there.busy(f) == dict(cpu=50, gpu=50)  # the first look ever: over a second
+    now[0], T[0], G[0] = 1061, (1050, 2100), 80
+    assert there.busy(f) == dict(cpu=86, gpu=60)  # since the first look: 950 of 1100
+    now[0], T[0] = 1100, (5, 10)  # started anew
+    assert there.busy(f)["cpu"] == 50
+
+
+def test_the_real_numbers_of_this_machine():
+    a = there.ticks()
+    assert a and 0 < a[0] < a[1]
+    m = there.memory()
+    assert m is None if os.name == "nt" else 0 < m[0] < m[1] < 2000
 
 
 def test_report_says_when_a_runner_is_gone(machine):

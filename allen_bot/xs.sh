@@ -43,10 +43,10 @@ final_gate() {  # the finished net against the real match, always (D126); here i
 }
 if [ "${GATE_ONLY:-0}" = 1 ]; then : "${PREFLIGHT:=stop}"; final_gate; exit 0; fi
 { echo "commit $(cat allen_bot/COMMIT 2>/dev/null || git rev-parse --short HEAD) dirty=$(git status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ')"
-  echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; echo "fast paths $(python -W ignore -c 'from allen_bot import fastnet, fastpath; print(fastpath.available(), "nets", fastnet.available())' 2>&1 | tail -1)"; date; } > "$D/manifest.txt"
+  echo "host $(hostname) $(uname -sm)"; echo "arenas $ALLEN_ARENAS"; echo "pool $POOL $POOLW"; [ "${ARGS_ONLY:-0}" = 1 ] || echo "fast paths $(python -W ignore -c 'from allen_bot import fastnet, fastpath; print(fastpath.available(), "nets", fastnet.available())' 2>&1 | tail -1)"; date; } > "$D/manifest.txt"
 rm -f "$D/STOPPED.txt" "$D/preflight.txt"
 # never on slow code: older than the newest speedup this machine has seen, or without the Rust paths (speedups.py; ALLEN_OLD_CODE=1: on purpose)
-if ! old=$(python -W ignore -m allen_bot.speedups check 2>&1); then echo "$old" | tail -1 | tee "$D/STOPPED.txt"; exit 4; fi
+if [ "${ARGS_ONLY:-0}" != 1 ] && ! old=$(python -W ignore -m allen_bot.speedups check 2>&1); then echo "$old" | tail -1 | tee "$D/STOPPED.txt"; exit 4; fi
 # D257: from scratch .90 was ahead of .95 with three seeds of three; a run that goes on from a net was not tested and keeps .95
 [[ -n "${INIT:-}" || " ${EXTRA:-} " == *" --init "* ]] && : "${LAMBDA:=0.95}" || : "${LAMBDA:=0.80}"
 # shellcheck disable=SC2206
@@ -65,12 +65,16 @@ if [ -z "${OLD_INPUTS:-}" ]; then
   ARGS=("${A[@]}")
 else echo "inputs: NOT the standard ones: $OLD_INPUTS" | tee -a "$D/manifest.txt"; fi
 [ "${ARGS_ONLY:-0}" = 1 ] && { printf '%s\n' ARGS "${ARGS[@]}"; exit 0; }
+if [ "${LOOK:-0}" = 1 ]; then ALLEN_LOOK=1 CUDA_VISIBLE_DEVICES="" python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1; exit $?; fi  # do they fit together? Seconds, and no place in the line (Speed 12)
 # D126: PREFLIGHT=stop (default) | warn (say it, go on: for a control that is meant to do badly) | off
 : "${PREFLIGHT:=stop}"
-if [ "$PREFLIGHT" != off ]; then
-  p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check
-  if [ $rc -ne 0 ] && [ "$PREFLIGHT" = stop ]; then echo "preflight before the run: exit $rc" > "$D/STOPPED.txt"; exit 4; fi
-fi
+before() { local p rc; p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.preflight before "$D" --procs "$p" -- "${ARGS[@]}"; rc=$?; done_with check; return $rc; }
+looking=""  # Speed 11: a check that only warns goes on beside the training. It stood in front of it: 4 minutes at the median, with a place for a training free on the PC
+checked() { [ -z "$looking" ] || { wait "$looking"; looking=""; }; }  # the check after the run waits for it: both write preflight.txt and take the same place
+trap '[ -z "$looking" ] || { pkill -P "$looking"; kill "$looking"; } 2> /dev/null' EXIT
+if [ "$PREFLIGHT" = stop ]; then
+  before || { echo "preflight before the run: exit $?" > "$D/STOPPED.txt"; exit 4; }
+elif [ "$PREFLIGHT" != off ]; then before & looking=$!; fi
 [ "$(uname)" = Darwin ] && bash allen_bot/battery.sh wait  # the laptop: on the charger or above 50% (Allen, 2026-12-30)
 turn train -- "${ARGS[@]}" > /dev/null
 python -m allen_bot.train_ppo "${ARGS[@]}" > "$D/train.log" 2>&1 &
@@ -80,6 +84,7 @@ pid=$!
 wait $pid; rc=$?; done_with train; echo "train rc=$rc"
 [ -f "$D/STOPPED.txt" ] && { echo "stopped by the preflight: $(cat "$D/STOPPED.txt")"; exit 3; }
 [ $rc -ne 0 ] && { tail -5 "$D/train.log"; exit $rc; }
+checked
 if [ "${SKIP_EVAL:-0}" = "1" ]; then  # the finished net against the real match, always (D126); here it only reports
   [ "${GATE_LATER:-0}" = 1 ] || final_gate
   exit 0
