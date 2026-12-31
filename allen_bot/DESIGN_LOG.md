@@ -5321,6 +5321,9 @@ Allen: "how can we force exploration even more?", literature first, then "ok".
 - ANALYSIS, fairly sure: with a walk under way the 17 walks counted as one choice, also for the entropy bonus. So the spread of directions was paid in about one walking decision of eight, and the net settled early. A test of "explore in stretches" with the pay for exploring cut is not a fair one. Also seen: a learning rate about 1.6 times higher, because the KL is averaged with decisions that cannot move.
 **Second try, one change:** the entropy bonus counts all 53 moves at every decision. Two held nets, seeds 7 and 8, against the same plain ones (their code path is unchanged), 6M, the same rounds.
 **Mark, before the run:** the mean against the practice bots above 85.6, or held walking is closed. Cause check: entropy as if free at least .4, else the change did not do what it is for.
+**Second try: out, held walking is closed.** HE_7 83.9, HE_8 76.6 against the practice bots, mean 80.3 (needed 85.6), as low as the first try. Exam 55.7 and 45.7 (mean 50.7, plain 52.9). Gates passed. The cause check passed: entropy as if free .83 and .94, more than the plain nets (.67, .56).
+So with too little trying and with a lot of it the held nets end 5 behind. ANALYSIS, not tested: what is left is the hold itself while learning. A held net picks a direction in one walking decision of eight, so it gets fewer lessons about walking from the same steps, and each of them is judged together with .26 s of walking on. Longer exploration in space did not make up for that. At 6M only; nothing here says how 20M would end, but the rule was to stop.
+`--move-hold` with the menu stays in the code, unused.
 
 ## D256 (2026-12-30): the two "many dashes, up close" boxes, with the recipe of D250 (row 145; Allen: "go")
 **Recipe:** a start that already makes some of these kills, enemies against whom the pay comes in (counted first), a price only below that pay, then the marks.
