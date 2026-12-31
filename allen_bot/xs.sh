@@ -26,7 +26,7 @@ else
 fi
 : "${POOL:=$D73 mickbot}" "${POOLW:=--pool-weights 0.001 1}" "${GATE_OPP:=mickbot}"
 export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2 RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"  # one simulator thread per worker (was 16 on the PC): same rounds, 14% less CPU
-export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}"
+export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}" ALLEN_KEPT="${ALLEN_KEPT:-1}"  # Speed 14: the route tables of the maps from the disk (goals.kept)
 D=runs/xs/$NAME; [ "${ARGS_ONLY:-0}" = 1 ] && { D=$(mktemp -d); trap 'rm -rf "$D"' EXIT; }; mkdir -p "$D"
 # One line for all sessions (trainq.py): a check waits for the check before it, a training for a free place and free memory. Start all runs at once, they take their turns.
 QUEUE="python3 -I $ROOT/allen_bot/trainq.py"
@@ -37,7 +37,7 @@ turn() {  # train|check [-- the training's arguments: its memory depends on them
 }
 done_with() { $QUEUE give "$1" --pid $$ > /dev/null; }
 final_gate() {  # the finished net against the real match, always (D126); here it only reports. GATE_LATER=1: not in this call; GATE_ONLY=1: nothing else
-  [ "$PREFLIGHT" = off ] || { local p; p=$(turn check); OMP_NUM_THREADS=1 python -m allen_bot.gate "$D/final.pt" mickbot --episodes 400 --procs "$p" > "$D/gate.txt" 2> "$D/gate.err"
+  [ "$PREFLIGHT" = off ] || { local p; p=$(QUEUE_FIRST=1 turn check); OMP_NUM_THREADS=1 python -m allen_bot.gate "$D/final.pt" mickbot --episodes 400 --procs "$p" > "$D/gate.txt" 2> "$D/gate.err"
     done_with check
     { grep '^GATE' "$D/gate.txt" || echo "GATE ERROR: no verdict, see gate.err"; } >> "$D/preflight.txt"; }
 }

@@ -124,7 +124,7 @@ gives its box. A net KEEPS its style while its main weapon is its parent's, with
     "speedup": """bfu speedup [--on laptop|pc] [--folder bfu-NAME] [--check]
 
 Every folder in which a training will still start gets the speedups that came after it was made. Its recipe stays the one it was made with; what trains already goes on as it is.
-A folder that was changed by hand, or on which a speedup does not fit, is left alone and named. --check: only says what fits.
+A folder that was changed by hand, or on which a speedup does not fit, is left alone and named; it still gets the newest rules of the line (trainq.py). --check: only says what fits.
 For this to work a speedup is ONE commit on policy/allen/rl that leaves the results as they are, with LEVEL = N in speedups.py, "## Speed N" in DESIGN_LOG.md and as its last line: Speedup: N""",
     "test": """bfu test [NAME ...] [-k EXPR] [--all] [--full] [--on laptop|pc]
 bfu run SCRIPT.py [ARG ...] [--on laptop|pc]

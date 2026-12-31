@@ -56,7 +56,7 @@ def extras(b, seen: np.ndarray, said: np.ndarray | None = None) -> np.ndarray:
         from allen_bot.recall import DASH_W, GOAL_W, REC_W
         x += ([seen[:, P + REC_W:P + REC_W + DASH_W]] if b.dash_ahead else []) + ([seen[:, -GOAL_W:]] if b.goals_on else [])
     if b.seer is not None:
-        x.append(np.stack([b._ask(r) for r in seen]).astype(F32) if said is None else said)
+        x.append((b._ask(seen[0])[None] if len(seen) == 1 else ask_many(b, seen)).astype(F32) if said is None else said)
     if "actor_enc.style_gate.weight" in b.w:  # D255
         from allen_bot.stylein import style_of
         x.append(np.ascontiguousarray(style_of(seen), F32))
@@ -64,6 +64,19 @@ def extras(b, seen: np.ndarray, said: np.ndarray | None = None) -> np.ndarray:
         from allen_bot.edges import edges_of
         x.append(np.ascontiguousarray(edges_of(seen), F32))
     return np.concatenate(x, -1) if x else np.zeros((len(seen), 0), F32)
+
+
+def ask_many(b, seen: np.ndarray) -> np.ndarray:
+    """AllenBotV2._ask for many rows at once (quickexam.py)"""
+    from allen_bot.features import TOTAL_FEAT_DIM_PATH as P
+    from allen_bot.recall import REC_W
+    from allen_bot.submission_v2 import _gelu_exact
+    s = b.seer
+    y = np.clip((np.concatenate([seen[:, 0:150], seen[:, 326:400], seen[:, P:P + REC_W]], -1) - s["mu"]) / s["sd"], -8, 8)
+    for k in "012":
+        y = y @ s["w" + k].T + s["b" + k]
+        y = _gelu_exact(y) if k != "2" else y
+    return np.concatenate([1 / (1 + np.exp(-y[:, :5])), np.clip(y[:, 5:13], -4, 4), 1 / (1 + np.exp(-y[:, 13:]))], -1)
 
 
 class Fast:

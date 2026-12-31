@@ -4,6 +4,7 @@ import pytest
 import torch
 
 from allen_bot import goals as G
+from allen_bot.nav import PLAYER_R
 from allen_bot.recall import DASH_W, GOAL_W, REC_W, split_rec
 from allen_bot.test_menu import _env
 
@@ -178,3 +179,45 @@ def test_in_bounds_when_the_arena_shrinks(alone):
     from allen_bot.zonenav import ZoneNav
     zn = ZoneNav(e.arena_infos); T = zn._final_box(0, tuple(np.concatenate([c[0] - .5 * wh[0] * (.6, .7), c[0] + .5 * wh[0] * (.6, .7)]))); q = g._stays(0, g.t[0], np.array([*(c[0] - .5 * wh[0] * (.6, .7)), *(c[0] + .5 * wh[0] * (.6, .7))]))
     x = g.t[0].cells[q]; assert len(x) and (x[:, 0] > T[0]).all() and (x[:, 0] < T[2]).all() and (x[:, 1] > T[1]).all() and (x[:, 1] < T[3]).all()
+
+
+def test_kept_tables_are_the_ones_worked_out(env, tmp_path, monkeypatch):
+    """Speed 14: from the disk every number is the same; another map or a broken file is worked out again; the match bot by itself writes nothing"""
+    monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); mi = min(env.arena_infos, key=lambda m: len(m.get("solid_walls") or [])); files = lambda: sorted(tmp_path.iterdir())
+
+    def same(a, b):
+        assert type(a) is type(b)
+        if isinstance(a, np.ndarray):
+            assert a.dtype == b.dtype and np.array_equal(a, b)
+        elif isinstance(a, (list, tuple)):
+            assert len(a) == len(b) and [same(x, y) for x, y in zip(a, b)] is not None
+        else:
+            assert a == b
+    new, first = G.Routes(mi), G.kept(mi); assert len(files()) == 1
+    with monkeypatch.context() as m:
+        m.setattr(G, "Routes", None); again = G.kept(mi)  # read, not worked out
+    assert again is not first and vars(again).keys() == vars(new).keys()
+    for k, v in vars(new).items():
+        same(v, vars(again)[k]); same(v, vars(first)[k])
+    files()[0].write_bytes(files()[0].read_bytes()[:1000]); same(G.kept(mi).D, new.D); assert len(files()) == 1  # half a file
+    other = {**mi, "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 0.5}}; G.kept(other); assert len(files()) == 2
+    monkeypatch.setattr(G, "FROM_DISK", False); monkeypatch.setattr(G, "_tables", {}); G.table({**mi, "arena_id": "x", "bounds": {**mi["bounds"], "max_x": mi["bounds"]["max_x"] + 1}}); assert len(files()) == 2
+
+
+def test_a_crate_in_the_way_is_the_same_for_one_place_and_for_all(env):
+    """Speed 15: all places at once and only the crates near him, against the formula as it was"""
+    g, seen = np.random.default_rng(4), 0
+    for mi in env.arena_infos:
+        t = G.table(mi, env.goals.body)
+        if not t.crates:
+            continue
+        n = 4000; b = mi["bounds"]; me = np.stack([g.uniform(b["min_x"], b["max_x"], n), g.uniform(b["min_y"], b["max_y"], n)], -1).astype(np.float32)
+        near = g.integers(0, len(t.crates), n); me[::2] = (np.array([t.crates[k][0] for k in near]) + g.normal(0, 1.5, (n, 2)))[::2]  # half of them beside a crate
+        to = (me[:, None] + g.normal(0, 3, (n, G.N_GOALS, 2))).astype(np.float32); to[::7, 0] = me[::7]; pb = (g.random((n, len(mi["breakable_props"]))) < .3).astype(np.float32); want = np.zeros(to.shape[:2], bool)
+        for k in range(G.N_GOALS):
+            v = to[:, k] - me; l = np.linalg.norm(v, axis=-1); u = v / np.maximum(l, 1e-6)[:, None]
+            for c, r, j in t.crates:
+                w = c - me; along = (w * u).sum(-1); side = np.abs(w[:, 0] * u[:, 1] - w[:, 1] * u[:, 0])
+                want[:, k] |= (along > -0.2) & (along < np.minimum(2.0, l) + r) & (side < r + 0.9 * PLAYER_R) & ~(pb[:, j] > 0.5) & (l > 1e-3)
+        assert np.array_equal(t.crate_ahead(me, to, pb), want) and np.array_equal(t.crate_ahead(me, to[:, 3], pb), want[:, 3]); seen += int(want.sum())
+    assert seen > 1000

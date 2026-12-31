@@ -5665,7 +5665,7 @@ button different in 6,011 ticks. Tests: `test_fastbot.py`, `test_fastedge.py`, `
 | more than 5 s without its disc | 67, 89, 43 | 53, 38, 41 | a third fewer (the mark: half); in % of the throws 4.1 -> 2.9, -1.2 +- .3 |
 | 3 s or more on one spot meanwhile | 18, 27, 7 | 8, 2, 5 | -12 +- 6 |
 | wins | 84, 83, 78% | 84, 73, 78% | -3.7 +- 3.6 points: can't tell |
-On the 144 rounds alone: 33 -> 23 waits, 6 -> 2 stands, wins -2.8 +- 6.1. So it does what it should, less strongly than hoped, and nobody can say that it wins. The plan's own exam was not in yet when this was written.
+On the 144 rounds alone: 33 -> 23 waits, 6 -> 2 stands, wins -2.8 +- 6.1. So it does what it should, less strongly than hoped, and nobody can say that it wins. The plan's own exam (Ammar, Chiraag, Ian, 480 rounds each, came in later and does not count for the choice): W0 76.0, 75.6, 76.2, W1 77.8, 76.4, 76.5: +1.0 +- 3.5, can't tell either. Up in one exam, down in the other: no sign that it changes how often he wins.
 - **Square against WT_near looked bad for W1** (50 against 81%), picked out of twelve pairs afterwards. 96 fresh rounds a bot: 55, 71, 35 against 67, 62, 78%: -15 +- 11, can't tell. The weakest (W1_3) dies with its disc in the hand, so not by this arrow.
 - **Discs beyond the outer wall of Square** (both arms): the disc lay outside the map 136 times in 576 rounds; in 62 of them he died before he had it again, in 20 the round ended. He pressed recall in 10. In 288 rounds of W0 with recall pressed by force there: inside again in 67 of 101 cases, median .6 s; but wins 64% against 69% without, can't tell. So recall works there, and pressing it always is no cure.
 
@@ -6002,3 +6002,27 @@ The recorded step ends where the step job by job ends, to 1e-4 of the way learne
 **Now:** 1. `pace_now=c`: c times the share is a potential (Ng 1999, as the shaping of the reward): a dash pays or costs at once what it changes in the share, standing without dashes slowly takes it back, and as the round ends all of it is returned. Over a round it always adds up to the same, tested to 1e-4, so there is nothing to farm, which a plain pay per dash was (D268). c = .4, about what the share was worth above. 2. `pace_few` is full to 15 dashes and nothing from 40 (was 20 and 50): the same two RFFO bots would now get .074 and 0 (times the .9 of the box pay in both cases).
 **Test, plan `grid5`** (laptop, 5M): SMCW, DMCW, RFFO, BFFO again, all else as in grid4. The two few-dash bots change in two things, both needed by the numbers above.
 **Marks, before the runs:** the box marks of D266. It works if 3 of 4 have the asked dashes. If a bot has them and loses its weapon, its place or 45% of wins, that box is not a style that works, and I stop trying it.
+
+## Speed 14 (2026-12-31): a check of a minute no longer waits hours behind a scoring job, and router bots read their route tables from the disk (Allen: "do a loop of this to continue reviewing and checking for optimization areas")
+**What took the time:** the last check of a finished training takes 1 to 2 minutes. On the PC W1_3 and CODE_471 waited 96 and 121 minutes for it: a scoring job held the one place for checks from 02:18 to 03:58. On the laptop eight of them waited 11 to 52 minutes behind style checks and the pre-checks of trainings that start much later.
+| | before | now |
+|---|---|---|
+| a finished training's check behind a scoring job of 100 min | up to 100 min | 4 min at most, then beside it, if the memory is there |
+| order of the checks | who came first | finished trainings, trainings to come, scoring jobs (`trainq.py`) |
+| environment of a router bot, in every process: worker, check, test, script (laptop, 6 maps) | 6.9, 7.0 s | 0.7, 0.8 s |
+**The route tables** (`goals.kept`): worked out once a map, then read from `~/.cache/allen_bot` (6 MB a map). The name of the file is the map and the code of `routes.py` and `nav.py`, so changed code or another map is another file; unread ones go after three days. Not for `--body-route` (more code takes part in it), and the match bot by itself still works them out and writes nothing.
+**The same?** 150 decisions of 48 matches with random moves and places: inputs, walking pay and round ends the same to the last bit, worked out or read. `test_kept_tables_are_the_ones_worked_out` compares every table.
+**Tests on the PC take a place in the line of checks** and wait for 2.5 GB (`conftest.py`; `bfu test` there: one place for the whole run). At 03:00 three test runs of mine beside two trainings left .3 GB, and the trainings fell to a tenth to a quarter of their speed.
+**Tests play against the compiled Mick and Juker**, as every training does (`ALLEN_RUST_BOTS=1` in `conftest.py`; `test_rust_bots.py` still holds them against the Python ones).
+`bfu status` now says what a check waits for.
+**A mistake on the way:** the switch for the tables was first called `KEEP`, the name of the head start in `goals.py`, and would have changed which places a bot chooses. `test_only_places_there_are_and_the_head_start` found it.
+
+## Speed 15 (2026-12-31): the last check and the exams of router bots play many rounds at once too, and the places cost a third less in training
+**What took the time:** the quick exam (`quickexam.py`) did not know bots that choose where to walk (`--goals`, `--own-router`, `--seer`, `--dash-ahead`). It said "plays one row at a time", and all their rounds went through the slow match bot, in the last check of every training and in every exam. And in training, `goals.refresh` asked for each of 13 places by itself whether a crate stands in the way.
+| laptop | before | now |
+|---|---|---|
+| last check of a router bot (ROUTER_1, 400 rounds, 4 processes; one run each) | 297 s, 574 s of cores | 126 s, 234 s of cores |
+| the places of 128 players, a decision | 9.6, 9.1 ms | 6.4, 6.3 ms |
+| a step of a training environment of a router bot, 128 matches | 26.3, 26.0 ms | 22.9 ms |
+**The same?** The check plays 48 of its rounds in the real harness as well: 48 of 48 the same, and its verdict is the same as the old way's (.208 against .207). `test_router_bots_play_the_rounds_of_the_harness`: made-up nets with an auto router, a prediction net, dash inputs and a router with a memory, sampled and greedy: winner and length of every round as in the harness. `test_a_crate_in_the_way_is_the_same_for_one_place_and_for_all`: the crate question against the old formula, 4,000 spots a map.
+**What is left in that check:** the 48 rounds in the harness, one at a time in numpy, on purpose: they show that the fast code is right.

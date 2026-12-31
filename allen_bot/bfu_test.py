@@ -103,6 +103,11 @@ def play(j):
             names = re.findall(r"^(?:FAILED|ERROR) (\S+)", o, re.M) or [f"allen_bot/{f}.py"]
             bad.extend(names)
             print(f"{time.time() - t0:4.0f} s  FAILED {', '.join(names)}\n" + "\n".join("        " + x for x in o.strip().splitlines()[-(400 if full else 45):]), flush=True)
+if sys.platform == "linux" and (Path.home() / ".bfu_queue").is_dir() and os.environ.get("ALLEN_QUEUE") != "off":  # Speed 14: on the PC one place in the line for all of them (conftest.py)
+    from allen_bot import trainq
+    try: trainq.take("check", "tests", os.getpid(), total=1, gb=2.5)
+    except TypeError: pass  # code from before
+    os.environ["BFU_TESTS_IN_LINE"] = "1"
 with ThreadPoolExecutor(procs) as P: list(P.map(one, jobs))
 if not expr and not any("::" in f for f in files):
     try: now = json.loads(book.read_text())
