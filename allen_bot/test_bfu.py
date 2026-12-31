@@ -157,6 +157,8 @@ def test_a_plan_knows_its_runs_speed_and_end(machine, monkeypatch):
     """what the page and the status show is worked out here, once"""
     machine("bfu-p", "A_1", step=6_000_000, age=100, final__pt="x")
     machine("bfu-p", "A_2", step=2_000_000, pid=100)
+    f = there.SRC / "bfu-p/runs/xs/A_2/metrics.jsonl"
+    f.write_text(json.dumps({"step": 2_000_000, "sps": 1000.0, "opp/win": [None, .5, 1.0]}) + "\n")  # one he has not met yet
     machine("bfu-x", "HALT_1", step=1_000_000, pid=300)
     q = there.queue()
     ps = q.processes()
@@ -166,7 +168,7 @@ def test_a_plan_knows_its_runs_speed_and_end(machine, monkeypatch):
                                            runs={"A_1": dict(arm="A", state="done"), "A_2": dict(arm="A", state="in line"), "A_3": dict(arm="A", state="in line")}))
     r = there.report()
     p, now = r["plans"][0], time.time()
-    assert {n: x["state"] for n, x in p["now"].items()} == dict(A_1="done", A_2="trains", A_3="waits") and p["size"] == 6_000_000
+    assert {n: x["state"] for n, x in p["now"].items()} == dict(A_1="done", A_2="trains", A_3="waits") and p["size"] == 6_000_000 and p["now"]["A_2"]["win"] == 75
     assert r["speed"] == p["now"]["A_2"]["sps"] == 1000 and next(x for x in r["runs"] if x["name"] == "HALT_1")["sps"] == 0  # a halted one makes no speed
     usual = there.load(there.RUNS / "machine/speed.json")["sps"]
     assert p["now"]["A_3"]["ends"] - now == pytest.approx(90 + 6e6 / usual, abs=5)  # one place is free

@@ -87,6 +87,7 @@ def test_a_machine_that_sleeps_keeps_its_jobs_and_finished_ones_stay_for_good():
     assert K["a"]["state"] == "running" and K["a"]["unseen"] == NOW + 600 and K["d"]["state"] == "done"
     t = B.page(state(K, laptop="asleep"))
     assert "No answer right now" in t and "last seen" in t
+    assert "a Claude session has to fix that" in B.page(state(K, laptop="laptop: Traceback ... TypeError"))
     assert "unseen" not in A.jobs(r, {}, K, NOW + 900)["a"]
     L = A.jobs({"laptop": rep(), "pc": rep()}, {}, K, NOW + 9e6)
     assert set(L) == {"d"} and L["d"]["at"] == NOW - 7000

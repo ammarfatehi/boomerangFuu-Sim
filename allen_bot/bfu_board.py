@@ -133,7 +133,7 @@ def page(S: dict) -> str:
     def machine(m: str, name: str) -> str:
         r, w = ([j for j in js if j["machine"] == m] for js in (run, wait))
         x = S["machines"].get(m)
-        off = tiles(x) if isinstance(x, dict) else "<p class=bad>No answer right now: asleep or offline. Below is how it was last seen.</p>"
+        off = tiles(x) if isinstance(x, dict) else f"<p class=bad>{'No answer right now: asleep or offline' if 'asleep' in str(x) or 'no answer' in str(x) or not x else 'Asking it went wrong, a Claude session has to fix that'}. Below is how it was last seen.</p>"
         return (f"<div><h2>{name}</h2><div class=d>{till(end(r + w), 'Everything here is')}</div>{off}<h3>Running ({len(r)})</h3>{''.join(map(card, r)) or '<p class=d>Nothing is running.</p>'}"
                 f"<h3>Waiting in line ({len(w)})</h3>{''.join(map(card, w)) or '<p class=d>Nothing is waiting.</p>'}</div>")
     bad, done = part("problem"), sorted(part("done"), key=lambda j: -j["at"])[:KEEP]

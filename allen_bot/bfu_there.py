@@ -169,7 +169,7 @@ def forecast(q, r: dict, now: float) -> None:
         p["size"] = p.get("stop_at") or p.get("steps") or max([x["total"] for x in r["runs"] if x["folder"] == folder], default=0)
         for i, (n, k) in enumerate((p.get("runs") or {}).items()):
             x, last = live.get((folder, n)), numbers(SRC / folder / "runs/xs" / n) or {}
-            step, w, size = max(last.get("step", 0), (x or {}).get("step", 0)), last.get("opp/win"), p["size"] or (x or {}).get("total", 0)
+            step, w, size = max(last.get("step", 0), (x or {}).get("step", 0)), [v for v in last.get("opp/win") or [] if v is not None], p["size"] or (x or {}).get("total", 0)
             s = k["state"]
             if s not in ("done", "cut", "failed"):
                 s = "stopped" if not p["alive"] else "waits" if not x else ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if size and step >= .98 * size else "waits"
