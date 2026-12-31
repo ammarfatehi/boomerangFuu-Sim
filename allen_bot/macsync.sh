@@ -6,7 +6,7 @@
 set -eu; cd "$(dirname "$0")/.."; d=$1
 [ -z "$(git status --porcelain -uno -- allen_bot)" ] || { echo "commit first:"; git status --short -uno -- allen_bot; exit 1; }
 ssh laptop "pgrep -fl 'src/$d/|runs/xs' | grep -c 'src/$d/' || true; mkdir -p ~/src/$d"
-git -c core.autocrlf=false archive HEAD allen_bot | ssh laptop "tar -xf - -C ~/src/$d && find ~/src/$d/allen_bot -type f \( -name '*.py' -o -name '*.sh' \) -exec perl -pi -e 's/\r\$//' {} +"
+git -c core.autocrlf=false archive --format=tar.gz HEAD allen_bot | ssh laptop "tar -xzf - -C ~/src/$d && find ~/src/$d/allen_bot -type f \( -name '*.py' -o -name '*.sh' \) -exec perl -pi -e 's/\r\$//' {} +"
 # Practice and controls use the MickBot of 3570d78, which is in the simulator built there; the newer one (e7f9e90, ported too) is stronger and would be another opponent.
 git show 3570d78:allen_bot/mickbot.py | tr -d '\r' | ssh laptop "cat > ~/src/$d/allen_bot/mickbot.py"
 git rev-parse --short HEAD | tr -d '\r' | ssh laptop "cat > ~/src/$d/allen_bot/COMMIT"
@@ -17,7 +17,7 @@ ssh laptop "cd ~/src/$d; tr -d '\r' | while read h f; do [ \"\$(tr -d '\r' < \$f
 T=$(mktemp -d); mkdir "$T/new"; git -c core.autocrlf=false archive HEAD sim_core bfu_sim data tournament training pyproject.toml | tar -xf - -C "$T/new"
 h() { git show $1:sim_core/src/allen_mick.rs | tr -d '\r' | grep -A1 '^const SOURCE_SHA256' | tail -1; }  # the MickBot above has this sum; the ported rules are the same in both (pcsync.sh does this too)
 git show HEAD:sim_core/src/allen_mick.rs | tr -d '\r' | sed "s|^$(h HEAD)\$|$(h 3570d78)|" > "$T/new/sim_core/src/allen_mick.rs"
-tar -cf - -C "$T/new" . | ssh laptop "rm -rf ~/src/$d/.new && mkdir -p ~/src/$d/.new && tar -xf - -C ~/src/$d/.new"; rm -rf "$T"
+tar -czf - -C "$T/new" . | ssh laptop "rm -rf ~/src/$d/.new && mkdir -p ~/src/$d/.new && tar -xzf - -C ~/src/$d/.new"; rm -rf "$T"
 tr -d '\r' <<'M' | ssh laptop bash -s "$d"
 set -e; cd ~/src/$1; source ~/src/bfu-train/.venv/bin/activate; find .new/sim_core .new/pyproject.toml -type f \( -name '*.rs' -o -name '*.toml' -o -name '*.lock' \) -exec perl -pi -e 's/\r$//' {} +
 for x in data tournament training pyproject.toml bfu_sim; do [ -e $x ] || cp -R .new/$x .; done
