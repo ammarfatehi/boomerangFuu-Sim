@@ -1,6 +1,7 @@
 """`bfu play NET`: Allen plays against a net a few minutes after asking for it (TOOLS.md). Two halves in this file:
 
   play()                       on the PC: finds the net, brings it and the bot's code to the machine with the game, halts the trainings there, opens Chrome
+  add()                        the same for several bots and without the halt: into the list, no more (bfu add)
   python bfu_play.py seat J    on the machine with the game, in the game's folder: makes the bot out of net and code, tries it in real rounds, puts it at the top of the list of bots
 
 The bot gets a package name of its own (alw_1_3f2a9c_bot): two bots whose package is called allen_bot load each other's code (2026-12-28)."""
@@ -19,6 +20,8 @@ from pathlib import Path
 
 GAME = {"laptop": "~/src/bfu-play", "pc": "C:/Users/Allen/src/bfu-bots"}
 URL = "http://localhost:8765/?mode=playtest"
+FRIENDS = {"ammar": "donut", "chiraag": "avocado", "ian": "ice_cream"}  # the submitted bots, by folder, and the character each plays
+WHERE = ("~/bfu-field", "C:/Users/Allen/src/bfu-release/submissions")  # their folders, on the laptop and the PC
 SLOW = 8.0  # ms a decision takes at the median; the game gives 16.7 to both players and itself
 LIST = r"""
 for f in ~/src/*/nets/x/NAME.pt ~/src/*/nets/NAME.pt ~/src/*/nets/*/NAME.pt ~/src/*/runs/xs/NAME/final.pt; do [ -f "$f" ] && echo "$( (sha256sum "$f" 2>/dev/null || shasum -a 256 "$f") | cut -c1-12) $(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f") $f"; done | sort -u
@@ -68,6 +71,37 @@ def play(a, B) -> int:
         if halted:
             say(f"no game, so the trainings go on ({B.there(m, 'resume')} processes)")
         raise
+
+
+def add(a, B) -> int:
+    """Every bot on its own: one that does not work leaves the others in the list."""
+    from argparse import Namespace
+    m, bad = a.on, 0
+    B.put(m, "~/.bfu/seat/bfu_play.py", Path(__file__).read_bytes().replace(b"\r\n", b"\n"))
+    for bot in a.bots:
+        name, _, net = bot.rpartition("=")
+        try:
+            if net.lower() in FRIENDS:
+                py = f"source {B.VENV[m]}/bin/activate && PYTHONPATH=. OMP_NUM_THREADS=1 python" if m == "laptop" else None
+                if py:
+                    r = B.on(m, f"cd {GAME[m]} && {py} -W ignore ~/.bfu/seat/bfu_play.py friend {net.lower()}", t=400)
+                else:
+                    r = subprocess.run([f"{GAME[m]}/.venv/Scripts/python.exe", "-W", "ignore", str(Path.home() / ".bfu/seat/bfu_play.py"), "friend", net.lower()], cwd=GAME[m], capture_output=True, timeout=400, env={**os.environ, "PYTHONPATH": GAME[m]})
+                try:
+                    x = json.loads(B.text(r).strip().splitlines()[-1])
+                except (ValueError, IndexError):
+                    raise B.Bad((B.text(r) + r.stderr.decode(errors="replace")).strip()[-700:]) from None
+                if x["problems"]:
+                    raise B.Bad("; ".join(x["problems"]))
+                print(f"ADDED \"{x['name']}\": won {x['won']} of {x['rounds']} rounds against a simple bot, {x['ms']} ms a decision", flush=True)
+            else:
+                bad += play(Namespace(net=net, name=name or None, on=m, character=a.character, no_open=True, no_pause=True, no_register=False, done=False), B)
+        except (B.Bad, subprocess.TimeoutExpired) as e:
+            bad += 1
+            print(f"NOT ADDED {bot}: {e}", flush=True)
+    server(m, B, lambda s: print(s, flush=True))
+    print("in the list now: " + ", ".join(b["name"] for b in json.loads(web(m, "api/bots", B)).get("bots", []) if b.get("source") != "built-in"))
+    return min(bad, 1)
 
 
 def sit(a, B, m: str, src: str, path: str, label: str, key: str, data: bytes, say) -> int:
@@ -188,14 +222,8 @@ def seat(j: dict) -> dict:
     e = dict(id=key, character=j["character"], name=f"Allen: {j['label']}", spec=f"{out.as_posix()}/{pack}/submission_v2.py:AllenBotV2", path=out.as_posix(), kwargs=dict(weights_path=npz.as_posix(), greedy=False),
              note=f"{j['source']}, code {j['commit']}, bfu play {time.strftime('%Y-%m-%d')}")
     # tried where it was built, before anything the game uses is replaced
-    trial = {**e, "spec": f"{new.as_posix()}/submission_v2.py:AllenBotV2", "path": tmp.as_posix(), "kwargs": dict(weights_path=part.as_posix(), greedy=False)}
-    reg = tmp / "bots.json"
-    reg.write_text(json.dumps({"bots": [trial]}), encoding="utf-8")
-    r = subprocess.run([sys.executable, "-W", "ignore", __file__, "rounds", key], env={**os.environ, "BFU_BOTS": str(reg)}, capture_output=True, text=True, timeout=200)
-    try:
-        x = json.loads(r.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        raise SystemExit((r.stdout + r.stderr)[-900:]) from None
+    tried = {**e, "spec": f"{new.as_posix()}/submission_v2.py:AllenBotV2", "path": tmp.as_posix(), "kwargs": dict(weights_path=part.as_posix(), greedy=False)}
+    x = trial(tried, tmp / "bots.json")
     f = home / "bots.json"
     d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"bots": []}
     x.update(name=e["name"], others=any(b["id"] != key for b in d["bots"]))
@@ -204,15 +232,49 @@ def seat(j: dict) -> dict:
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir(exist_ok=True)
         shutil.move(str(new), str(out / pack))
-        if f.exists():
-            shutil.copy(f, home / "bots.json.bak-bfu")
-        d["bots"] = [e, *(b for b in d["bots"] if b["id"] != key)]
-        f.with_suffix(".part").write_text(json.dumps(d, indent=1), encoding="utf-8")
-        os.replace(f.with_suffix(".part"), f)
+        register(e, top=True)
     part.unlink(missing_ok=True)
     shutil.rmtree(tmp, ignore_errors=True)
     Path(os.path.expanduser(j["net"])).unlink()
     return x
+
+
+def register(e: dict, top: bool) -> None:
+    """Into ~/.bfu/bots.json, in the place of the bot with this id. The first of the list is the one the game shows, so only a bot to be played now goes there."""
+    f = Path.home() / ".bfu/bots.json"
+    d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"bots": []}
+    if f.exists():
+        shutil.copy(f, f.with_name("bots.json.bak-bfu"))
+    rest = [b for b in d["bots"] if b.get("id") != e["id"]]
+    d["bots"] = [e, *rest] if top else [*rest, e]
+    f.with_suffix(".part").write_text(json.dumps(d, indent=1), encoding="utf-8")
+    os.replace(f.with_suffix(".part"), f)
+
+
+def trial(e: dict, reg: Path) -> dict:
+    """rounds() in a process of its own, with only this bot in the list"""
+    reg.parent.mkdir(parents=True, exist_ok=True)
+    reg.write_text(json.dumps({"bots": [e]}), encoding="utf-8")
+    r = subprocess.run([sys.executable, "-W", "ignore", __file__, "rounds", e["id"]], env={**os.environ, "BFU_BOTS": str(reg)}, capture_output=True, text=True, timeout=200)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise SystemExit((r.stdout + r.stderr)[-900:]) from None
+
+
+def friend(who: str) -> dict:
+    """A submitted bot, played from its own folder just as it was handed in"""
+    d = next((p for w in WHERE if (p := Path(os.path.expanduser(w)) / who / "bot.json").is_file()), None)
+    if d is None:
+        raise SystemExit(f"no submitted bot of {who} in {' or '.join(WHERE)}")
+    j, at = json.loads(d.read_text(encoding="utf-8")), d.parent
+    e = dict(id=f"sub-{who}", character=FRIENDS[who], name=f"{who.capitalize()}: {j['name']}", spec=f"{at.as_posix()}/{j['spec']}", path=at.as_posix(), kwargs={}, note="as submitted for the tournament")
+    reg = Path.home() / f".bfu/seat/try_{who}.json"
+    x = trial(e, reg)
+    reg.unlink()
+    if not x["problems"]:
+        register(e, top=False)
+    return dict(x, name=e["name"])
 
 
 def rounds(key: str) -> dict:
@@ -237,4 +299,4 @@ def rounds(key: str) -> dict:
 if __name__ == "__main__":
     if sys.argv[1] == "watch":
         sys.exit(watch())
-    print(json.dumps(seat(json.loads(sys.argv[2])) if sys.argv[1] == "seat" else rounds(sys.argv[2])))
+    print(json.dumps(seat(json.loads(sys.argv[2])) if sys.argv[1] == "seat" else friend(sys.argv[2]) if sys.argv[1] == "friend" else rounds(sys.argv[2])))

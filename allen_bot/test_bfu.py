@@ -255,6 +255,16 @@ def test_xs_by_hand_says_how_it_is_done():
 
 def test_every_command_has_its_help_and_is_in_the_guide():
     guide = (bfu.HERE / "TOOLS.md")
-    for c in ("start", "status", "wait", "stop", "judge", "play", "log"):
+    for c in ("start", "status", "wait", "stop", "judge", "play", "add", "log"):
         assert f"bfu {c}" in bfu.HELP[c] and f"bfu {c}" in bfu.__doc__
         assert not guide.exists() or f"bfu {c}" in guide.read_text(encoding="utf-8")
+
+
+def test_a_bot_goes_into_the_list_once_and_the_first_stays(tmp_path, monkeypatch):
+    import bfu_play as P
+    monkeypatch.setattr(P.Path, "home", lambda: tmp_path)
+    (tmp_path / ".bfu").mkdir()
+    ids = lambda: [b["id"] for b in json.loads((tmp_path / ".bfu/bots.json").read_text())["bots"]]
+    for e, top in (("best", True), ("sub-ian", False), ("edge", True), ("sub-ian", False)):
+        P.register(dict(id=e, name=e, spec="x:y"), top)
+    assert ids() == ["edge", "best", "sub-ian"] and (tmp_path / ".bfu/bots.json.bak-bfu").exists()
