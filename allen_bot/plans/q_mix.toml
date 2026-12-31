@@ -1,5 +1,7 @@
 name  = "q_mix"
-where = "laptop"
+where = "pc"
+title = "Which practice bots help most"
+about = "Does the bot get better from practice bots unlike each other, and from bots that fight like Ian's?"
 why   = "D273, questions 3 and 4: do unlike bots in the league make the main bot better than alike ones, and does practice against a bot like Ian's help against Ian's?"
 steps = 4_000_000
 test  = ["--pool"]
@@ -10,6 +12,7 @@ practice = 1
 
 [all]
 INIT = "laptop:~/.bfu/league/PC_s55.pt"
+args = "--dash-right"
 
 [score]                             # the three tournament bots (only as the exam) and eight of our kinds that no arm meets
 vs = "ammar,chiraag,ian,~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/CT_many.pt"

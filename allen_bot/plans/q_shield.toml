@@ -1,5 +1,7 @@
 name  = "q_shield"
 where = "laptop"
+title = "Bot that sees shields"
+about = "Does the bot learn to fight a shielded enemy if half of its rounds have shields?"
 why   = "D273, question 6: does the bot learn to play against a shield when half of its rounds have one? In D240 it was one in ten, and it hardly used the input"
 steps = 6_000_000
 test  = ["--shield-input"]
@@ -11,7 +13,7 @@ practice = 1
 
 [all]
 INIT = "laptop:~/src/bfu-ask/PC_s55_shield.pt"   # PC_s55, widen.py shield: plays as before
-args = "--shield-input --shield-rounds 0.5"
+args = "--shield-input --shield-rounds 0.5 --dash-right"
 
 [arms.SHD]
 seeds = [1, 2, 3]

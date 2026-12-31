@@ -1,0 +1,29 @@
+name  = "pull"
+where = "pc"
+title = "Stay close to the old self"
+about = "Does the bot keep its strength against strangers if it is held near its older self while it learns our league?"
+why   = "D275, D249: missed its mark by .1 with two seeds; now three new ones each, on today's recipe"
+steps = 8_000_000
+test  = ["--pull-to", "--pull-coef"]
+cut   = false
+
+[pool]                              # 80% practice, 20% three league bots, as D249
+practice = 1
+"past:laptop:~/.bfu/league/SA_117.pt" = 1
+"past:laptop:~/.bfu/league/SA_118.pt" = 1
+"past:laptop:~/.bfu/league/SA_119.pt" = 1
+
+[all]
+INIT = "laptop:~/.bfu/league/PC_s55.pt"
+args = "--dash-right --pool-live --pool-keep 7 0.8 --pool-keep-as 2 2 0.5 0.5 0.5 2 2"
+
+[score]
+vs = "ammar,chiraag,ian,~/.bfu/league/SA_117.pt,~/.bfu/league/SA_118.pt,~/.bfu/league/SA_119.pt"
+rounds = 240
+
+[arms.FREE]
+seeds = [1, 2, 3]
+
+[arms.PULL]
+seeds = [1, 2, 3]
+args = "--pull-to init --pull-coef 0.2"

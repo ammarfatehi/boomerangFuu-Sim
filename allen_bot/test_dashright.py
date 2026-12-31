@@ -63,8 +63,8 @@ def test_in_training_every_dash_goes_where_the_stick_was():
             last, was = a[:, :2].copy(), a[:, 3] > .5
             return out
         env._buttons = spy
-        for _ in range(500):
-            env.step(np.column_stack([rng.integers(0, 16, 16), *[np.zeros(16, int)] * 3]))
+        for _ in range(900):
+            env.step(np.column_stack([rng.integers(16, 53, 16), *[np.zeros(16, int)] * 3]))
             env.pop_infos()
         share[right] = off / max(n, 1)
         assert n > 30
@@ -82,7 +82,7 @@ def test_fight_inputs_with_the_seat_input():
     mine = [KILL_AT, *range(F0, F0 + 4)] + [OPP_SLICE_START + k * OPP_FEAT_DIM + FIGHT_AT + j for k in range(1, 5) for j in range(4)]
     rest = np.setdiff1d(np.arange(a.obs_dim), mine)
     rng, seen, stuns = np.random.default_rng(1), 0, 0
-    for _ in range(400):
+    for _ in range(800):
         act = np.column_stack([rng.integers(0, 50, 16), *[np.zeros(16, int)] * 3])
         for e in (a, b, c):
             e.step(act)

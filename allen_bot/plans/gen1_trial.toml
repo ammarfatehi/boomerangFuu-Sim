@@ -1,32 +1,33 @@
 name  = "gen1_trial"
 where = "laptop"
-why   = "Allen, 2026-12-31: Gen 1 = every meta bot trained on against the whole league and the flagships, not the tournament bots. First three unlike ones (Edge bot has had its 10M): stronger, and still themselves?"
+title = "Gen 1 trial: three bots"
+about = "Do meta bots get stronger against the whole league and still fight in their own style?"
+why   = "D273, question 2, and the recipe of Gen 1: a bot goes on with the pay it was made with, against everybody in the league and the practice bots, not the tournament bots"
 idea  = 145
-steps = 10_000_000
-test  = ["--bias", "--init"]
-score = false                       # bfu style gen1_trial; the tournament bots are the exam afterwards
+steps = 5_000_000
+test  = ["--bias", "--init", "--reward"]
+cut   = false
+score = false                       # bfu style gen1_trial
 
 [pool]
 league = 1                          # everybody in league.toml and the practice bots
 
 [all]
-NAV = 0
 LAMBDA = 0.95
-PREFLIGHT = "warn"
-args = "--pool-live --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+args = "--pool-live --dash-right"
 drop = ["--foresee"]                # a kill has to pay .5 or more for it
 
-[arms.G1_SLASH]                     # slash, few, close, open
+[arms.G1_SLASH]                     # slash, few, close, wall: WS_pat, the strongest of its box
 seeds = [1]
-INIT = "laptop:~/.bfu/league/SA_118.pt"
-args = "--bias box_slash_close_open=0.9 dash=-0.01"
+INIT = "laptop:~/.bfu/league/WS_pat.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias wall_slash=0.9 dash=-0.01"
 
 [arms.G1_THROW]                     # direct, few, far, open
 seeds = [1]
 INIT = "laptop:~/.bfu/league/GP_far.pt"
-args = "--bias box_direct_far_open=0.9 dash=-0.01"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias discaway_nd=0.9 dash=-0.15"
 
 [arms.G1_RECALL]                    # recall, few, close, open
 seeds = [1]
 INIT = "laptop:~/.bfu/league/RQ_few.pt"
-args = "--bias box_recall_close_open=0.9 dash=-0.01"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias back_kill=0.9 dash=-0.04"
