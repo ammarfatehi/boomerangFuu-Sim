@@ -446,6 +446,8 @@ def show(m: str, r: dict, hours: float) -> str:
     good = [x for x in r["ended"] if x["ok"] and not x["name"].startswith(("TRY_", "SM"))]
     if good:
         out.append(f"  finished in the last {hours:g} h: " + ", ".join(f"{x['name']} {time.strftime('%H:%M', time.localtime(x['at']))}" for x in good[-8:]) + (f" and {len(good) - 8} more" if len(good) > 8 else ""))
+    if early := [x for x in good if x.get("early") and now - x["at"] < 4 * 3600]:
+        out.append("  ended early, on purpose: " + "; ".join(f"{x['name']} {x['early'][:110]}" for x in early[-6:]))
     if bad := [x for x in good if x["check"] and now - x["at"] < 4 * 3600]:
         out.append("  their checks say: " + " / ".join(f"{x['name']}: {re.sub(r'/[^ :]*/', '', x['check'])[:100]}" for x in bad[-3:]))
     if jobs := [j for j in r["jobs"] if j["rc"] not in ("0", "runs")]:

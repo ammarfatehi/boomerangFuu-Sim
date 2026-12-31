@@ -126,6 +126,7 @@ def test_report_finds_what_died_and_what_does_not_move(machine):
     machine("bfu-b", "DEAD_1", step=500_000, age=100, train__log="fine\nRuntimeError: out of memory\n")
     machine("bfu-b", "DONE_1", step=6_000_000, age=100, final__pt="x")
     machine("bfu-b", "WATCH_1", step=6_000_000, age=100, STOPPED__txt="preflight: frozen")
+    machine("bfu-b", "WORSE_1", step=2_000_000, age=100, STOPPED__txt="clearly worse at 2.0M: wins 57.1%")  # a result, no trouble
     machine("bfu-b", "OLD_1", age=3 * 86400, train__log="Error")
     r = there.report()
     go = next(x for x in r["runs"] if x["name"] == "GO_1")
@@ -133,7 +134,8 @@ def test_report_finds_what_died_and_what_does_not_move(machine):
     look = "\n".join(r["look"])
     assert "STUCK_1 (bfu-a) has not moved for 15 min" in look and "DEAD_1 (bfu-b) died: RuntimeError: out of memory" in look and "WATCH_1 (bfu-b) stopped by its checks: preflight: frozen" in look
     assert "GO_1" not in look and "OLD_1" not in look and "DONE_1" not in look
-    assert [x["name"] for x in r["ended"] if x["ok"]] == ["DONE_1"]
+    assert "WORSE_1" not in look and "ended early, on purpose: WORSE_1 clearly worse at 2.0M" in bfu.show("pc", r, 24)
+    assert {x["name"] for x in r["ended"] if x["ok"]} == {"DONE_1", "WORSE_1"}
     assert "DEAD_1" in bfu.show("pc", r, 24)
 
 
@@ -163,6 +165,36 @@ def test_stop_ends_the_plan_and_nothing_else(tmp_path, monkeypatch):
     finally:
         other.kill()
         mine.kill()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="halts processes of the training machines")
+def test_a_game_halts_what_trains_and_only_that_goes_on(tmp_path, monkeypatch):
+    (tmp_path / "allen_bot").mkdir()
+    (tmp_path / "allen_bot/train_ppo.py").write_text("import time; time.sleep(60)")
+    go = lambda: subprocess.Popen([sys.executable, "-m", "allen_bot.train_ppo", "--total", "1", "--out", "x"], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(tmp_path)})
+    runs, long_halted = go(), go()
+    mine = {runs.pid, long_halted.pid}
+    q = there.queue()
+    real = q.processes
+    monkeypatch.setattr(q, "processes", lambda: {p: x for p, x in real().items() if p in mine})  # nobody else's
+    monkeypatch.setattr(there, "queue", lambda: q)
+    monkeypatch.setattr(there, "RUNS", tmp_path / "r")
+    monkeypatch.setattr(there, "empty", lambda: False)
+    halted = lambda p: real()[p][2].startswith(q.PAUSED)
+    try:
+        time.sleep(.5)
+        os.kill(long_halted.pid, 19 if sys.platform != "darwin" else 17)
+        time.sleep(.3)
+        assert there.pause() == [runs.pid]
+        time.sleep(.3)
+        assert halted(runs.pid) and halted(long_halted.pid)
+        assert there.pause() == []  # asked twice: still knows whom to wake
+        assert there.resume() == 1
+        time.sleep(.3)
+        assert not halted(runs.pid) and halted(long_halted.pid)
+    finally:
+        runs.kill()
+        long_halted.kill()
 
 
 def exam(**nets):

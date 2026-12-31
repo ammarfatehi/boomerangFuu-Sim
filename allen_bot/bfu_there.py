@@ -182,9 +182,11 @@ def report(hours: float = 24) -> dict:
             f = [x.stat().st_mtime for x in (d / "metrics.jsonl", d / "STOPPED.txt", d / "manifest.txt", d / "final.pt") if x.exists()]
             if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name):
                 continue  # the last: moved aside by hand
-            ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists()
+            said = " ".join(tail(d / "STOPPED.txt", 300).split())
+            early = said if re.match(r"GOOD|clearly worse", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
+            ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists() or bool(early)
             g = [x for x in tail(d / "preflight.txt", 20000).splitlines() if re.match(r"FAIL |GATE FAIL|.*ERROR", x) and "directions do the same" not in x and "offered in" not in x]  # those two: true of every net with a menu
-            out["ended"].append(dict(name=d.name, folder=d.parents[2].name, ok=ok, at=max(f), why="" if ok else why_ended(d), step=(numbers(d) or {}).get("step", 0), check="; ".join(x[:110] for x in g[-2:])))
+            out["ended"].append(dict(name=d.name, folder=d.parents[2].name, ok=ok, early=early, at=max(f), why="" if ok else why_ended(d), step=(numbers(d) or {}).get("step", 0), check="; ".join(x[:110] for x in g[-2:])))
     out["ended"].sort(key=lambda r: r["at"])
     for f in sorted(RUNS.glob("*.json")):
         p = load(f)

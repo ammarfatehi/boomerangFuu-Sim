@@ -167,7 +167,7 @@ def test_runs_take_turns_and_a_dead_one_frees_its_place(tmp_path):
     """Real processes: two places, four runs started at once, one of them ends without giving its place back."""
     (tmp_path / "run.py").write_text(RUN); log = tmp_path / "log"
     # no trainings of the machine in this line: `python -m allen_bot.train_ppo` of others would take places
-    (tmp_path / "q.py").write_text(HERE.read_text(encoding="utf-8").replace("SETTLE = 90 ", "SETTLE = 0 ").replace("every: float = 5.0", "every: float = 0.1").replace("def strangers(", "def strangers(ps, mine): return []\ndef _unused("))
+    (tmp_path / "q.py").write_text(HERE.read_text(encoding="utf-8").replace("SETTLE = 90 ", "SETTLE = 0 ").replace("every: float = 5.0", "every: float = 0.1").replace("def strangers(", "def strangers(ps, mine): return []\ndef _unused(").replace("def free_gb(", "def free_gb(): return 99.0, 9.0\ndef _unused2("))
     env = {**os.environ, "ALLEN_QUEUE_DIR": str(tmp_path / "q"), "ALLEN_QUEUE_GB": "0", "ALLEN_QUEUE_SLOTS": "2"}; env.pop("ALLEN_QUEUE", None)
     P = [subprocess.Popen([sys.executable, str(tmp_path / "run.py"), str(tmp_path / "q.py"), n, str(log), "3.0"], env=env) for n in ("a", "dies", "c", "d")]  # 3 s: on a busy machine a run was over before the next had started
     try:
