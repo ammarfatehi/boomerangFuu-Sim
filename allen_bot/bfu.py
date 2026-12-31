@@ -479,7 +479,7 @@ def start(a) -> int:
     _jobs().planned(plan)
     run = f"{VENV[m]}/bin/python -I allen_bot/bfu_there.py run plan.json"
     on(m, f"cd {folder} && mkdir -p out && " + (f"(setsid nohup {run} > out/plan.log 2>&1 < /dev/null &)" if m == "pc" else f"(nohup caffeinate -is {run} > out/plan.log 2>&1 < /dev/null &)") + "; sleep 1")
-    say("trials first: every arm for a moment, with its exact settings")
+    say("first a look at every arm, then a short trial of every kind of settings")
     return until_trains(plan, m, a.minutes, say)
 
 

@@ -453,9 +453,22 @@ def critic_grid_of(sd: dict) -> str | None:
     return "actor" if sd["critic_enc.trunk.0.weight"].shape[1] == sd["actor_enc.trunk.0.weight"].shape[1] - _own_inputs(sd) + GOAL_W * ("critic_enc.goals" in sd) else "none"
 
 
+_loaded_next = False  # from_checkpoint sets it: the weights this net starts with are overwritten at once
+
+
+def orthogonal(w: torch.Tensor, std: float = 1.0) -> None:
+    """nn.init.orthogonal_. For a net that is loaded right after: only its dice, so that everything thrown later stays the same, without the sorting out,
+    which was a third of the time to load an opponent (Speed 17; a league has 78, for the trainer and for each of its workers)."""
+    if _loaded_next:
+        with torch.no_grad():
+            w.normal_()
+    else:
+        nn.init.orthogonal_(w, std)
+
+
 def layer(i: int, o: int, std: float = 2.0 ** 0.5) -> nn.Linear:
     lin = nn.Linear(i, o)
-    nn.init.orthogonal_(lin.weight, std)
+    orthogonal(lin.weight, std)
     nn.init.zeros_(lin.bias)
     return lin
 
@@ -986,11 +999,16 @@ class AllenPolicy(nn.Module):
 
     @classmethod
     def from_checkpoint(cls, sd_or_path, obs_dim: int, critic_priv_dim: int = 0, device="cpu", actor_only: bool = False):
-        """D50: build a policy whose width/depth match the checkpoint, then load it."""
+        """D50: build a policy whose width/depth match the checkpoint, then load it. With actor_only its critic is noise: nobody may ask or train it."""
+        global _loaded_next
         sd = torch.load(sd_or_path, map_location=device, weights_only=True) if isinstance(sd_or_path, (str, bytes)) or hasattr(sd_or_path, "__fspath__") else sd_or_path
         cg = (critic_grid_of(sd) if critic_priv_dim > 0 else None) or DEFAULT_CRITIC_GRID
-        pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=cg, oracle_actor=is_oracle(sd),
-                  **arch_from_state_dict(sd)).to(device)
+        _loaded_next = actor_only  # else a critic that the file does not have starts as it always did
+        try:
+            pol = cls(obs_dim=obs_dim, critic_priv_dim=critic_priv_dim, critic_grid=cg, oracle_actor=is_oracle(sd),
+                      **arch_from_state_dict(sd)).to(device)
+        finally:
+            _loaded_next = False
         if actor_only:
             pol.load_actor_state_dict(sd)
         else:

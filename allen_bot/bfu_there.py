@@ -413,7 +413,7 @@ def got(run: str) -> dict:
     return {**{"--" + k.replace("_", "-"): v for k, v in a.items()}, **{k: v for k, v in e.items() if k.startswith("ALLEN_")}}
 
 
-APART = {"--out", "--seed", "--total", "--stop-at", "--init"}  # differ between any two runs, or are looked at by themselves
+APART = {"--out", "--seed", "--total", "--stop-at", "--init", "ALLEN_LOOK"}  # differ between any two runs, or are looked at by themselves
 
 
 def not_the_test(test: list[str], differs: list[str]) -> list[str]:
@@ -444,6 +444,14 @@ def _num(x) -> float | None:
 
 def apart(a: dict, b: dict) -> list[str]:
     return sorted(k for k in {*a, *b} - APART if a.get(k) != b.get(k))
+
+
+def same_kind(r: dict) -> str:
+    """Two runs with the same answer train by the same code: they differ at most in the numbers of pay and learning, the seed and the weights of a start net of the same size.
+    What the look (`Runner.look`) cannot find in one, a trial of the other finds."""
+    f, numbers = Path(os.path.expanduser(r["env"].get("INIT", ""))), ("--bias", "--reward", "--seed", "ENT", "LR", "KL", "LAMBDA", "INIT", "IDEA")
+    kind = {k: "" if k in numbers else str(v) for k, v in {**r["env"], **flags(r["args"])}.items()}
+    return json.dumps([kind, round(f.stat().st_size / 1e5) if f.is_file() else str(f)], sort_keys=True)
 
 
 class Runner:
@@ -513,14 +521,20 @@ class Runner:
         return first
 
     def look(self, want: dict) -> str:
-        """Every arm by its real start, up to the first round, without a place in the line: "" or what is wrong, in seconds. The trials found the same after 8 minutes, most of it waiting (Speed 12)."""
+        """Every arm by its real start, up to the first round, without a place in the line: "" or what is wrong, in seconds. The trials found the same after 8 minutes, most of it waiting (Speed 12).
+        The opponents and the state of the folder are looked at once per kind and pool: the 55 arms of gen 1 loaded the same 78 nets 55 times, 16 minutes (Speed 17)."""
         first = self.kinds()
         self.tell("trial", f"looks whether everything fits together: {', '.join(first)}")
-        names, bad, jobs, todo = {f"TRY_{n}": n for n in first.values()}, [], {}, [f"TRY_{n}" for n in first.values()]
+        names, bad, jobs = {f"TRY_{n}": n for n in first.values()}, [], {}
+        whole, many = {}, 4 if MAC else 2
+        for t, n in names.items():
+            r = self.p["runs"][n]
+            whole.setdefault((same_kind(r), json.dumps(r["pool"], sort_keys=True), r["env"].get("POOL")), t)
+        todo = sorted(names, key=lambda t: t not in whole.values())
         while todo or jobs:
-            while todo and len(jobs) < (4 if MAC else 2):
+            while todo and len(jobs) < many + (todo[0] not in whole.values()):  # one more of the small ones
                 t = todo.pop(0)
-                jobs[t] = self.go(t, self.p["runs"][names[t]], self.p["steps"], LOOK="1", PREFLIGHT="off")
+                jobs[t] = self.go(t, self.p["runs"][names[t]], self.p["steps"], LOOK="1" if t in whole.values() else "2", PREFLIGHT="off")
             time.sleep(.5)
             for t in [t for t, p in jobs.items() if p.poll() is not None]:
                 rc, d = jobs.pop(t).returncode, Path("runs/xs") / t
@@ -531,8 +545,10 @@ class Runner:
         return " / ".join(bad) or self.compare(names)
 
     def trials(self, want: dict) -> str:
-        """A short run of every arm, with its exact settings. "" or what is wrong. Two arms that train the same bot, or differ in something that is not the test, end here."""
-        first = self.kinds()
+        """A short run of every kind of settings: "" or what is wrong. Not of every arm: the look before has built each of them up to its first round and compared them all.
+        Gen 1 (2026-12-31) had 55 arms of 3 kinds: 55 trials, one after the other, would have held up its first run for 70 to 90 minutes."""
+        first = {same_kind(self.p["runs"][n]): n for n in reversed(self.kinds().values())}
+        first = {self.p["runs"][n]["arm"]: n for n in reversed(first.values())}
         self.tell("trial", f"a short run of {len(first)} kind{'s' * (len(first) > 1)}: {', '.join(first)}")
         jobs, bad, names = {}, [], {f"TRY_{n}": n for n in first.values()}
         for t, n in names.items():
@@ -547,7 +563,9 @@ class Runner:
             elif x := not_as_asked(want[names[t]]["flags"], got(t)):
                 bad.append(f"{names[t]} does not train what was asked: " + "; ".join(x))
         self.all_of(jobs, done)
-        return " / ".join(bad) or self.compare(names)
+        for t in names if not bad else ():
+            shutil.rmtree(Path("runs/xs") / t, ignore_errors=True)
+        return " / ".join(bad)
 
     def compare(self, names: dict[str, str]) -> str:
         """What the arms wrote down themselves, {folder: run}: do they differ, and only in the test?"""

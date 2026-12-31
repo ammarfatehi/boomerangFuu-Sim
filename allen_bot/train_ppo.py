@@ -777,7 +777,8 @@ def main() -> None:
     np.random.seed(seed)
     device = torch.device(args.device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"))
     torch.set_num_threads(2)
-    look = os.environ.get("ALLEN_LOOK", "0") == "1"  # Speed 12: only up to the first round, small and without workers: do the settings, the start net and the opponents fit together?
+    look = os.environ.get("ALLEN_LOOK", "0")  # Speed 12: only up to the first round, small and without workers: do the settings, the start net and the opponents fit together?
+    look, met = look in ("1", "2"), look == "2"  # 2: without loading the opponents. Another look with the same ones and the same inputs does that (bfu_there.Runner.look, Speed 17)
     if look:
         device = torch.device("cpu")
 
@@ -1083,7 +1084,9 @@ def main() -> None:
         from allen_bot.snapshot import SnapshotPool
         pool = SnapshotPool(copy.deepcopy(policy), device, max_size=args.snapshot_max, seed=seed)
         if args.pool_ckpts:
-            for ck in args.pool_ckpts:
+            if met:
+                pool.nets = [pool.template] * len(args.pool_ckpts)
+            for ck in args.pool_ckpts if not met else ():
                 from allen_bot.snapshot import pool_member, self_net
                 tmp = self_net(policy.actor_state_dict(), env.obs_dim, device) if ck == "self" else \
                     pool_member(ck, obs_dim=env.obs_dim, device=device)  # D50; D68 'aimbot:1.0' = scripted member

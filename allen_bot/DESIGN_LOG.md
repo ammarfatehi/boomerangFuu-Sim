@@ -6108,3 +6108,20 @@ back to torch's own, without a word. And every step worked out the gradient of t
 The old way against itself, its start weights nudged by a ten-millionth, parts already in update 3 and ends further away (4.6 against 3.1 after 14 updates; the old run had moved 4.3 from its start). `test_metal_lstm.py` has 384 and 512 cells now. No long training was compared for its exam.
 **Tried, no gain:** more sequences side by side (16 or 32 of a small net, 8 of a big one), with the gates one or two at a time to make room: as fast at best, up to 16 times slower.
 **What is left in a step of the big net (133 ms, busy chip):** trunk 37, LSTM 41, gradients of its weights 19, heads 19, the rest 17.
+
+## Speed 17 (2026-12-31): a plan with many arms starts training after minutes, not after an hour and a half (Allen: "even small optimizations in any aspect will save hours or days of my time")
+**What took the time:** gen 1 has 55 arms. Before its first run each was looked at (05:51 to 06:07, 16 minutes) and each got a short trial, one after the other, about 1.6 minutes each: 70 to 90 minutes, and while they ran the PC had little else to do.
+53 of the 55 differ only in the numbers of their pay and in their start net. And every look, every trial, every training loaded the 81 opponents twice, once for the trainer and once in each worker: 17 of the 29 seconds until a training plays.
+| PC | before | now |
+|---|---|---|
+| trials of gen 1 | 55 | 3 |
+| a look at an arm (one at a time, beside a trial) | 20.3 s | 17.8 s for the first of its kind, 10.5 s for the others |
+| loading the 81 opponents, in every process that needs them | 8.2 s | 3.6 s |
+1. **One trial per kind of settings** (`bfu_there.same_kind`). Arms are of one kind when they have the same flags and settings, and differ at most in the numbers of `--bias` and `--reward`, ENT, LR, KL, LAMBDA, the seed and the weights of a start net of the same size. Another flag, or another value of any other one, is another kind and gets its trial.
+The look still builds every arm by its real start, and still compares all of them: what an arm trains with is checked for each, as before. What nobody tries any more: whether an arm whose pay alone is new crashes later than its first round. Its own run shows that in its first minute.
+2. **The opponents are looked at once** per kind and pool (`LOOK=2` for the others: no opponents, no second check of the folder).
+3. **An opponent is built without sorting out weights that its file overwrites** (`policy.orthogonal`): the dice are thrown as before, only the matrix work is left out. Its file is read once, not twice.
+**The same?** A small training with the 81 opponents (2 workers, 32 matches, 5 updates), old folder against new: all 129 numbers of its log are identical. `test_loading.py`: the net and every dice thrown after it are the same, for four kinds of nets; a net that is trained, and a critic that its file does not have, still start orthogonal.
+`test_xs.py`: which arms get a trial, and that a trial that breaks still ends the plan.
+**Watch out:** the critic of a net loaded with `actor_only=True` is now plain noise. Nothing in this folder asks it; before it was noise as well, only tidier.
+**What is left of a start (29 s before, on a free PC):** 6 s until the workers are there, 2 s for the net, 4 s for the first recording on the card, and the opponents twice, one after the other.

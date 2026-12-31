@@ -103,9 +103,10 @@ def pool_member(ck: str, **kw):
     ck = ck.removeprefix("past:")
     styled = ck.startswith("style:")  # D133: a net that plays a new style every round (allen_bot/styles.py)
     from allen_bot.policy import ckpt_has_rec
-    if "obs_dim" in kw and ckpt_has_rec(torch.load(ck.removeprefix("style:"), map_location="cpu", weights_only=True)):  # D142
+    sd = torch.load(ck.removeprefix("style:"), map_location="cpu", weights_only=True)
+    if "obs_dim" in kw and ckpt_has_rec(sd):  # D142
         kw["obs_dim"] += REC_W
-    net = AllenPolicy.from_checkpoint(ck.removeprefix("style:"), actor_only=True, **kw)
+    net = AllenPolicy.from_checkpoint(sd, actor_only=True, **kw)
     net.styled = styled
     net.draws = past
     return net

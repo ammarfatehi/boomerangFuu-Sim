@@ -24,7 +24,8 @@ class Core(nn.Module):
         super().__init__()
         self.w = w
         self.lstm, self.out = nn.LSTM(hidden, w), nn.Linear(w, hidden)
-        nn.init.orthogonal_(self.lstm.weight_hh_l0)
+        from allen_bot.policy import orthogonal
+        orthogonal(self.lstm.weight_hh_l0)
         nn.init.xavier_uniform_(self.lstm.weight_ih_l0)
         for b in (self.lstm.bias_ih_l0, self.lstm.bias_hh_l0):
             nn.init.zeros_(b)

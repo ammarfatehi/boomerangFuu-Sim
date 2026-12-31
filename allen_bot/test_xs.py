@@ -81,13 +81,40 @@ def test_a_plan_that_does_not_fit_ends_before_its_trials(tmp_path, monkeypatch):
         d = tmp_path / "runs/xs" / name; d.mkdir(parents=True, exist_ok=True)
         (d / "train.log").write_text("train_ppo.py: error: unrecognized arguments: --lrr\n")
         if wrote.get(name):
-            (d / "args.json").write_text(json.dumps(wrote[name]))
+            (d / "args.json").write_text(json.dumps({**wrote[name], "env_vars": {"ALLEN_LOOK": more["LOOK"]}}))  # the whole look and the light one are not two settings
         return subprocess.Popen(["true" if wrote.get(name) else "false"])
     monkeypatch.setattr(T.Runner, "go", go)
     want = {n: dict(flags={"--ent": "0.01"}, missing=[], error="") for n in plan["runs"]}
     look = lambda a, b: (wrote.update(TRY_A_1=a, TRY_B_1=b), T.Runner(plan).look(want))[1]
-    assert look(dict(ent=.01, lr=1), dict(ent=.01, lr=2)) == "" and [n for n, _ in asked] == ["TRY_A_1", "TRY_B_1"] and all(m == dict(LOOK="1", PREFLIGHT="off") for _, m in asked)
+    assert look(dict(ent=.01, lr=1), dict(ent=.01, lr=2)) == "" and [n for n, _ in asked] == ["TRY_A_1", "TRY_B_1"] and [m for _, m in asked] == [dict(LOOK=k, PREFLIGHT="off") for k in "12"]  # the opponents of both are the same: loaded once
     assert "same settings" in look(dict(ent=.01, lr=1), dict(ent=.01, lr=1))
     assert "more than the test: --gamma" in look(dict(ent=.01, lr=1, gamma=1), dict(ent=.01, lr=2, gamma=2))
     assert "does not train what was asked: --ent" in look(dict(ent=.02, lr=1), dict(ent=.01, lr=2))
     shutil.rmtree(tmp_path / "runs"); assert "B_1 cannot start (exit 1): died: train_ppo.py: error: unrecognized arguments" in look(dict(ent=.01, lr=1), None)
+
+
+def test_one_trial_for_every_kind_of_settings(tmp_path, monkeypatch):
+    """Gen 1 had 55 arms that differ in pay and start net: 55 trials one after the other, 70 to 90 minutes before its first run. Arms with another flag, another value of one or a net of another size still get their own."""
+    from allen_bot import bfu_there as T
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(T, "RUNS", tmp_path); monkeypatch.setattr(T.time, "sleep", lambda s: None)
+    for n, size in (("a", 1000), ("b", 1000), ("big", 900_000)):
+        (tmp_path / f"{n}.pt").write_bytes(b"x" * size)
+    arms = dict(A=(["--bias", "dash=1"], "a", {}), B=(["--bias", "dash=2"], "b", dict(LR="1e-4")), C=(["--bias", "dash=2", "--hold"], "a", {}), D=([], "a", {}), E=(["--bias", "dash=1"], "big", {}),
+                F=(["--bias", "dash=1", "--lstm", "128"], "a", {}), G=(["--bias", "dash=1", "--lstm", "256"], "a", {}), H=(["--bias", "dash=1"], "a", dict(EPOCHS=3)))
+    runs = {f"{a}_{s}": dict(arm=a, seed=s, args=["--seed", str(s), *x], env={"LR": "3e-4", "EPOCHS": 2, "INIT": str(tmp_path / f"{f}.pt"), **e}, pool={}) for a, (x, f, e) in arms.items() for s in (1, 2)}
+    tried = []
+
+    def go(self, name, run, total, **more):
+        tried.append(name)
+        d = tmp_path / "runs/xs" / name; d.mkdir(parents=True, exist_ok=True)
+        if name not in breaks:
+            (d / "final.pt").write_text("x")
+        (d / "args.json").write_text("{}")
+        return subprocess.Popen(["true"])
+    monkeypatch.setattr(T.Runner, "go", go)
+    want = {n: dict(flags={}, missing=[], error="") for n in runs}
+    r = T.Runner(dict(name="p", steps=9, test=[], trial=5, runs=runs))
+    breaks = ()
+    assert r.trials(want) == "" and tried == [f"TRY_{a}_1" for a in "ACDEFGH"] and not list((tmp_path / "runs/xs").iterdir())
+    breaks = ("TRY_E_1",)
+    assert "the trial of E_1 failed" in r.trials(want)
