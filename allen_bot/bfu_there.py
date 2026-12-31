@@ -183,7 +183,7 @@ def forecast(q, r: dict, now: float) -> None:
         if k not in mine:
             s = ("paused" if x.get("halted") else "trains") if x["state"] == "trains" else "last check" if x["total"] and x["step"] >= .98 * x["total"] else "waits"
             line.append(dict(folder=k[0], name=k[1], size=x["total"], state=s, step=x["step"], sps=x["sps"], since=x["since"], first=x.get("first"), asked=x.get("asked", now)))
-    seen = sorted(x["sps"] for x in line if x["state"] == "trains" and x["sps"] > 500)
+    seen = sorted(x["sps"] for x in line if x["state"] == "trains" and x["sps"] > 500 and x["step"] >= q.WARM)
     r["speed"] = sum(x["sps"] for x in line if x["state"] == "trains")
     f = RUNS / "machine/speed.json"
     usual = load(f).get("sps") or SPEED
@@ -294,8 +294,8 @@ def report(hours: float = 24) -> dict:
     for d in SRC.glob("*/runs/xs/*/"):
         with contextlib.suppress(OSError):
             f = [x.stat().st_mtime for x in (d / "metrics.jsonl", d / "STOPPED.txt", d / "manifest.txt", d / "final.pt") if x.exists()]
-            if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name) or d.parents[2].name.startswith("bfu-test-"):
-                continue  # the last two: moved aside by hand, a folder of `bfu test`
+            if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name) or d.parents[2].name.startswith("bfu-test-") or "everything fits together" in tail(d / "train.log", 300):
+                continue  # the last three: moved aside by hand, a folder of `bfu test`, a look before the trials (Speed 12)
             said = " ".join(tail(d / "STOPPED.txt", 300).split())
             early = said if re.match(r"GOOD|clearly worse", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
             ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists() or bool(early)

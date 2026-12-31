@@ -249,6 +249,12 @@ def test_the_line_is_played_forward():
     assert e["A2"] == 690 + 1200 + 90 and e["C1"] == 1890 + 1200 + 90 and e["A3"] == 1980 + 1200 + 90 and (e["E2"], e["E1"], e["F"]) == (90, 180, None)
 
 
+def test_a_training_that_warms_up_is_no_measure():
+    L = [dict(folder="a", name="A", size=6_000_000, state="trains", step=30_000, sps=450)]
+    q.play(L, 0.0, 5000.0)
+    assert L[0]["ends"] == 5_970_000 / 5000 + 90
+
+
 def test_pace_is_the_speed_now(tmp_path):
     """not the mean since the start, which the file has, and which a halt spoils for hours"""
     d = tmp_path / "runs/xs/R1"; d.mkdir(parents=True)

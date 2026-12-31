@@ -141,13 +141,14 @@ def test_report_finds_what_died_and_what_does_not_move(machine):
     machine("bfu-b", "DONE_1", step=6_000_000, age=100, final__pt="x")
     machine("bfu-b", "WATCH_1", step=6_000_000, age=100, STOPPED__txt="preflight: frozen")
     machine("bfu-b", "WORSE_1", step=2_000_000, age=100, STOPPED__txt="clearly worse at 2.0M: wins 57.1%")  # a result, no trouble
+    machine("bfu-b", "TRY_LOOK_1", age=100, train__log="everything fits together\n")  # it only looked, nothing died
     machine("bfu-b", "OLD_1", age=3 * 86400, train__log="Error")
     r = there.report()
     go = next(x for x in r["runs"] if x["name"] == "GO_1")
     assert (go["step"], go["total"], round((go["ends"] - time.time() - 90) / 60)) == (2_000_000, 6_000_000, 67)  # up to its stop, not its schedule
     look = "\n".join(r["look"])
     assert "STUCK_1 (bfu-a) has not moved for 15 min" in look and "DEAD_1 (bfu-b) died: RuntimeError: out of memory" in look and "WATCH_1 (bfu-b) stopped by its checks: preflight: frozen" in look
-    assert "GO_1" not in look and "OLD_1" not in look and "DONE_1" not in look
+    assert "LOOK_1" not in look and "GO_1" not in look and "OLD_1" not in look and "DONE_1" not in look
     assert "WORSE_1" not in look and "ended early, on purpose: WORSE_1 clearly worse at 2.0M" in bfu.show("pc", r, 24)
     assert {x["name"] for x in r["ended"] if x["ok"]} == {"DONE_1", "WORSE_1"}
     assert "DEAD_1" in bfu.show("pc", r, 24)
