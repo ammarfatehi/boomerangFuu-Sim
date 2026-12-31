@@ -277,6 +277,15 @@ def test_judge_words_and_refusals():
         bfu.table(S, {"A": ["A_1"], "C": ["C_1"]})
 
 
+def test_against_bots_of_the_league_the_runs_say_how_much_is_luck():
+    """bigbatch (D288): 8.6 points between arms whose own runs lie 13 apart were called "worse, margin 5.0" """
+    S = {f"{n} vs {o}": {"win": w / 100, "rounds": 240, "first": 0} for n, ws in dict(A_1=50.8, A_2=63.0, A_3=49.9, B_1=38.6, B_2=51.7, B_3=47.7).items() for o, w in zip(("SK_117", "RW_49", "RR_1"), (ws - 9, ws, ws + 9))}
+    arms = {x: [f"{x}_{i}" for i in (1, 2, 3)] for x in "AB"}
+    assert "CAN'T TELL: B is -8.6" in bfu.table(S, arms)
+    same = {k: {**v, "win": {"A": .60, "B": .40}[k[0]]} for k, v in S.items()}
+    assert "WORSE: B is -20.0" in bfu.table(same, arms)
+
+
 @pytest.mark.parametrize("n", [1, 2, 3])
 def test_the_margin_is_honest(n):
     """Pairs of arms without a gap get "can't tell" 19 times of 20, whether this test's nets scatter as in December or half as much again"""

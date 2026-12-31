@@ -100,7 +100,8 @@ Run it in the background (it can take 15 minutes until a run has its turn). Exit
     "judge": """bfu judge PLAN [--score FILE ...]                         the arms of a plan, the first one is what the others are compared with
 bfu judge --score pc:~/src/bfu-res/out/a.json [--score ...] --arm old=ALW_1 --arm new=ALN_1,ALN_2      any score files of quickexam
 
-Two trainings with the same settings end about 2.3 points apart by luck alone (66 runs of 30 kinds, December), and that is in the margin. So one run against one run cannot show a gap under 6.5 points, three against three none under 3.6.""",
+Two trainings with the same settings end about 2.3 points apart by luck alone (66 runs of 30 kinds, December), and that is in the margin. So one run against one run cannot show a gap under 6.5 points, three against three none under 3.6.
+That holds against Ammar, Chiraag and Ian. Against bots of our league equal trainings end much further apart (about 6 to 14 points), so there the runs themselves say most of the margin.""",
     "play": """bfu play NET [--on laptop|pc] [--as NAME] [--character carrot] [--no-open] [--no-pause]
 bfu play --done               the trainings go on at once (else by themselves, 10 minutes after the game was last open)
 
@@ -666,6 +667,8 @@ def stop(a) -> int:
 
 # --------------------------------------------------------------------------------------------------------------- judge
 LUCK, LUCK_ONE, LUCK_DF = 1.9, 3.2, 36  # points between two trainings with the same settings, beyond the luck of the rounds: the mean of three opponents, one opponent (66 runs of 30 kinds, PC and laptop, December 2026)
+OUTSIDE = {"Ammar", "Chiraag", "Ian"}  # they were measured on these
+LEAGUE = 4.1, 9.0, 4  # against bots of our league: 2 to 10 points, another number in every test (D284, D288), so it counts little and the runs at hand say the rest
 
 
 def t95(df: float) -> float:
@@ -674,7 +677,7 @@ def t95(df: float) -> float:
     return z + (z**3 + z) / (4 * df) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * df**2) + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * df**3)
 
 
-def verdict(old: list[dict], new: list[dict], luck: float = LUCK) -> tuple[float, float]:
+def verdict(old: list[dict], new: list[dict], luck: float = LUCK, sure: int = LUCK_DF) -> tuple[float, float]:
     """(gap, margin) in points of two arms; a net is {opponent: (share won, rounds)}"""
     def look(nets):
         w = [100 * sum(x for x, _ in n.values()) / len(n) for n in nets]
@@ -684,8 +687,8 @@ def verdict(old: list[dict], new: list[dict], luck: float = LUCK) -> tuple[float
     (a, ra, sa, na), (b, rb, sb, nb) = look(old), look(new)
     df = na + nb - 2
     seen = max(0.0, (sa + sb) / df - (ra + rb) / 2) if df else 0.0
-    var = (LUCK_DF * luck**2 + df * seen) / (LUCK_DF + df)  # what December's pairs say and what these runs say, by their numbers
-    return b - a, t95(LUCK_DF + df) * math.sqrt((var + ra) / na + (var + rb) / nb)
+    var = (sure * luck**2 + df * seen) / (sure + df)  # what December's pairs say and what these runs say, by their numbers
+    return b - a, t95(sure + df) * math.sqrt((var + ra) / na + (var + rb) / nb)
 
 
 def table(S: dict[str, dict], arms: dict[str, list[str]]) -> str:
@@ -713,16 +716,17 @@ def table(S: dict[str, dict], arms: dict[str, list[str]]) -> str:
         if len(ns) > 1:
             out.append(row(f"= {arm}", [f"{100 * sum(nets[n][o]['win'] for n in ns) / len(ns):.0f}" for o in opp] + [f"{100 * sum(nets[n][o]['win'] for n in ns for o in opp) / len(opp) / len(ns):.1f}"]))
     first, *rest = arms
+    all_, one, sure = (LUCK, LUCK_ONE, LUCK_DF) if set(opp) <= OUTSIDE else LEAGUE
     for arm in rest:
         x, y = get(arms[first]), get(arms[arm])
-        each = [verdict([{o: n[o]} for n in x], [{o: n[o]} for n in y], LUCK_ONE) for o in opp]
-        gap, pm = verdict(x, y, LUCK if len(opp) > 1 else LUCK_ONE)
+        each = [verdict([{o: n[o]} for n in x], [{o: n[o]} for n in y], one, sure) for o in opp]
+        gap, pm = verdict(x, y, all_ if len(opp) > 1 else one, sure)
         out.append(row(f"{arm} - {first}", [f"{g:+.0f} ±{e:.0f}" for g, e in each] + [f"{gap:+.1f} ±{pm:.1f}"]))
         word = "CAN'T TELL" if abs(gap) <= pm else "BETTER" if gap > 0 else "WORSE"
         n = min(len(x), len(y))
         more = ""
         if word == "CAN'T TELL":
-            need = next((k for k in range(n + 1, 40) if verdict((x * k)[:k], (y * k)[:k])[1] < max(abs(gap), 2)), None)
+            need = next((k for k in range(n + 1, 40) if verdict((x * k)[:k], (y * k)[:k], all_ if len(opp) > 1 else one, sure)[1] < max(abs(gap), 2)), None)
             more = f" With this many runs only a gap above {pm:.1f} would show" + (f"; for one of {max(abs(gap), 2):.1f} it takes about {need} runs of each" if need else "") + "."
         out.append(f"{word}: {arm} is {gap:+.1f} points against {first}, margin ±{pm:.1f} ({len(x)} against {len(y)} runs).{more}")
         if word == "CAN'T TELL" and (o := [f"{o} {g:+.0f} ±{e:.0f}" for o, (g, e) in zip(opp, each) if abs(g) > e]):
