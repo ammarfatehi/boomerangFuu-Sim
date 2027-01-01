@@ -55,6 +55,16 @@ def test_a_run_with_very_many_games_has_the_machine_for_itself(monkeypatch):
     assert nexts([ticket(4, "run", total=150_000), big(1)]) == [1]
 
 
+def test_two_wide_nets_do_not_share_the_card(monkeypatch):
+    monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False)
+    monkeypatch.setattr(q.sys, "platform", "linux"); assert q.wide(["--arch", "768", "64", "128", "2"]) and not q.wide(["--arch", "256", "64", "128", "2"]) and not q.wide(["--envs", "384"])
+    monkeypatch.setattr(q.sys, "platform", "darwin"); assert not q.wide(["--arch", "768", "64", "128", "2"])
+    w = lambda *a, **k: {**ticket(*a, **k), "wide": True}
+    assert nexts([w(9, "run"), w(1)]) == [] and "fit on the card" in q.turn(w(1), [w(9, "run"), w(1)], {}, 1000.0, (9.0, 3.0))[1]
+    assert nexts([w(9, "run"), w(1, t=1), ticket(2, t=2)]) == [2] and nexts([ticket(9, "run"), w(1, t=1), ticket(2, t=2)]) == [1]
+    assert nexts([w(9, "run"), w(4, total=150_000)]) == [4] and nexts([w(4, "run", total=150_000), w(1)]) == [1]  # a trial is short
+
+
 def test_a_trial_does_not_wait_for_a_long_run_to_end(monkeypatch):
     monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False)
     full, a = [ticket(8, "run"), ticket(9, "run")], ticket(1, t=1)

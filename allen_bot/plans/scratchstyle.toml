@@ -1,5 +1,5 @@
 name  = "scratchstyle"
-where = "pc"
+where = "laptop"                    # two 4x nets do not fit on the desktop's card
 title = "Told the enemy's playstyle, from scratch"
 about = "The 4x flagship, but it is told three numbers that say how the enemy plays. Last time this was put into a finished bot and did not help."
 why   = "Allen, 2026-12-31: 'Let's do all 3 experiments from scratch.' D294: flag4x plus --opp-style (the autoencoder's 3 numbers of 16 habits, of today's 79 opponents) and four more move heads, nothing else changed; the controls are flag4x and flag4xb"
@@ -15,7 +15,7 @@ without = ["flag2", "flag4x", "flag4xb"]   # the same 79 opponents as flag4x
 
 [all]
 NAV  = 0                            # the navigator pays for the way
-args = "--arch 768 64 128 2 --lstm 384 --opp-style /home/alljiang/src/d294rec/codes.npz --style-heads 4 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+args = "--arch 768 64 128 2 --lstm 384 --opp-style /Users/alljiang/src/d294rec/mac/codes.npz --style-heads 4 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
 
 [score]
 vs = "ammar,chiraag,ian"

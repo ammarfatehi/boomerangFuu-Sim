@@ -111,6 +111,13 @@ def whole(args: list[str]) -> bool:
     return g.isdigit() and int(g) > 1024
 
 
+def wide(args: list[str]) -> bool:
+    """The 4x net (a trunk of 768) takes about 5 GB of the desktop's card, which has 10: two of them waited ten times as long for it and made 4,500 steps a second together, one alone 5,000 to 5,600
+    (D294). Beside a smaller net it is fine (8.2 GB, 7,400 together). The laptop's card uses the machine's own memory."""
+    a = args[args.index("--arch") + 1] if "--arch" in args[:-1] else ""
+    return sys.platform == "linux" and a.isdigit() and int(a) >= 768
+
+
 def own_args() -> list[str]:
     """An xs.sh from before this passes no arguments, but its settings are in the environment."""
     return ["--workers", os.environ.get("WORKERS", "6"), "--pool-ckpts", *os.environ.get("POOL", "").split()]
@@ -234,6 +241,10 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
         return 0, "running: " + ", ".join([t["name"] for t in run] + [x[2] for x in other])
     if not trial and (big := [t["name"] for t in run if t["total"] > TRIAL and (me.get("whole") or t.get("whole"))] + [x[2] for x in other if me.get("whole")]):
         return 0, f"running: {', '.join(big)}, and one of the two needs the machine for itself"
+    if not trial and (big := [t["name"] for t in run if t["total"] > TRIAL and t.get("wide")]):
+        if me.get("wide"):
+            return 0, f"running: {', '.join(big)}, and two nets of this size do not fit on the card"
+        wait = [t for t in wait if t["total"] <= TRIAL or not t.get("wide")]  # a smaller one goes past them
     first = min(wait, key=lambda t: (t["total"] > TRIAL, not t["first"], sum(r["folder"] == t["folder"] for r in run), t["t"]))
     if first["pid"] != me["pid"]:
         return 0, f"{first['name']} is next"
@@ -265,7 +276,7 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     if kind == "train":
         args = args or own_args()
         me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
-        me |= {"whole": True} if whole(args) else {}
+        me |= ({"whole": True} if whole(args) else {}) | ({"wide": True} if wide(args) else {})
     with locked():
         save(me)
     told = None
