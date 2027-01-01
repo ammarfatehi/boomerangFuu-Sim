@@ -5,6 +5,7 @@ about = "Do we just need far more training? Flagship 3 goes on to 300M steps, se
 why   = "D306, row 216: SAME_12 goes on from 40M, whole state, same recipe and same 88 opponents. Only the length is new"
 idea  = 216
 steps = 300_000_000
+more  = "it goes on from a finished one, whole state (RESUME)"
 cut   = false                       # D306 says when it stops
 score = false                       # D306: strangers, outside bots, league, on the way too
 
