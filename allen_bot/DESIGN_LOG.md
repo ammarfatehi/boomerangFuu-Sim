@@ -7208,6 +7208,24 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 3. Under in the mean: out. Then time is not the reason, and the next question is whether these bots teach anything new (AURORA, D296: the flagships are nearly one opponent).
 4. Shown: Gen 2 (trained on, so no proof), the league of 72 (has SAME's own opponents), and both against F3G_2 at 20M.
 
+**Result (11:49): a trade, no mark fits; nothing goes in.** The net made of the last three saves, as `bfu judge` scores (`av5.sh`), 480 rounds a pair; strangers and league with a draw half. STRONG did play what was asked: 58% of its games against Gen 2 and the big nets, SAME 11%.
+| | four strangers | outside bots | Ammar | Chiraag | Self-play A |
+|---|---|---|---|---|---|
+| F3G_2, 20M | 50.1 | 71.3 | 84.6 | 66.5 | 62.9 |
+| SAME, 25M | 52.0, 51.7 | 73.8, 75.1 | 86.2, 88.5 | 71.5, 71.5 | 63.7, 65.4 |
+| STRONG, 25M | 55.2, 55.3 | 72.8, 73.2 | 81.5, 83.1 | 68.5, 70.2 | 68.3, 66.2 |
+
+- STRONG against SAME: strangers +3.4, outside -1.5, mean +1.0. Mark 1 asks for 4.4, mark 2 for both looks above, mark 3 for a mean under 0: the marks forgot this case, so **cannot tell**, and the recipe stays.
+- The single saves say the same (strangers +4.1, outside -1.9); the league of 72 is level (72.9 and 73.1, F3G_2 70.6).
+- ANALYSIS, medium: the strangers are big nets made by nearly the recipe of the five sparring partners (D296), so part of +3.4 is knowing that family. What STRONG loses is Ammar, whose bot plays like MickBot (Allen), and MickBot and Juker sit in the practice half. FWR (no half) lost in the same place, 76 and 83 at Ammar.
+- **Not asked, and the clearer finding: 5M more steps helped both arms.** SAME +3.1 outside and +1.8 at strangers, STRONG +1.6 and +5.2; league +2.4. One start net and two copies each, so still close to luck. 20M was called enough for comparing recipes, 40M for a net to keep (D245); Allen asked on Jan 1 whether the flagship from nothing was ended too early.
+
+**Next, plans `long40` (laptop) and `long40b` (PC): all four go on from 25M to 40M, whole state.** One copy of each arm on each machine.
+**Marks, before the runs** (blended 38, 39 and 40M, the two looks above, same seeds):
+1. Longer helps: the mean of all four over both looks 2.2 or more above their own 25M: flagships train 40M. Under 1: 25M is enough. Between: 40M only for the net that is handed in (D245, as now).
+2. STRONG against SAME, mean of both looks: 4.4 or more, and neither look more than 2 under: in. Less than 2 either way: out, the half stays as the simpler recipe. Between: the one that is ahead, as "more likely good than bad".
+3. Not picked by the outside bots alone: they stay a test.
+
 
 ## Speed 38 (2027-01-01): flagships on the PC: the opponents' nets run side by side on the card, and two flagships with small batches train at once
 **What took the time:** flagships with the 4x net. Alone on the PC one makes 7,800 steps/s now (two measurements, settings of F4X_3, the first 300,000 steps), on the laptop 4,400 (F3G_2 alone there), so a flagship of 20M is 43 minutes on the PC and 76 on the laptop. More workers on the PC bring nothing (6: 7,826 and 7,735, 8: 8,099, 12: 7,910): the card is the limit, two thirds of a round of play are its answers. An answer was eight small jobs one after the other: our net .5 ms, the router .7, six kinds of opponents 4.5 together, each too small to fill the card.

@@ -1,0 +1,50 @@
+name  = "long40"
+where = "laptop"
+title = "Flagship 3, on to 40M steps"
+about = "Was 20M too short? Both kinds of flagship 3, as before and with more time on strong bots, train twice as long."
+why   = "D300: 5M more steps helped both arms of plan strong, +3.1 and +1.6 at the outside bots. Whole state of its runs at 25M"
+idea  = 211
+steps = 40_000_000
+test  = ["--pool", "--pool-keep"]
+cut   = false
+score = false                       # D300: strangers, outside bots, league
+
+[pool]
+practice = 1
+
+[all]
+RESUME = 1                          # the runs of plan strong at 25M, from bfu-strong
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --dash-right --nav-pay 0.25"
+
+[arms.SAME]
+title = "As before"
+seeds = [11]
+args = "--pool-keep 7 0.5"
+[arms.SAME.pool]
+league = 1
+without = ["flag3g"]
+
+[arms.STRONG]
+title = "Three quarters of the time on strong bots"
+seeds = [11]
+args = "--pool-keep 7 0.25"
+[arms.STRONG.pool]
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+"past:laptop:~/.bfu/league/flag2g.pt" = 1
+"past:laptop:~/.bfu/league/G2_BMFO.pt" = 1
+"past:laptop:~/.bfu/league/G2_CR_many.pt" = 1
+"past:laptop:~/.bfu/league/G2_DMCO.pt" = 1
+"past:laptop:~/.bfu/league/G2_DMFW.pt" = 1
+"past:laptop:~/.bfu/league/G2_GA_far.pt" = 1
+"past:laptop:~/.bfu/league/G2_MFCO.pt" = 1
+"past:laptop:~/.bfu/league/G2_SA_118.pt" = 1
+"past:laptop:~/.bfu/league/G2_SA_119.pt" = 1
+"past:laptop:~/.bfu/league/G2_SMCO.pt" = 1
+"past:laptop:~/.bfu/league/G2_ST_far.pt" = 1
+"past:laptop:~/.bfu/league/G2_WS_pat.pt" = 1
+"past:laptop:~/.bfu/league/G2_WT_far.pt" = 1
+"past:laptop:~/.bfu/league/G2_WT_near.pt" = 1
