@@ -6968,6 +6968,13 @@ FWR_3 is ahead against those it trained with and behind against strangers. The s
 **S_slash, the first style bot from scratch (04:12): keeps its style, misses the mark for strength.** Mean of 18, 19 and 20M: 89% of its kills against PC_s55 by slash, 20 dashes a minute, all from close, so its box; but it wins 11% against PC_s55 (mark: 45), 23% against the four foes of `boxes.py`, where PC_s55 itself has 16%. So 3 of 3 is out of reach.
 How it loses: PC_s55 beats it 86% with 68% straight throws, from afar in two kills of three; GP_far 73%, nearly all straight throws. SA_118 (also a slasher, holder of the box) only 56%, but that one beats PC_s55, whom it was trained against alone. ANALYSIS, medium: it has not learned to get past a thrower.
 
+In the league (72 bots, 12 rounds a pair) S_slash wins 39.9, SA_118 44.2, WS_pat 57.5, G1_RW_52 57.6. So it is not far from the holder of its box; the mark against PC_s55 alone was hard on it, as SA_118 was made to beat just that one. The mark was written before and stays as it is.
+
+**S_direct and S_map stopped (04:29, at 15 and 10M). The test is over: 0 of 3 pass, style bots do not come from scratch with this recipe.** Two causes, both in the logs:
+- **S_direct never finds its kill.** It threw .24 times a round at 1M, .01 to .02 from 2M to 14M. The averaged net of 7 to 9M: 68 of 69 own kills by slash, none by a straight throw, 1 dash a minute. A far throw almost never hits at first, a slash does, and the extra pay comes only with the kill. That is D280 again: no pay can teach what never happens.
+- **S_map froze.** Entropy .17 at .7M, .02 at 2.1M, 0.00 from 3.4M on, with the learning rate going up to .003; wins 47% at 4M, then 12 to 16%. That is the runaway of D290, and from scratch the plan had no `--lr-max`. It was over 10% wins, so the stop rule as written did not ask for it; stopped because a net with entropy 0 tries nothing any more.
+- For a style from scratch one would first need a bot that throws or pushes already, and that is what the holders of the boxes are. So Gen 2 starts from finished bots, and the pairs below are not needed.
+
 **The rest of Gen 1, plan `gen1b`** (PC, 5M each, 13 bots, written before its results): so that the PC does not stand still, and because it is the fair comparison. Each starts from the bot that holds the box in Gen 0, with the pay of section 2 (`pace_now`), the half for the practice bots and `--lr-max .001` (D292). Gen 1 had none of the three. The first three are the boxes of S_slash, S_direct and S_map: same pay, same league, only the start (and 20M against 5M) differs.
 - **Style kept:** `bfu style gen1b`, mean of the last three saves, as in D289.
 - **Into the league:** the rules of D289 as they stand (fresh rounds, 5 points).
