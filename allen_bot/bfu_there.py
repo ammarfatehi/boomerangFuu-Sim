@@ -388,7 +388,7 @@ def surroundings(run: dict) -> dict[str, str]:
     return e
 
 
-KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH OLD_INPUTS ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE LOOK").split()
+KNOBS = ("POOL POOLW INIT ENVS WORKERS T MB EPOCHS CRITIC_EXTRA ENT LR KL LAMBDA PUSH OLD_INPUTS ARENAS EXTRA GATE_OPP SKIP_EVAL GATE_N GATE_WARN PREFLIGHT NAV IDEA D73 GATE_LATER GATE_ONLY QUEUE_FIRST LEAGUE LOOK RESUME").split()
 
 
 def files_missing(run: dict) -> list[str]:
@@ -595,6 +595,8 @@ class Runner:
         for n in self.p["runs"]:
             if n not in todo:
                 self.s["runs"][n].update(state="cut", why=out[n]) if n in out else self.s["runs"][n].update(state="done")
+        if lost := [n for n, r in todo.items() if str(r["env"].get("RESUME", "0")) == "1" and not (Path("runs/xs") / n / "resume.pt").exists()]:  # xs.sh would start from nothing and say nothing
+            return self.fail(f"RESUME = 1, but there is no runs/xs/{lost[0]}/resume.pt here to go on from")
         if todo and (bad := self.look(want)):
             return self.fail(bad)
         if todo and self.p["trial"] and (bad := self.trials(want)):

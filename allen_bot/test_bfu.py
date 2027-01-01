@@ -436,6 +436,18 @@ def test_the_best_of_several_goes_on_alone(tmp_path, monkeypatch):
     went.clear(); assert there.Runner(q).run() == 0 and not went
 
 
+def test_a_run_goes_on_from_elsewhere_only_if_its_state_is_there(tmp_path, monkeypatch):
+    p = plan(all={"RESUME": 1}); assert there.surroundings(p["runs"]["L90_7"])["RESUME"] == "1"
+    monkeypatch.setenv("RESUME", "1"); assert "RESUME" not in there.surroundings(plan()["runs"]["L90_7"])
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(there, "RUNS", tmp_path / "r"); (tmp_path / "out").mkdir(); looked = []
+    monkeypatch.setattr(there, "asked", lambda p: {n: dict(missing=[], error="", flags={}) for n in p["runs"]}); monkeypatch.setattr(there.Runner, "look", lambda s, w: looked.append(1) or "stop here")
+    monkeypatch.setattr(there, "queue", lambda: type("Q", (), dict(processes=staticmethod(lambda: {os.getpid(): (1, 0.0, "x")})))); q = {**json.loads(json.dumps(p)), "cut": False}
+    r = there.Runner(q); assert r.run() != 0 and "resume.pt" in r.s["say"] and not looked
+    for n in q["runs"]:
+        (tmp_path / "runs/xs" / n).mkdir(parents=True); (tmp_path / "runs/xs" / n / "resume.pt").write_text("x")
+    there.Runner(q).run(); assert looked
+
+
 def test_too_many_games_for_the_pc_are_refused():
     with pytest.raises(bfu.Bad, match="12 GB"):
         plan(where="pc", all={"ENVS": 1536})

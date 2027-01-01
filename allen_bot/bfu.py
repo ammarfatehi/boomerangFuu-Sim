@@ -77,6 +77,7 @@ HELP = {
   args = "--lstm 256"                 # arguments of train_ppo
   drop = ["--foresee"]                # arguments of the recipe that shall not be there
   # INIT = "pc:~/src/.../start.pt", ENT = 0.01: any setting of xs.sh, in capitals
+  # RESUME = 1: goes on where a run of another folder or machine stopped (D291). First `bfu start PLAN --check`, then put its resume.pt and metrics.jsonl, without final.pt, into runs/xs/ARM_SEED of the new folder, then start
 
   # more = "L85 +5.1, margin 8.0: close, and it decides the recipe"     # only when seeds are added: 2 seeds an arm come first (see below)
   [arms.L90]                          # the first arm is the one the others are compared with. Its runs: L90_7, L90_8
