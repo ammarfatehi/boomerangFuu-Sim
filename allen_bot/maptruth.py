@@ -102,6 +102,24 @@ class MapTruth:
         if fast:
             from allen_bot.fastpath import attach
             attach(self.walls), attach(self.outer), attach(self.edge)
+        self.rust = self._rust()
+
+    def _rust(self):
+        """Speed 33: `rays` in Rust, where the three maps are"""
+        from allen_bot.rustcore import core
+        maps = [x.fast for x in (self.outer, self.walls, self.edge)]
+        if any(f is None or f.sync is None for f in maps) or not hasattr(core(), "AllenTruth"):
+            return None
+
+        def piece(s):
+            if s["type"] == "polygon":
+                return "polygon", [float(p[k]) for p in s["vertices"] for k in "xy"]
+            if s["type"] == "circle":
+                return "circle", [float(s[k]) for k in ("cx", "cy", "radius")]
+            a = s.get("angle_rad", 0.0)
+            return "obb", [float(x) for x in (s["cx"], s["cy"], np.cos(a), np.sin(a), s["half_w"], s["half_h"])]
+        floors = [[piece(s) for s in mi["floor_shapes"] if s.get("type") in ("polygon", "circle", "obb")] if w else None for mi, w in zip(self.infos, self.wet)]
+        return core().AllenTruth([(f.core, f.sync) for f in maps], self.mid, self.half, np.ascontiguousarray(self.diag, F32), floors, DIRS, CRACK, self.still)
 
     def _far(self, live: LiveMap, rows, x, k, reach) -> np.ndarray:
         """How far from x[rows] in the directions k until something stands there; reach if nothing does."""
@@ -110,6 +128,9 @@ class MapTruth:
 
     def rays(self, ai: np.ndarray, raw: np.ndarray, mw: np.ndarray, pb: np.ndarray, on: np.ndarray | None = None) -> np.ndarray:
         """Map index (M,), raw obs (M, 269), gate centres (M, W, 2), broken pots (M, P), rows that count (M,) -> their rays (M, 32) as they should be; other rows as they are."""
+        if self.rust is not None:
+            c = np.ascontiguousarray
+            return self.rust.rays(c(ai, np.int64), c(raw, F32), RAYS.start, c(mw, F32), c(pb, F32), None if on is None else c(on, bool))
         out = np.array(raw[:, RAYS], F32)
         on = out.any(1) if on is None else on & out.any(1)  # a dead player's row is all zeros
         ai = np.asarray(ai, np.int64)

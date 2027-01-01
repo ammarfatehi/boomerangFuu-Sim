@@ -48,6 +48,8 @@ def test_every_call_of_real_play(monkeypatch, arenas, recall, seed):
             live.fast = was
 
     class Both:
+        sync = fast.sync  # test_fastlook.py
+
         def run(self, *a):
             *b, brake, rows, keep, last, discs = a
             n["run"] += 1; n["rows"] += len(rows); n["brake"] += brake is not None; n["discs"] += discs is not None; n["portal"] += int(live.has_portal[live.ai[rows]].sum())

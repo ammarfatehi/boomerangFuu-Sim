@@ -47,16 +47,30 @@ enum Goal {
     Area([i32; 4]),
 }
 
+/// Where to: to a place, or to the cells i0, i1, j0, j1
+#[derive(Clone, Copy)]
+pub(crate) enum To {
+    Place(V2),
+    Area([i64; 4]),
+}
+
+/// The cell he is in, how far it is from each of the 25 around him, and the nearest cell to what he can't pick up from any (else -1)
+pub(crate) struct Walk {
+    at: [i64; 2],
+    f: [f32; WINDOW],
+    pub(crate) near: i64,
+}
+
 type Steps = Box<[(u16, u16)]>; // straight and slanted steps from each cell
 
 #[pyclass]
 pub struct AllenWays {
-    org: Vec<V2>,
-    n: Vec<[i64; 2]>,
+    pub(crate) org: Vec<V2>,
+    pub(crate) n: Vec<[i64; 2]>,
     dots: Vec<[i64; 2]>,
     has: Vec<bool>,
     pub(crate) wet: Py<PyArray4<bool>>,
-    xy: Vec<Vec<f32>>,
+    pub(crate) xy: Vec<Vec<f32>>,
     line: Vec<f64>,
     fine: f64,
     body: f64,
@@ -68,6 +82,8 @@ pub struct AllenWays {
     fresh: HashMap<(u32, Goal), Steps>,
     older: HashMap<(u32, Goal), Steps>,
     searches: usize,
+    spots: Vec<(u32, f64)>, // room to work in
+    goals: Vec<(Goal, f64)>,
 }
 
 /// What `clear` needs of the ground, with the picture of the water at hand.
@@ -85,9 +101,35 @@ impl Ground<'_> {
         self.wet[((a * self.dim[0] + near) * self.dim[1] + x) * self.dim[2] + y]
     }
 
+    /// Ways._next for one: the cell to walk to next -> direction, length of the way, INF = none
+    pub(crate) fn next(&self, w: &Walls, row: usize, a: usize, p: V2, k: &Walk) -> (V2, f32) {
+        let mut s = [INF; WINDOW];
+        let mut v = [[0f32; 2]; WINDOW];
+        let mut d = [0f32; WINDOW];
+        for x in 0..WINDOW {
+            let o = off(x);
+            v[x] = [(0, k.at[0] + o.0), (1, k.at[1] + o.1)].map(|(z, c)| (self.me.org[a][z] as f64 + (c as f64 + 0.5)) as f32 - p[z]);
+            d[x] = length(v[x]);
+            if d[x] > 0.02 {
+                s[x] = k.f[x] + 0.98 * d[x];
+            }
+        }
+        loop {
+            let x = least(&s);
+            if s[x] == INF {
+                return ([0.0; 2], INF);
+            }
+            let to = [v[x][0] / d[x], v[x][1] / d[x]];
+            if self.clear(w, row, a, p, to, d[x]) {
+                return (to, k.f[x] + d[x]);
+            }
+            s[x] = INF;
+        }
+    }
+
     /// Ways.clear for one line
     #[inline]
-    fn clear(&self, w: &Walls, row: usize, a: usize, p: V2, u: V2, far: f32) -> bool {
+    pub(crate) fn clear(&self, w: &Walls, row: usize, a: usize, p: V2, u: V2, far: f32) -> bool {
         if far <= 0.0 {
             return true;
         }
@@ -283,6 +325,41 @@ impl AllenWays {
         best.1 as i64
     }
 
+    /// The cell he is in
+    pub(crate) fn cell(&self, a: usize, p: V2) -> [i64; 2] {
+        [0, 1].map(|x| ((p[x] - self.org[a][x]).floor() as i64).max(0).min(self.n[a][x] - 1))
+    }
+
+    /// Ways.inside
+    pub(crate) fn inside(&mut self, cfg: usize, p: V2, q: [i64; 4]) -> bool {
+        let a = self.cfgs[cfg].a;
+        let ([i, j], ny) = (self.cell(a, p), self.n[a][1]);
+        (q[0] <= i && i <= q[1] && q[2] <= j && j <= q[3]) || self.steps(cfg, Goal::Area(q.map(|x| x as i32)))[(i * ny + j) as usize] == (0, 0)
+    }
+
+    /// Ways._disc: how far it is from the cells around p to there
+    pub(crate) fn toward(&mut self, cfg: usize, p: V2, to: To) -> Walk {
+        let (mut near, at) = (-1, self.cell(self.cfgs[cfg].a, p));
+        let (mut spots, mut goal) = (std::mem::take(&mut self.spots), std::mem::take(&mut self.goals));
+        goal.clear();
+        match to {
+            To::Area(q) => goal.push((Goal::Area(q.map(|x| x as i32)), 0.0)),
+            To::Place(q) => {
+                near = self.goal(cfg, q.map(|x| ((x as f64 * self.grain).round_ties_even() / self.grain) as f32), &mut spots);
+                goal.extend(spots.iter().map(|s| (Goal::Cell(s.0), s.1)));
+            }
+        }
+        let f = self.window(cfg, &goal, at);
+        (self.spots, self.goals) = (spots, goal);
+        Walk { at, f, near }
+    }
+
+    /// What `tell` said about this map with its gates and pots like this; (-1, -1): nothing yet
+    pub(crate) fn state(&self, key: &mut Vec<u32>, a: i64, pb: &[f32], mw: &[f32]) -> (i64, i64) {
+        Self::key(key, a, pb, mw);
+        self.states.get(key).copied().unwrap_or((-1, -1))
+    }
+
     /// The field around him: how far it is from each of the 25 cells
     fn window(&mut self, cfg: usize, goal: &[(Goal, f64)], at: [i64; 2]) -> [f32; WINDOW] {
         let [nx, ny] = self.n[self.cfgs[cfg].a];
@@ -319,7 +396,7 @@ impl AllenWays {
         }
         Ok(Self {
             org: org.into_iter().map(|q| [q.0, q.1]).collect(), n: two(n), dots: two(dots), has, wet, xy, line, fine: sizes.0, body: sizes.1, reach: sizes.2, grain: sizes.3,
-            pics: vec![], cfgs: vec![], states: HashMap::new(), fresh: HashMap::new(), older: HashMap::new(), searches: 0,
+            pics: vec![], cfgs: vec![], states: HashMap::new(), fresh: HashMap::new(), older: HashMap::new(), searches: 0, spots: vec![], goals: vec![],
         })
     }
 
@@ -402,51 +479,16 @@ impl AllenWays {
         if rows.len() != k || me.len() != 2 * k || q.len() != 2 * k || area.len() != 4 * k || cfg.iter().any(|c| *c as usize >= self.cfgs.len()) {
             return Err(shape_error("way"));
         }
-        let mut near = vec![-1i64; k];
-        let (mut spots, mut goal) = (vec![], vec![]);
-        let mut seen = Vec::with_capacity(k);
-        for i in 0..k {
-            let (c, p) = (cfg[i] as usize, at2(me, i));
-            let a = self.cfgs[c].a;
-            goal.clear();
-            if area[4 * i] >= 0 {
-                goal.push((Goal::Area([0, 1, 2, 3].map(|x| area[4 * i + x] as i32)), 0.0));
-            } else {
-                let at = at2(q, i).map(|x| ((x as f64 * self.grain).round_ties_even() / self.grain) as f32);
-                near[i] = self.goal(c, at, &mut spots);
-                goal.extend(spots.iter().map(|s| (Goal::Cell(s.0), s.1)));
-            }
-            let at = [0, 1].map(|x| ((p[x] - self.org[a][x]).floor() as i64).max(0).min(self.n[a][x] - 1));
-            seen.push((at, self.window(c, &goal, at)));
-        }
+        let to = |i: usize| if area[4 * i] >= 0 { To::Area([0, 1, 2, 3].map(|x| area[4 * i + x])) } else { To::Place(at2(q, i)) };
+        let walk: Vec<Walk> = (0..k).map(|i| self.toward(cfg[i] as usize, at2(me, i), to(i))).collect();
         crate::allen_ground!(self, py, g);
-        let (mut u, mut far) = (vec![0f32; 2 * k], vec![INF; k]);
-        for i in 0..k {
-            let (p, a, (at, f)) = (at2(me, i), self.cfgs[cfg[i] as usize].a, &seen[i]);
-            let mut s = [INF; WINDOW];
-            let mut v = [[0f32; 2]; WINDOW];
-            let mut d = [0f32; WINDOW];
-            for x in 0..WINDOW {
-                let o = off(x);
-                v[x] = [(0, at[0] + o.0), (1, at[1] + o.1)].map(|(z, c)| (self.org[a][z] as f64 + (c as f64 + 0.5)) as f32 - p[z]);
-                d[x] = length(v[x]);
-                if d[x] > 0.02 {
-                    s[x] = f[x] + 0.98 * d[x];
-                }
-            }
-            loop {
-                let x = least(&s);
-                if s[x] == INF {
-                    break;
-                }
-                let to = [v[x][0] / d[x], v[x][1] / d[x]];
-                if g.clear(&w, rows[i] as usize, a, p, to, d[x]) {
-                    (u[2 * i], u[2 * i + 1], far[i]) = (to[0], to[1], f[x] + d[x]);
-                    break;
-                }
-                s[x] = INF;
-            }
+        let (mut u, mut far) = (Vec::with_capacity(2 * k), Vec::with_capacity(k));
+        for (i, x) in walk.iter().enumerate() {
+            let (v, f) = g.next(&w, rows[i] as usize, self.cfgs[cfg[i] as usize].a, at2(me, i), x);
+            u.extend(v);
+            far.push(f);
         }
+        let near: Vec<i64> = walk.iter().map(|x| x.near).collect();
         Ok((PyArray1::from_vec(py, u).reshape([k, 2])?, far.into_pyarray(py), near.into_pyarray(py)))
     }
 }

@@ -18,6 +18,11 @@ def available() -> bool:
     return hasattr(core(), "AllenPath")
 
 
+def look() -> bool:
+    """Speed 33 (`sim_core/src/allen_look.rs`): is LiveMap.sync, MapTruth.rays and clocks.settle in Rust wanted?"""
+    return os.environ.get("ALLEN_FAST_LOOK") != "0"
+
+
 class Fast:
     """Belongs to one LiveMap (its `fast`). The map's arrays are changed in place, so Rust sees every sync."""
 
@@ -32,6 +37,11 @@ class Fast:
         if hasattr(self.core, "real"):
             self.core.real(live.real)
         self.falls, self._edge = hasattr(_sim_core, "AllenEdge"), None  # the inputs about falling (pushes.py, edges.py)
+        self.sync = None  # Speed 33: LiveMap.sync
+        if hasattr(_sim_core, "AllenSync") and look():
+            from allen_bot.livemap import FIELDS
+            for f in FIELDS: setattr(live.tmpl, f, np.ascontiguousarray(getattr(live.tmpl, f)))
+            self.sync = _sim_core.AllenSync(live)
         self.slid = DT * np.concatenate([[0.0], np.cumsum(DM ** np.arange(1, PATH + 1))])
         self.slow = np.array([4.5 * (1.0 - 0.817 ** n) for n in range(DISC_HORIZON_TICKS + 1)], np.float64)
 
@@ -97,6 +107,8 @@ def whole_process() -> None:
             made(self, *a, **k)
             attach(self)
         LiveMap.__init__, LiveMap._attached = init, True
+        from allen_bot import clocks
+        clocks.RUST = True
 
 
 def core_class():

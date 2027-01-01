@@ -84,6 +84,7 @@ class Ways:
         self.base, self.gate, self.cfgs, self.goals, self.fields, self.states, self.pics, self.bare = {}, OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict(), OrderedDict(), None
         self.org, self.shape = np.asarray(nav.org, np.float32), np.asarray(nav.shape, np.int64)
         self.core, self.told = None, {}  # the same in Rust, once it is asked for; what it was told
+        self.arrow = None  # bodyroute.put_route in Rust
         self.dots = ((self.shape + 2) / FINE).astype(np.int64)
         self.has = np.array([f is not None for f in self.floors])
         self.wet = np.zeros((len(self.floors), 1 + SHORE, *self.dots.max(0)), bool)
@@ -107,6 +108,17 @@ class Ways:
             org, shape, dots = ([tuple(x) for x in y[:len(self.has)].tolist()] for y in (self.org, self.shape, self.dots))  # a ZoneNav may have more maps than there are floors
             self.core = make is not None and CELL == 1 and SHORE == 2 and make(org, shape, dots, self.has.tolist(), self.wet, [np.ascontiguousarray(x) for x in self.nav.cell_xy[:len(org)]], LINE.tolist(), (FINE, BODY, REACH, float(GRAIN)))
         return self.core or None
+
+    def rust_arrow(self, walls):
+        """Speed 34: AllenArrow, all of bodyroute.put_route for most rows, or None"""
+        if self.rust(walls) is None or os.environ.get("ALLEN_FAST_ARROW") == "0":
+            return None
+        if self.arrow is None:
+            from allen_bot import zonenav as Z
+            make, n = getattr(core(), "AllenArrow", None), len(self.has)
+            self.arrow = make is not None and make(*(np.ascontiguousarray(x[:n], F32) for x in (self.nav.centers, self.nav.half, self.nav.bounds)), [bool(s) for s in self.nav.switches[:n]],
+                                                   dict(final_half=Z.FINAL_HALF, margin=Z.BOX_MARGIN, cap=Z.DIST_CAP, pot=POT, ahead=AHEAD, body=BODY))
+        return self.arrow or None
 
     def _pic(self, k, p: np.ndarray) -> int:
         if k not in self.told:

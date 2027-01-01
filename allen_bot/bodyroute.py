@@ -39,6 +39,25 @@ def put_route(path, obs277, nav, ai, walls, rows, pb, mw) -> np.ndarray:
     if getattr(nav, "ways", None) is None:
         nav.ways = Ways(nav, walls)
     W, h = nav.ways, nav.half[ai]
+    if (b := W.rust_arrow(walls)) is not None and W.rust(bare := W.no_pots(walls)) is not None and path.flags.c_contiguous and path.dtype == np.float32:
+        c = np.ascontiguousarray
+        x = [c(ai), c(rows), c(o), c(pb, np.float32), c(mw, np.float32)]
+        left, new = b.put(W.core, walls.fast.core, bare.fast.core, *x, path)
+        if new.size:  # gates and pots as Rust has not seen them yet: once more when it has
+            y = [v[new] for v in x]
+            W._ids(y[0], y[3], y[4])
+            some = path[new]
+            more, _ = b.put(W.core, walls.fast.core, bare.fast.core, *y, some)
+            path[new], left = some, np.concatenate([left, new[more]])
+        if left.size:  # over a switch, or through pots that shut him off
+            path[left] = _put_route(path[left], o[left], nav, ai[left], walls, rows[left], pb[left], mw[left])
+        return path
+    return _put_route(path, o, nav, ai, walls, rows, pb, mw)
+
+
+def _put_route(path, o, nav, ai, walls, rows, pb, mw) -> np.ndarray:
+    """.. row by row where it has to be; the reference for allen_arrow.rs"""
+    on, W, h = np.nonzero(path[:, 0] > 0.5)[0], nav.ways, nav.half[ai]
     me = (nav.centers[ai] + o[:, :2] * h).astype(np.float32)
     small = (0.5 * (o[:, 273] - o[:, 271]) < 0.995) | (0.5 * (o[:, 274] - o[:, 272]) < 0.995) | (o[:, 275] > 0.5)
     r, to, off, rest = [], [], [], []  # a row for every target: whose, the target, the straight line there, how far before it he may stop

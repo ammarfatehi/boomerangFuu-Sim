@@ -26,8 +26,9 @@ def state(rng, nav, L, n):
 
 @pytest.mark.parametrize("arena", MAPS)
 def test_the_way_to_a_place(monkeypatch, arena):
-    assert hasattr(core(), "AllenWays"), "build the simulator of this branch"
-    n = 150; I, nav, L = world(monkeypatch, arena, n); slow = LiveMap(I, n); rng = np.random.default_rng(5); ai, r = np.zeros(n, np.int64), np.arange(n); R, N = Y.Ways(nav, L), Y.Ways(nav, slow); ways = 0
+    assert hasattr(core(), "AllenWays") and hasattr(core(), "AllenArrow"), "build the simulator of this branch"
+    from allen_bot import bodyroute; asked, real = [], bodyroute._put_route; monkeypatch.setattr(bodyroute, "_put_route", lambda p, *a: [asked.append(len(p)), real(p, *a)][1])
+    n = 150; I, nav, L = world(monkeypatch, arena, n); slow = LiveMap(I, n); rng = np.random.default_rng(5); ai, r = np.zeros(n, np.int64), np.arange(n); R, N = Y.Ways(nav, L), Y.Ways(nav, slow); ways = rare = rows = python = 0
     for t in range(4):
         mw, pb = state(rng, nav, L, n); L.sync(ai, mw, pb); slow.sync(ai, mw, pb); assert R.rust(L) is not None and N.rust(slow) is None
         x = spots(rng, nav, 0, n) + rng.uniform(-.5, .5, (n, 2)).astype(np.float32); q = spots(rng, nav, 0, n) + rng.normal(0, rng.choice([.1, 2.5], (n, 1)), (n, 2)).astype(np.float32)
@@ -38,11 +39,13 @@ def test_the_way_to_a_place(monkeypatch, arena):
         for a, b in zip(R.route(ai, x, to, pb, mw, L, r), N.route(ai, x, to, pb, mw, slow, r)): same(a, b)
         a, b = R.to(ai, x, q, pb, mw, L, r), N.to(ai, x, q, pb, mw, slow, r); same(a[0], b[0]); same(a[1], b[1]); ways += np.isfinite(a[1]).sum()
         for shrunk in (None, .4):
-            o = seen(nav, x, q, shrunk); path = np.zeros((n, 5), np.float32); path[:, 0] = 1; got = []
-            for w, l in ((R, L), (N, slow)): nav.ways = w; got.append(put_route(path.copy(), o, nav, ai, l, r, pb, mw))
-            same(*got)
+            o = seen(nav, x, q, shrunk); path = rng.random((n, 5)).astype(np.float32); path[:, 0] = r % 7 > 0; got = []
+            if shrunk is None: k = r % 3 > 0; o[k, 47:49], o[k, 51] = (spots(rng, nav, 0, n)[k] - x[k]) / (2 * nav.half[0]), 1; o[r % 11 == 0, 19] = 0; o[r % 13 == 0, 31:33], o[r % 13 == 0, 35] = o[r % 13 == 0, 15:17], 1  # a second enemy; the first one gone; two in one place
+            else: o[r % 5 == 0, 271:275] = [-.999, -.999, .999, .999]; o[:, 15:17], o[:, 19] = (q - x) / (2 * nav.half[0]), 1  # only just begun to shrink: where to can't be told, so the enemy counts
+            for w, l, off in ((R, L, "1"), (R, L, "0"), (N, slow, "1")): monkeypatch.setenv("ALLEN_FAST_ARROW", off); nav.ways = w; asked.clear(); got.append(put_route(path.copy(), o, nav, ai, l, r, pb, mw)); python = sum(asked) if len(got) == 1 else python
+            same(got[0], got[1]); same(got[0], got[2]); rare += python; rows += n
         if t == 1: monkeypatch.setattr(Y, "TOLD", 3)  # it forgets what it was told and asks again
-    assert ways > 300 and len(R.told) < 700
+    assert ways > 300 and len(R.told) < 700 and rare < rows * (.5 if nav.switches[0] else .3), (rare, rows)  # the rest without Python
     monkeypatch.setenv("ALLEN_FAST_WAYS", "0"); assert R.rust(L) is None
 
 

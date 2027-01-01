@@ -102,6 +102,10 @@ class LiveMap:
 
     def sync(self, ai: np.ndarray, mw: np.ndarray, pb: np.ndarray) -> "LiveMap":
         """Map index (M,), gate centres (M, W, 2), broken pots (M, P): as VecSimCore.get_map_dynamic / MapGrid.dyn_from_map_state give them."""
+        if self.fast is not None and self.fast.sync is not None:
+            c = np.ascontiguousarray
+            self.fast.sync.sync(c(ai, np.int64), c(mw, np.float32), c(pb, np.float32))
+            return self
         ai, mw, pb = np.asarray(ai, np.int64), np.asarray(mw, np.float32)[:, :self.n_mw], np.asarray(pb)[:, :self.n_pr] > 0.5
         r = np.nonzero((ai != self.ai) | (mw != self.mw).any((1, 2)) | (pb != self.pb).any(1))[0]
         if r.size == 0:

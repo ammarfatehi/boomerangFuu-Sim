@@ -6951,3 +6951,17 @@ A net from nothing gets little of any style pay at 1M (direct .003, recall .004,
 
 **3. The rest of Gen 1.** Of the boxes that can be (D268, D281), these have no Gen 1 bot: direct few close wall, few far open, few far wall, many close open, many close wall, many far wall; map few close open, few close wall, many close open; recall few close open, few far open; slash few close open, few close wall, many close open, many close wall. Fifteen, four of them in the test. A new one enters by the rules of D289; nobody is thrown out for being alike (Allen: "might as well keep").
 **4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
+
+## Speed 33 (2027-01-01): the true rays, the clocks, the map as it stands and the arrow to the enemy in Rust
+**What took the time:** a training of the flagship on the PC waits for its workers. One decision took 86 ms on average: 60 of them a worker computes, 19 the card answers. Of the 39 ms a worker spends on its own core, these pieces were the biggest that were still numpy, a few microseconds of work in dozens of small calls.
+**Now:** `allen_look.rs` has `LiveMap.sync`, `MapTruth.rays` and `clocks.before` / `settle`, `allen_arrow.rs` has `put_route`. Rows whose way leads over a switch or through pots that shut him off still go to Python (fewer than one row a call). The pool asks each net's settings once, not a dozen times a decision (`SnapshotPool.which`); it asks again when its nets change.
+
+| ms a decision inside one worker, old and new in turns, decision by decision (three runs each) | before | now |
+|---|---|---|
+| PC, FWR_3: our step and the opponents' question | 51.7, 52.7, 31.8 | 42.6, 42.5, 24.9 |
+| laptop, F4X_1, without the arrow: our step and the opponents' question | 15.5, 15.2, 16.3 | 13.8, 13.3, 14.6 |
+
+So that part is 17 to 22% shorter on the PC and 10 to 12% on the laptop. Of that the arrow saves 1 to 1.9 ms on the PC; on the laptop it is within the noise. Two separate processes one after the other could not show it: both machines were full, and the same code took 88 to 109 ms. Whole trainings were not timed. Waiting for the card is not in these numbers.
+**The same?** To the bit: a worker's 8,192 decisions give the same hash before and now (laptop F4X_1 aaf5665fb70b8b4e, PC FWR_3 716f46eef40e7e6a and N1_CAP_2 d3a57bc721ecc7b5). `test_fastlook.py` makes up moments in which each of the eight rules of the clocks happens at least 20 times; `test_fastways.py` compares the arrow on every map, with a second enemy and with the arena shrunk.
+**Off:** `ALLEN_FAST_LOOK=0`, `ALLEN_FAST_ARROW=0`. Real matches keep numpy for the clocks, as before.
+**Where the time is now:** in the arrow, new searches (3 a call) and the ways over a switch; `push_numbers`; the router's net; the bookkeeping of `env.step`.

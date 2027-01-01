@@ -32,14 +32,27 @@ KEPT = ("initialized", "self_dash_cd", "opp_dash_cd", "prev_self_dash", "prev_se
 KEPT_FIX = ("stun", "phase", "vel", "tag", "own")
 
 
-def before(fe) -> dict[str, np.ndarray]:
-    """How things stood at the last look: to be taken before the transform."""
+RUST = False  # also where the transform is numpy: exams (fastpath.whole_process)
+NUMBERS = dict(p_vel=P_VEL, b_vel=B_VEL, cut=CUT_S, blade_v=BLADE_V, flash=FLASH, jump=JUMP, ram=RAM_S, ram_v=RAM_V, gone_reach=GONE_REACH, clash_reach=CLASH_REACH, parry_reach=PARRY_REACH, turn=TURN_COS,
+               keeps=KEEPS, limit=DISC_BASE_SPEED_LIMIT, dash_cd=0.55, dash_dur=0.20, slash_cd=0.66, slash_dur=0.20, back=int(BACK))  # the last four but one: features.py, which imports this file
+
+
+def before(fe):
+    """How things stood at the last look: to be taken before the transform. Arrays by name, or the same in Rust (Speed 33), which then also does the rest of `settle`."""
+    if RUST or fe.fast is not None:
+        from allen_bot.fastpath import look
+        from allen_bot.rustcore import core
+        if look() and hasattr(core(), "AllenClocks"):
+            return core().AllenClocks(NUMBERS, vars(fe), vars(fe.fix))
     return {k: getattr(fe, k).copy() for k in KEPT} | {"fix_" + k: getattr(fe.fix, k).copy() for k in KEPT_FIX}
 
 
-def settle(fe, out: np.ndarray, obs: np.ndarray, wh: np.ndarray, on: np.ndarray, was: dict[str, np.ndarray], at: tuple[int, int, int]) -> None:
+def settle(fe, out: np.ndarray, obs: np.ndarray, wh: np.ndarray, on: np.ndarray, was, at: tuple[int, int, int]) -> None:
     """After the transform. on: the rows (M,) to put right (alive); at: where in `out` my dash clock is, where the enemies' four clocks start and how wide an enemy is.
     Writes the clocks into `out` and into fe, which goes on counting from there."""
+    if not isinstance(was, dict):
+        c = np.ascontiguousarray
+        return was.settle(out, c(obs, np.float32), c(wh, np.float32), c(on, bool), at, fe.dt_dec, (fe.fix.PARRY, fe.fix.CATCH))
     from allen_bot.features import DASH_CD_S, DASH_DUR_S, SLASH_CD_S, SLASH_DUR_S
     r = np.nonzero(on & was["initialized"])[0]
     if r.size == 0:

@@ -154,6 +154,7 @@ class SnapshotPool:
         self.live_map = None
         self._kinds: list = []
         self._ahead: np.ndarray | None = None  # act_ahead
+        self._which_of, self._which = None, {}  # which
         self._asked: dict | None = None  # cardplay.py: the question of the coming decision, if it was asked ahead
         self._told: tuple = None, ()  # and the answers: (seats, logits), the members they are for
         self.ramp_start = 0
@@ -286,6 +287,14 @@ class SnapshotPool:
     def reset_env(self, e: int) -> None:
         self._pending.add(int(e))
 
+    def which(self, name: str, arch: bool = False) -> np.ndarray:
+        """Per net: does it have this (in its `arch`)? Asked a dozen times a decision, of up to 90 nets that stay as they are (Speed 33)"""
+        if self._which_of != self.nets:
+            self._which_of, self._which = list(self.nets), {}
+        if (name, arch) not in self._which:
+            self._which[name, arch] = np.array([bool((getattr(n, "arch", None) or {}).get(name) if arch else getattr(n, name, False)) for n in self.nets])
+        return self._which[name, arch]
+
     def ask_card(self, env, box: dict, nets: set) -> None:
         """cardplay.py: the question of the decision that comes, written down for the graphics card. nets: the members it answers for."""
         box["net"][:], box["new"][:] = -1, False
@@ -322,14 +331,14 @@ class SnapshotPool:
         if self.mv is None or len(self.mv.left) != N * K:
             self.mv = MoveHold(N * K, 1)
         self.mv.reset(reset.reshape(-1))
-        styled = [bool(getattr(n, "styled", False)) for n in self.nets]
-        if any(styled):  # D133
+        styled = self.which("styled")
+        if styled.any():  # D133
             if self.styles is None or self.styles.m != N * K:
                 self.styles = Styles(N * K, seed=self.seed + 7919)
             if reset.any():
                 self.styles.draw(np.nonzero(reset.reshape(-1))[0])
         snap = env.is_snap[:, L:L + K] & env.seat_alive[:, L:L + K]
-        is_true = np.array([bool(getattr(n, "true", False)) for n in self.nets])
+        is_true = self.which("true")
         tru = is_true[np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1)] & snap  # D156
         ai = np.repeat(env.get_arena_indices(), K, axis=0)
         raw = env.obs[:, L:L + K].reshape(-1, env.raw_obs_dim)
@@ -344,7 +353,7 @@ class SnapshotPool:
             oob_side=env.oob_side[:, L:L + K].reshape(N * K, -1),
         )
         own = feat.shape[1]  # the part the two kinds of inputs differ in; the pictures and the route after it are the same
-        told = np.array([bool((getattr(n, "arch", None) or {}).get("map")) for n in self.nets])  # D243
+        told = self.which("map", arch=True)  # D243
         told = tru.reshape(-1) & told[np.clip(env.snap_idx[:, L:L + K], 0, len(self.nets) - 1)].reshape(-1)
         if getattr(env, "mapgrid", None) is not None:  # D51
             feat = np.concatenate([feat, env.grid_for(L, L + K, snap.reshape(-1), *([told] if told.any() else []))], -1)
@@ -400,7 +409,7 @@ class SnapshotPool:
         at = at[np.argsort(idx[at], kind="stable")]
         r, k = rows[at], idx[at]
         lg = told[r, :w].copy()
-        dice = np.array([bool(getattr(n, "draws", False)) for n in self.nets])[k]
+        dice = self.which("draws")[k]
         if dice.any():
             kd = k[dice]
             n = np.bincount(kd)
@@ -492,37 +501,37 @@ class SnapshotPool:
             raw[q, RAYS] = env.seen_rays()[:, L:L + K].reshape(M, -1)[q]
         f = self.fe_t.transform(raw, env.arena_wh[ai], alive_mask=tru, reset_mask=reset, arena_walls=self.live_map.sync(ai, mw, pb),
                                 arena_indices=np.arange(M), arena_centers=env.arena_centers[ai], oob_side=env.oob_side[:, L:L + K].reshape(M, -1),
-                                recall=self.rec_t, held=self.held, dash_clock=tru & np.array([bool((getattr(n, "arch", None) or {}).get("clock")) for n in self.nets])[at], true_clocks=mapped)
+                                recall=self.rec_t, held=self.held, dash_clock=tru & self.which("clock", arch=True)[at], true_clocks=mapped)
         if len(q):
             f[q] = put_edge(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], env.arena_wh[ai[q]])
-        wy = np.array([bool((getattr(n, "arch", None) or {}).get("way")) for n in self.nets])  # D270
+        wy = self.which("way", arch=True)  # D270
         if wy.any():
             q = np.nonzero(tru & wy[at])[0]
             f[q] = put_way(f[q], raw[q], env.zonenav, ai[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], pb[q], mw[q])
-        told = np.array([bool((getattr(n, "arch", None) or {}).get("seat")) for n in self.nets])  # D237
+        told = self.which("seat", arch=True)  # D237
         if told.any():
             q = np.nonzero(tru & told[at])[0]
             f[q] = put_seat(f[q], raw[q], None, np.repeat(env.seat_flip, K)[q])
-        pu = np.array([bool((getattr(n, "arch", None) or {}).get("push")) for n in self.nets])  # D262
+        pu = self.which("push", arch=True)  # D262
         if pu.any():
             q = np.nonzero(tru & pu[at])[0]
             f[q] = put_push(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
-        eg = np.array([bool((getattr(n, "arch", None) or {}).get("edge")) for n in self.nets])  # D264
+        eg = self.which("edge", arch=True)  # D264
         if eg.any():
             q = np.nonzero(tru & eg[at])[0]
             f[q] = put_edges(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
-        sh = np.array([bool((getattr(n, "arch", None) or {}).get("shield")) for n in self.nets])  # D240
+        sh = self.which("shield", arch=True)  # D240
         if sh.any():
             q = np.nonzero(tru & sh[at])[0]
             f[q] = put_shield(f[q], raw[q], np.repeat(env.vec.get_shields(), K, axis=0)[q])
         feat[tru, :own] = f[tru]
-        ro = np.array([bool((getattr(n, "arch", None) or {}).get("route")) for n in self.nets])  # D272
+        ro = self.which("route", arch=True)  # D272
         if ro.any():
             q = np.nonzero(tru & ro[at])[0]
             feat[q, base - PATH_DIM:base] = put_route(feat[q, base - PATH_DIM:base], env.raw277[:, L:L + K].reshape(M, -1)[q], env.zonenav, ai[q], self.live_map, q, pb[q], mw[q])
         if feat.shape[1] > base:
             feat[tru, base:] = self.fe_t.rec_out[tru]
-        led = np.array([bool((getattr(n, "arch", None) or {}).get("nav")) for n in self.nets])  # D286, last: the router reads all the others
+        led = self.which("nav", arch=True)  # D286, last: the router reads all the others
         if led.any():
             if self.nav is None or self.nav.goals.M != M:
                 from allen_bot.navigator import Navigator

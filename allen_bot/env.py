@@ -985,7 +985,7 @@ class AllenVecEnv:
         if self.dash_right is not None:  # D275
             late = is_aim | self.mick.mask if self.mick is not None else is_aim.copy()
             if self.is_snap.any():  # nets from before the menu
-                late |= self.is_snap & np.array([not getattr(n, "menu", False) for n in self.pool.nets])[self.snap_idx]
+                late |= self.is_snap & ~self.pool.which("menu")[self.snap_idx]
             late &= self.seat_alive
             if held is not None:
                 late[held] = False
