@@ -32,7 +32,7 @@ args = "--bias box_direct_far_open=0.9 pace_few=1 pace_now=0.4"
 [arms.S_recall]
 title = "Recaller, few dashes, from afar"
 seeds = [1]
-args = "--bias box_recall_far_open=0.9 pace_few=1 pace_now=0.4"
+args = "--bias box_recall_far_open=0.9 pace_few=1 pace_now=0.4 dash=-0.03"   # without the price recallers that dash a lot got more than those that do not (paycount.py, D298)
 
 [arms.S_map]
 title = "Map killer, many dashes, up close"
