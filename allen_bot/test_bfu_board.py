@@ -226,12 +226,11 @@ def test_the_tab_of_meta_bots():
     L = bfu_league.read()
     some = next(n for n, x in L.items() if x["kind"] == "meta" and x.get("box") == "recall many far open")
     t = M.tab(L, {n: x["sum"] for n, x in L.items() if n != some})
-    assert t.count("<a class=b") == len(L) - 1 and t.count("<span class=b") == 1 and f"league-{some.lower()}'" not in t
+    assert t.count("<a class=") == len(L) - 1 and t.count("title='Not in the game yet'") == 1 and f"league-{some.lower()}'" not in t
     for g in {x["gen"] for x in L.values() if x["kind"] == "meta"}:
         assert t.count(f"data-gen={g}>") + t.count(f"data-gen={g} ") == sum(x.get("gen") == g for x in L.values()) and f"<button data-g={g}>" in t
-    row = t[t.index("Many dashes, from afar"):].split("</tr>")[0].split("<td>")
-    assert len(row) == 6 and f">{some}" in row[4]
-    assert not M.tab(L, {n: "another net" for n in L}).count("<a class=b")
+    assert f">{some}" in t[t.index("id='c-many-far-recall'"):].split("</button>")[0] and t.count("class=cell") == 20
+    assert not M.tab(L, {n: "another net" for n in L}).count("<a class=")
 
 
 def test_jobs_are_shown_without_the_list_of_bots(monkeypatch):

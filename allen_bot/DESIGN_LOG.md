@@ -6610,6 +6610,16 @@ Already answered by the flagships from nothing: size (rows 123, 200), more steps
 3. Else: cannot tell.
 Shown beside it: the rate, the entropy at the end, throws a round.
 
+**Result (2027-01-01): can't tell (mark 3).** Mean of the last three saves, `bfu style speedcap`, the start nets as in the marks:
+| bot | start net | with the limit | change | without it (D290, E3; Gen 1) |
+|---|---|---|---|---|
+| N3 | 62 | 36, 53 | -26, -9 | -27; -52 |
+| RW_3 | 45 | 56, 55 | +11, +10 | -6; -44 |
+| N1 | 61 | 62, 64 | +1, +3 | -35; -10 |
+- Mean of the six 54.3 against 56.0 at the start, 1.7 below: that half of mark 1 holds. But one run of six lost 20 or more, so mark 1 is missed; mark 2 needs two. Without the limit it was four of six.
+- N3_CAP_2 nearly froze once more (entropy .012 at the end, N3_CAP_3 .287), so the limit does not stop freezing itself. Both RW_3 runs win more but no longer kill their own way; N3 and N1 keep their style.
+- One of six against four of six can still be luck (Fisher, one-sided, p = .12). For Gen 2 the limit costs nothing seen here. Whether Gen 2 starts from trained nets at all waits for D293.
+
 ## D291 (2026-12-31): The 4x flagship from scratch: does size help?
 **Allen:** "yes, train the real 4x flagship after that. I'm pretty happy with the results of flagship 1 from Scratch already. I think the Scratch is the big difference, but I'm curious if having extra parameters will help it."
 **Run, plan `flag4x`** (laptop, after flag2): flag2 with `--arch 768 64 128 2`: 3.83M weights instead of 1.79M. Everything else as flag2: the same 79 opponents (flagship 2 stays out of the league until this run has started), three starts, the best at 3M goes on, 20M, the same exam. The code is newer by speed work only.
@@ -6858,3 +6868,4 @@ Allen's words are row 207. Built: two tabs on the page, "Bot jobs" and "Meta bot
 - **Two kinds of %:** flagships against Ian, Ammar and Chiraag (`exam` in league.toml), meta bots against PC_s55 (`win`). They cannot be compared with each other.
 - The process of the page starts the game's server on the laptop if it is down. A click does not halt trainings there, as `bfu play` does.
 - **Checked:** every link names a bot the laptop's game knows (75 of 75); clicks, generations and a reload in a real browser; the same net comes out the same by both ways (EM_1, 6 of 8 rounds each); the viewer's own check of the menu: nothing wrong.
+- **Redone the same night** (Allen: "ui looks ugly. and where are my colors for red / green and stuff"): the colours of his map of D246 are back. A box is green if a bot of it wins 45% or more against PC_s55, yellow if only weaker ones are in it, red if nobody is, grey where it cannot be; that is for the generation chosen. A box shows its four best, the rest on a click. Flagships are tiles, green from 65.
