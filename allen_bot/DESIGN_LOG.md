@@ -6962,9 +6962,18 @@ FWR_3 is ahead against those it trained with and behind against strangers. The s
 
 **Without the half for the practice bots: out of the recipe, but healthy** (04:00). FWR_2 scores 70.1 (Ammar 83, Chiraag 67, Self-play A 61), FWR_3 69.0: mean 69.6 against 75.1. Against the league it is the other way round: 75.2 and 75.8, mean 75.5 against 72.8. 5.5 under at the strangers, so the half stays. By the marks of D293 it is number 2: both above 65.5, neither fell apart as all the nets did that went on from a finished one. So Allen was right that the start was what hurt (rows 204, 205); the half is still the better bet against strangers.
 
-**Residual layers: out** (04:12). RS_1 70.8, RS_3 71.7, mean 71.3 against 75.1 at the strangers, 3.8 under; RS_1 has 71.0 in the league, against 72.8. So the answer of D235 holds from nothing too (row 134).
+**Residual layers: out** (04:12). RS_1 70.8, RS_3 71.7, mean 71.3 against 75.1 at the strangers, 3.8 under; 71.0 and 67.6 in the league, mean 69.3 against 72.8. So the answer of D235 holds from nothing too (row 134).
 
 **3. The rest of Gen 1.** Of the boxes that can be (D268, D281), these have no Gen 1 bot: direct few close wall, few far open, few far wall, many close open, many close wall, many far wall; map few close open, few close wall, many close open; recall few close open, few far open; slash few close open, few close wall, many close open, many close wall. Fifteen, four of them in the test. A new one enters by the rules of D289; nobody is thrown out for being alike (Allen: "might as well keep").
+**S_slash, the first style bot from scratch (04:12): keeps its style, misses the mark for strength.** Mean of 18, 19 and 20M: 89% of its kills against PC_s55 by slash, 20 dashes a minute, all from close, so its box; but it wins 11% against PC_s55 (mark: 45), 23% against the four foes of `boxes.py`, where PC_s55 itself has 16%. So 3 of 3 is out of reach.
+How it loses: PC_s55 beats it 86% with 68% straight throws, from afar in two kills of three; GP_far 73%, nearly all straight throws. SA_118 (also a slasher, holder of the box) only 56%, but that one beats PC_s55, whom it was trained against alone. ANALYSIS, medium: it has not learned to get past a thrower.
+
+**The rest of Gen 1, plan `gen1b`** (PC, 5M each, 13 bots, written before its results): so that the PC does not stand still, and because it is the fair comparison. Each starts from the bot that holds the box in Gen 0, with the pay of section 2 (`pace_now`), the half for the practice bots and `--lr-max .001` (D292). Gen 1 had none of the three. The first three are the boxes of S_slash, S_direct and S_map: same pay, same league, only the start (and 20M against 5M) differs.
+- **Style kept:** `bfu style gen1b`, mean of the last three saves, as in D289.
+- **Into the league:** the rules of D289 as they stand (fresh rounds, 5 points).
+- **Which way for Gen 2:** per pair of the three, the way whose bot is in the box asked for and wins more in the league (`lg.sh`, 72 bots); the way that takes 2 or 3 of 3 makes Gen 2. A bot outside its box loses the pair. Steps are not equal on purpose: these are the two recipes as we would use them, and 5M costs a quarter.
+- If under 7 of the 13 keep their style, the pay does not hold a style from a finished bot either, and Gen 2 waits for a cause.
+
 **4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
 
 ## Speed 33 (2027-01-01): the true rays, the clocks, the map as it stands and the arrow to the enemy in Rust

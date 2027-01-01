@@ -1,0 +1,100 @@
+name  = "gen1b"
+where = "pc"
+title = "Rest of Gen 1, in their own style"
+about = "13 styles that Gen 1 lost. Same start bots, but now every dash pays or costs at once and half the games are practice bots: do they keep their style?"
+metas = true
+why   = "Allen, 2027-01-01: 'let's finish up the Gen 1'. D298: Gen 1 (D289) had neither pace_now (D281) nor the practice half (D218), and 31 of 57 drifted. The first three are also trained from scratch (styles4, styles4pc)"
+idea  = 211
+steps = 5_000_000
+test  = ["--bias", "--init"]
+trial = 40_000
+cut   = false
+score = false                       # bfu style gen1b
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --pool-live --pool-keep 7 0.5 --dash-right --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.B_SA_118]                       # slash few close open
+title = "SA_118: slasher, few dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SA_118.pt"
+args = "--bias box_slash_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_SA_119]                       # direct few far open
+title = "SA_119: straight thrower, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SA_119.pt"
+args = "--bias box_direct_far_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_MMCO2]                       # map many close open
+title = "MMCO2: map killer, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MMCO2.pt"
+args = "--bias box_map_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_WS_pat]                       # slash few close wall
+title = "WS_pat: slasher, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WS_pat.pt"
+args = "--bias box_slash_close_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_SMCO]                       # slash many close open
+title = "SMCO: slasher, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SMCO.pt"
+args = "--bias box_slash_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_main2]                       # slash many close wall
+title = "main2: slasher, many dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/main2.pt"
+args = "--bias box_slash_close_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_WT_near]                       # direct few close wall
+title = "WT_near: straight thrower, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WT_near.pt"
+args = "--bias box_direct_close_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_WT_far]                       # direct few far wall
+title = "WT_far: straight thrower, few dashes, from afar, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WT_far.pt"
+args = "--bias box_direct_far_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_DMCO]                       # direct many close open
+title = "DMCO: straight thrower, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMCO.pt"
+args = "--bias box_direct_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_DMCW]                       # direct many close wall
+title = "DMCW: straight thrower, many dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMCW.pt"
+args = "--bias box_direct_close_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_DMFW]                       # direct many far wall
+title = "DMFW: straight thrower, many dashes, from afar, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMFW.pt"
+args = "--bias box_direct_far_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_MFCW]                       # map few close open
+title = "MFCW: map killer, few dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MFCW.pt"
+args = "--bias box_map_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_MFCO]                       # map few close wall
+title = "MFCO: map killer, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MFCO.pt"
+args = "--bias box_map_close_wall=0.9 pace_few=1 pace_now=0.4"
