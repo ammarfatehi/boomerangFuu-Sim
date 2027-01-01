@@ -6889,6 +6889,21 @@ Allen's words are row 209. Until now "alike" meant habits counted from recording
 - **Habits say little here:** order of the 66 pairs by habits against by results .44, inside the eight -.22 (28 pairs). So the median .35 "apart" that row 208 was told does not mean "near-copies"; that word was wrong.
 - **Limits:** 43 rounds a run leave a single pair uncertain by about 5 points. The line of 5 comes from the scatter of average wins of equal trainings, not of wins against single opponents: two trainings with one recipe may also be 10 apart in this measure. flag4x and flag4xb in the whole league will show that. Different results also do not prove that a bot teaches something the others do not.
 
+**The whole league (2027-01-01, 09:53): 75 bots, 2,775 pairs, 259,284 rounds, about 42 a pair in each of two runs. Habits cannot say who is the same bot; results can.** Pairs with under 10 finished rounds in a run are left out (7%, mostly two bots that wait for each other).
+| habits apart | pairs | results apart, the middle one | within 5 points | 10 or more |
+|---|---|---|---|---|
+| under .2 | 8 | 10.5 | 0% | 62% |
+| .2 to .5 | 178 | 12.6 to 14.1 | 1% | 79 to 85% |
+| .5 to 1 | 686 | 16.3 to 18.5 | 0% | 87 to 94% |
+| over 1 | 1,684 | 22.0 to 25.1 | 0% | 99 to 100% |
+- **Mark 1, the line of 5 holds up:** flag4x and flag4xb, one recipe and two trainings, are 4.2 apart (1.5 to 5.7). The limit named above is answered for the flagships; for a meta bot, which trains shorter and against fewer, two copies may lie further apart (not measured).
+- **Mark 2, no boundary in habits:** of the 8 pairs most alike in habits none is within 5 points. Alike habits do not mean the same bot; habits over 1 apart do mean different bots.
+- **Mark 3:** order by habits against order by results .42 (.49 without strength): between good (.7) and poor (.4), close to poor.
+- **Who is the same bot:** 6 of 2,775 pairs. Four are flagships among themselves (flag_new with flag4xb 3.1 and flag4x 3.7; flag4x with flag4xb 4.2; flag2 with flag4xb 4.2). Of the meta bots BMFO and RMFO (3.8, 90% up to 7.2) and RW_4 and RW_55 (4.5, up to 8.2), both uncertain.
+- **Mark 4:** the eight throwers, now against everybody: none of the 28 pairs within 5, 22 at 10 or more, the middle one 13.2.
+- **Seen on the way:** all five flagships are within 3 to 8 points of each other, though size, league and steps differ. ANALYSIS, medium: for a meta bot that trains against "the four flagships" these are close to one opponent, and the nets that judge Gen 2 (FWR, RS, flag2g; not measured here) are made by nearly the same recipe. So "strangers" there means other trainings, not other ways to play.
+- Still open: whether two different bots also teach a flagship different things.
+
 ## D297 (2027-01-01): Ask "keep holding, or stop?" again, on the flagship, and pay only for recalls made with the button
 **Allen**, on a round he won against RFFO (Rooms, 03:22): "why wasnt the bot recalling boomerang?" (row 212).
 **What happened there** (the recorded round played again with the same net, both players and the boomerang held to the recording; before the first throw the net repeats the recording by itself, so the set-up is right):
