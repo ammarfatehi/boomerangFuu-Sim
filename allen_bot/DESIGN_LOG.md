@@ -7308,3 +7308,17 @@ Fewest: MK_push 76, RR_1 104, MMCO 109. Most in the league: flag4x 943. Flagship
 
 On the desktop two runs with nothing changed differ already (largest gap of a weight .10; asked against not asked .07). `test_awake.py` does all of it with tiny trainings on the processor, the same bits included.
 **Not shown:** a card that really lost a job; here the program was made to wait. That ending such a process frees the card was seen on RS_2 and SQ_3 by hand.
+
+
+## D304 (2027-01-01): the PC's card loses jobs when a trial overfills it: trials count on the card
+**Found by the main session:** when SQ_3 hung (Speed 39), the short trial of SAME_12 (4x net, minibatches of 1,024) was running beside the two flagships. It ended at 11:58:38; the driver's error is from 11:58:35.
+**Checked:** all 136 trials of the last 45 hours on the PC, with what trained beside them and what each takes on the card (4x net 2.2 GB and .0033 for each row of its minibatches, smaller net 2.2; the card has 10 GB, Windows uses some of it).
+| trials | how many | a driver error while they ended |
+|---|---|---|
+| all on the card together 9.3 GB or more | 6 | 2: SAME_12 (11.7 GB, SQ_3 hung), FWR_2 in the night (about 10 GB, error 25 s before its end, RS_2 hung) |
+| less | 130 | 0 |
+
+For FWR_2 the two beside it are taken from the plans' logs: RS_2's first try was overwritten when it began again. Two hits by luck among 6 of 136: about 1 in 500.
+**ANALYSIS, medium:** a card that is too full makes Windows move memory in and out, and as the trial lets go of its own, a job of a neighbour gets lost. Not proven, and not tried out on purpose: trainings were running. The third error (December 31, 07:20) had two small nets beside each other, 4.4 GB, no trial: another reason exists, and nobody was seen to hang from it.
+**The mistake was in the rule of Speed 38:** it counted what full trainings take on the card and let every trial pass.
+**Now (`trainq.has_room`):** everything counts, trials and small nets too, up to 9 GB; two 4x nets as before up to 8. A trial that does not fit waits for the first of the two to end and is then the first in the line; until then it keeps nobody waiting who fits. Its own runs could not have begun earlier either: they need the same room. So it costs the minutes of the trial, now after the wait and not during it.
