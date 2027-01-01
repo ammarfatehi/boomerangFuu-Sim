@@ -7442,6 +7442,28 @@ The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 e
 **3. Only the main 3 maps.** Allen said so on December 19 ("for future training sessions, let's only train on those 3 maps"), and docs/TOURNAMENT.md has said rooms, maze and enclosed since. D83 wrote "the six event maps", D93 "real runs need all six", and every plan took six from then on: **our mistake, for 11 days.** The reason given then, that three maps cost a lot on the other three, does not count where those are not played.
 - `bfu start` and xs.sh take the three by themselves. A plan is scored on the maps it trains on (`quickexam --maps`): the same rounds as in the exam on six, the others left out, so old score files can be read for the three.
 - **What did it cost?** Not known, no net of today's recipe trained on three. The old results stand nearly as they are: against the three outside bots F4X_1 wins 76.1 on the main three and 76.4 on all six, F2_2 73.1 and 73.3, F2G_1 71.0 and 72.4, F3G_2 71.4 and 71.3.
-- Still on six: `boxes.py` (the labels of the league), `field_eval.py` and what uses its list.
+- `field_eval.py --maps` does the same as `quickexam --maps`; without it both play all six, in the old order, so old numbers can be made again. Still on six: `boxes.py` (the labels of the league) and the scripts that use the exam's list.
 
 **4. Does he know where he is?** His place on the map is an input (x and y, from the middle, in half map sizes). The number of the map is not (D173): he can read it off walls and water, a linear fit finds it in 64 to 84% of the looks. Row 219.
+
+## D308 (2027-01-01): The map's number is an input of every bot
+**Allen** (row 219): "do we give the bot the absolute location of where it is on the map, as well as the map index? Like, I'm concerned the bot might not be learning map-specific hacks, and it could be useful to learn." A test of it, with and without, was offered: "yes", then "just add it anyways it cannot hurt". So it goes in without one.
+- `--map-input` (`mapindex.py`): six numbers, a 1 at the place of this map (rooms, maze, enclosed, square, temple, pinball; any other map: all 0). In `standard.py`, so every training has it by itself. A start net without it is taught it first and plays move for move as before until it learns.
+- The same in training, for the pool's nets, in the gate, the quick exam and the match bot (`test_mapindex.py`: the right map at every look, also after the map changed; quick exam and match move for move the same). For the actor only, like the dash edges and the navigator.
+- **A run that goes on (RESUME) keeps the inputs it began with**, here and for every later input: its saved optimizer is as wide as the net was. So `long300` and `split` stay without the map's number, on purpose, and so do the bots of plan `comeback`, which started before.
+- Found on the way: `widen.py` put the weights of a new input at the end, also if the net had a later one already, and then that one's weights would have read the wrong numbers. No net is wrong because of it: of the 1,172 nets on the laptop none has the navigator without the dash edges. Now the order is kept.
+- **Nobody knows yet what it is worth.** The watch of a training writes down at 1M how many walks change if the number is blanked; a net that does without is not stopped.
+
+## D311 (2027-01-01): Moves that change nothing: what is left of them
+**Allen** (row 220), about Nexto, the Rocket League bot after Necto: "what they did there was limit choices, invalid choices that weren't really useful [...] if we know that [...] doing a certain action isn't going to change anything for us, then we just make it invalid."
+**Nexto:** the Lucy-SKG paper (arXiv 2305.15801) names "explicit rules that prohibit certain invalid action combinations" as a main difference to Necto (search result, the code was not read). RLGym's table does the same: 90 whole moves instead of 1,944 combinations.
+**We have both halves.** Whole moves instead of buttons (D140): 42% against 16% of the rounds won against bots it never met, the biggest step of any change to the net's outputs. Blocking what cannot work now (D140, D179): cooldown, stun, no disc, dead stick. Alone it was worth 38 to 42%, two seeds that lie far apart: not shown (D141).
+**What is left** (`probes/deadpicks.py`: a moment is played again with every open move, 3,700 moments a net against PC_s55):
+| | flag4x | flag_new |
+|---|---|---|
+| moves open, of 53 | 22 | 28 |
+| the pick changed nothing | .3% | .5% |
+| the pick did the same as another direction | 1.1% | .8% |
+- The second row is almost all slashes: they come right after a dash, when he cannot turn. Closing that is `--aim-lock` (D197): three seeds, no gain (.665 against .671).
+- New: all 13 dead dashes of flag_new were made while he was falling. He is lost then whatever he does, so the menu stays as every net learned it.
+- **No new test:** about 1 pick in 100 is left.

@@ -34,7 +34,7 @@ def test_a_net_with_places_of_its_own_gets_no_second_navigator(tmp_path):
 
 
 def test_an_old_net_is_taught_what_it_lacks_whatever_it_has(tmp_path):
-    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", nav="--nav-input", route="--body-route")
+    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", nav="--nav-input", index="--map-input", route="--body-route")
     assert set(keys.values()) == set(S.INPUTS)
     for n in (0, 1, 2, len(keys)):
         for has in itertools.combinations(keys, n):
@@ -46,6 +46,25 @@ def test_an_old_net_is_taught_what_it_lacks_whatever_it_has(tmp_path):
             assert not S.missing(got) and all(arch[k] for k in keys), has
             AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, **arch).load_state_dict(got)  # nothing missing, nothing too many
             assert not S.missing(torch.load(new, weights_only=True)) and set(S.missing(torch.load(f, weights_only=True))) == set(S.INPUTS) - {keys[k] for k in has}  # the old file stays
+
+
+def test_a_new_input_goes_in_front_of_the_later_ones():
+    """The trunk reads them in one fixed order, whichever the net was taught first"""
+    from allen_bot.edges import EDGE_W
+    from allen_bot.mapindex import INDEX_W
+    from allen_bot.navigator import NAV_W
+    t = "actor_enc.trunk.0.weight"; sd = net(index=True); sd[t][:, -INDEX_W:] = 7.0; old = sd[t].clone(); got = S._w("add_edge")(S._w("add_nav")(sd))[t]; n = EDGE_W + NAV_W
+    assert got.shape[1] == old.shape[1] + n and (got[:, -INDEX_W:] == 7).all() and not got[:, -INDEX_W - n:-INDEX_W].any() and torch.equal(got[:, :-INDEX_W - n], old[:, :-INDEX_W])
+    sd = net(nav=True); sd[t][:, -NAV_W:] = 5.0; got = S._w("add_edge")(sd)[t]; assert (got[:, -NAV_W:] == 5).all() and not got[:, -n:-NAV_W].any()
+
+
+def test_a_run_that_goes_on_keeps_the_inputs_it_began_with(tmp_path):
+    """Its saved optimizer knows the net as wide as it was (long300 and split went on from nets of before the map's number)"""
+    sd = S.taught(net(), ["--map-input"]); assert S.missing(sd) == ["--map-input"]
+    torch.save(dict(policy=sd), tmp_path / "resume.pt"); f = tmp_path / "start.pt"; torch.save(net(), f)
+    a, say = S.standard(OK, str(tmp_path)); assert "--map-input" not in a and "--nav-input" in a and "began without" in say
+    a, _ = S.standard(OK + ["--init", str(f)], str(tmp_path)); assert "--map-input" not in a and S.missing(torch.load(a[a.index("--init") + 1], weights_only=True)) == ["--map-input"]
+    assert "--map-input" in S.standard(OK + ["--no-resume"], str(tmp_path))[0]  # a new run in the same folder gets all
 
 
 def test_a_finished_net_is_asked_whether_it_keeps_holding(tmp_path):

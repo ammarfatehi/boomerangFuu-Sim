@@ -21,6 +21,7 @@ from allen_bot.env import decode_actions
 from allen_bot.features import FeatureExtractor, put_seat, put_shield
 from allen_bot.pushes import put_push
 from allen_bot.edges import put_edges
+from allen_bot.mapindex import INDEX_AT, INDEX_W
 from allen_bot.bodyroute import put_route
 from allen_bot.discway import put_way
 from allen_bot.zonenav import PATH_DIM
@@ -564,6 +565,10 @@ class SnapshotPool:
         if eg.any():
             q = np.nonzero(tru & eg[at])[0]
             f[q] = put_edges(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
+        ix = self.which("index", arch=True)  # D308
+        if ix.any():
+            q = np.nonzero(tru & ix[at])[0]
+            f[q, INDEX_AT:INDEX_AT + INDEX_W] = env.index_rows[ai[q]]
         sh = self.which("shield", arch=True)  # D240
         if sh.any():
             q = np.nonzero(tru & sh[at])[0]

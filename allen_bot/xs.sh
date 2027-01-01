@@ -98,5 +98,5 @@ if [ $rc -ne 0 ]; then
   grep -q '^GATE' "$D/gate.txt" || { echo "gate crashed:"; tail -5 "$D/gate.err"; exit 1; }
   [ "${GATE_WARN:-0}" = "1" ] || exit 1
 fi
-python -m allen_bot.field_eval "$D/final.pt" --rounds 240 --procs "$p" --out "$D/field.json" 2>"$D/field.err" | tee "$D/field.txt" \
+python -m allen_bot.field_eval "$D/final.pt" --rounds 240 --procs "$p" --maps "$ALLEN_ARENAS" --out "$D/field.json" 2>"$D/field.err" | tee "$D/field.txt" \
   || { echo "field_eval failed:"; tail -5 "$D/field.err"; exit 1; }

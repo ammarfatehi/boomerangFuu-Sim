@@ -30,6 +30,7 @@ INPUTS = {
     "--push-input": ("push_input", _w("add_push"), ("--ready-inputs", "--no-history"), "who is thrown into a drop if we clash (D262)"),
     "--edge-input": ("edge_input", _w("add_edge"), ("--no-history", "--input-scales"), "where each dash would land, and what it flies over (D264)"),
     "--nav-input": ("nav_input", _w("add_nav"), ("--no-history", "--input-scales"), "which way to walk to the place the auto router names (D286)"),
+    "--map-input": ("map_input", _w("add_index"), ("--no-history", "--input-scales"), "which map this is (D308)"),
     "--body-route": ("body_route", _mark("body_route"), (), "the arrow to the enemy, and the navigator, never lead into a corner (D272)"),
 }
 NEED = ("--true-inputs", "--menu")
@@ -41,8 +42,8 @@ def missing(sd: dict) -> list[str]:
     return [f for f, (key, *_) in INPUTS.items() if f"actor_enc.{key}" not in sd and not (f == "--nav-input" and "actor_enc.goals" in sd)]
 
 
-def taught(sd: dict) -> dict:
-    for f in missing(sd):
+def taught(sd: dict, but=()) -> dict:
+    for f in [f for f in missing(sd) if f not in but]:
         sd = INPUTS[f][1](sd)
     return sd
 
@@ -53,16 +54,19 @@ def standard(args: list[str], folder: str) -> tuple[list[str], str]:
     if why := sorted({x for f, (_, _, no, _) in INPUTS.items() for x in no if x in args}):
         raise ValueError(f"the standard inputs do not go with {', '.join(why)}")
     old = "--goals" in args  # the places inside the net (D177 to D285), the form before D286: it has a navigator of its own, a second one would be another way to another place
-    args = args + [f for f in (*INPUTS, *TRAINING) if f not in args and not (old and f == "--nav-input")]
-    say = f"all {len(INPUTS)} standard inputs" + " but --nav-input (--goals: the places are inside the net)" * old
+    later = []  # a run that goes on (RESUME) keeps the inputs it began with: its net and its optimizer are as wide as they were
+    if "--no-resume" not in args and (state := Path(folder) / "resume.pt").exists():
+        later = [f for f in missing(torch.load(state, map_location="cpu", weights_only=False)["policy"]) if f not in args and not (old and f == "--nav-input")]
+    args = args + [f for f in (*INPUTS, *TRAINING) if f not in args and f not in later and not (old and f == "--nav-input")]
+    say = f"all {len(INPUTS)} standard inputs" + " but --nav-input (--goals: the places are inside the net)" * old + f" but {', '.join(later)}: this run goes on, and began without" * bool(later)
     if "--init" not in args:
         return args, f"{say}, from scratch"
     i = args.index("--init") + 1
     sd = torch.load(args[i], map_location="cpu", weights_only=True)
-    lacks, ask = missing(sd), "--hold" in args and "actor_enc.keep" not in sd
+    lacks, ask = [f for f in missing(sd) if f not in later], "--hold" in args and "actor_enc.keep" not in sd
     if not lacks and not ask:
         return args, f"{say}, its start net had them"
-    sd = taught(sd)
+    sd = taught(sd, later)
     if ask:
         sd = _w("add_hold")(sd)
     out = Path(folder) / "start_standard.pt"

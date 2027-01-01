@@ -58,7 +58,7 @@ class FastNet:
                                                                                                    no_grid=not (e.grid and e.path and e.oob), masked=getattr(e, "masked", False), res=e.res is not None and not hasattr(AllenNet, "RES")).items() if on]
         if odd:
             raise NotImplementedError(", ".join(odd))
-        self.rel, self.aim, rec, self.style = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec), hasattr(e, "style_gate"); self.edge, self.nav = hasattr(e, "edge_input"), hasattr(e, "nav_input"); self.dash, self.goals = hasattr(e, "dash_ahead"), hasattr(e, "goals")
+        self.rel, self.aim, rec, self.style = hasattr(e, "rel"), hasattr(e, "aim_lock"), bool(e.rec), hasattr(e, "style_gate"); self.edge, self.nav = hasattr(e, "edge_input"), hasattr(e, "nav_input"); self.index = hasattr(e, "map_input"); self.dash, self.goals = hasattr(e, "dash_ahead"), hasattr(e, "goals")
         self.seer = getattr(e, "seer", None)  # stays on torch: three small layers. style: its columns are inputs of the trunk; the heads are mixed in policy.rules
         ent = lambda s: (_mat(s.net[0]), _mat(s.net[2]))
         pic = lambda c, fc, n: (_mat(c[0]), _mat(c[2]), _mat(fc[0]), n)
@@ -101,12 +101,13 @@ class FastNet:
         from allen_bot.menu import _torch_atan2, aim_inputs, rel_inputs_np
         from allen_bot.edges import edges_of
         from allen_bot.navigator import nav_of
+        from allen_bot.mapindex import index_of
         from allen_bot.stylein import style_of
         from allen_bot.recall import DASH_W, GOAL_W, REC_W
         from allen_bot.features import TOTAL_FEAT_DIM_PATH as P
         # in the order of ObsV2Encoder.forward
         x = ([rel_inputs_np(o, _torch_atan2)] if self.rel else []) + ([aim_inputs(o, np).astype(np.float32)] if self.aim else []) + ([o[:, P + REC_W:P + REC_W + DASH_W]] if self.dash else []) + ([o[:, -GOAL_W:]] if self.goals else [])
-        x += ([(self.seer(torch.from_numpy(o)) if said is None else said).numpy()] if self.seer is not None else []) + ([style_of(o)] if self.style else []) + ([edges_of(o)] if self.edge else []) + ([nav_of(o)] if self.nav else [])
+        x += ([(self.seer(torch.from_numpy(o)) if said is None else said).numpy()] if self.seer is not None else []) + ([style_of(o)] if self.style else []) + ([edges_of(o)] if self.edge else []) + ([nav_of(o)] if self.nav else []) + ([index_of(o)] if self.index else [])
         return np.concatenate(x, -1) if x else np.zeros((len(o), 0), np.float32)
 
     def _run(self, obs, state, said):
@@ -120,7 +121,7 @@ def company(p) -> tuple | None:
     f = getattr(p, "fast", None)
     if f is None or not p.menu or f.router is not None or f.seer is not None or f.style or f.most < 1 << 30 or p.actor_heads[0]._forward_hooks:
         return None
-    return tuple(f.widths), f.rel, f.aim, f.dash, f.goals, f.edge, f.nav, bool(p.lock), bool(p.no_slash), bool(p.aim), bool(p.two_step), bool(p.keep), float(p.press_c), bool(p.goals), p.obs_dim
+    return tuple(f.widths), f.rel, f.aim, f.dash, f.goals, f.edge, f.nav, f.index, bool(p.lock), bool(p.no_slash), bool(p.aim), bool(p.two_step), bool(p.keep), float(p.press_c), bool(p.goals), p.obs_dim
 
 
 @torch.no_grad()
