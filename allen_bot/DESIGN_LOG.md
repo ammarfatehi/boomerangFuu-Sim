@@ -7453,6 +7453,19 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 1. The box: return, close, the asked side for the dashes, against PC_s55. Of two copies the one that has it, if both the stronger. Then it goes in, as nobody holds the box (D298, rule 2).
 2. Is it a style of its own: against the four foes "return" is the biggest of the six kinds and 30% or more. If no bot gets there though it is paid for it, the box is a by-product of throwing and gets no more trainings.
 
+**Result of `comeback` (17:20 on the laptop's clock):** mean of the last three saves, against PC_s55 (two seeds, about 900 and 760 rounds a net), then against the four foes:
+| | wins | return, % of kills | of those from close | dashes | four foes: return / straight throws |
+|---|---|---|---|---|---|
+| RFFO, the start | 70 | 45 | 47 | 22 | 30 / 40 |
+| W_RFFO_1 | 67 | 52 | **50.0** | 23 | **36 / 35** |
+| W_RFFO_2 | 66 | 45 | 49 | 27 | 32 / 30 |
+| flag4x, the start | 83 | 41 | 50 | 44 | 20 / 42 |
+| W_flag4x_1 | 81 | 44 | **55** | 53 | 22 / 40 |
+| W_flag4x_2 | 86 | 59 | 38 | 56 | 28 / 32 |
+- **Mark 1:** one copy of each is in its box, so both boxes are filled: G2_RB_few (W_RFFO_1) and G2_RB_many (W_flag4x_1). The first lies exactly on the line for close (50.0, luck +- 3).
+- **Mark 2:** with few dashes both copies pass, by 1 and 2 points, which is luck's size. With many dashes neither does: they kill with straight throws.
+- **The pay hardly moved anybody** (ANALYSIS): 5M steps of it changed the share of close kills by 2 to 5 points, in W_flag4x_2 the other way. "Comes back by itself" looks more like what a thrower gets on the side than a style one can train. No more trainings for the many-dash box. The split stays: it keeps the real recallers apart.
+
 **3. Only the main 3 maps.** Allen said so on December 19 ("for future training sessions, let's only train on those 3 maps"), and docs/TOURNAMENT.md has said rooms, maze and enclosed since. D83 wrote "the six event maps", D93 "real runs need all six", and every plan took six from then on: **our mistake, for 11 days.** The reason given then, that three maps cost a lot on the other three, does not count where those are not played.
 - `bfu start` and xs.sh take the three by themselves. A plan is scored on the maps it trains on (`quickexam --maps`): the same rounds as in the exam on six, the others left out, so old score files can be read for the three.
 - **What did it cost?** Not known, no net of today's recipe trained on three. The old results stand nearly as they are: against the three outside bots F4X_1 wins 76.1 on the main three and 76.4 on all six, F2_2 73.1 and 73.3, F2G_1 71.0 and 72.4, F3G_2 71.4 and 71.3.

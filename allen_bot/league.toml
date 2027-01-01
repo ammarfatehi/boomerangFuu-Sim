@@ -89,6 +89,8 @@ G2_CR_many = { gen = 2, box = "recall many close open", sum = "e8ce3b49db5cb4d9"
 G2_BMFO = { gen = 2, box = "bounce many far open", sum = "b431a30722343e5f" }
 G2_DMFW = { gen = 2, box = "direct many far open", sum = "01440ac07827fa4f" }
 G2_WT_far = { gen = 2, box = "direct few far open", sum = "dd98a111fd0b42c4" }
+G2_RB_few = { gen = 2, box = "return few close open", win = 67, sum = "037f5ba46a985989" }
+G2_RB_many = { gen = 2, box = "return many close open", win = 81, sum = "95d7fe7c36a48bdf" }
 
 [out]
 PA = "paid by what a study of Ian's bot showed (D206)"
