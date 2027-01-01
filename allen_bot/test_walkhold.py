@@ -253,7 +253,7 @@ def test_the_match_bot_holds_as_the_workers_do(tmp_path, monkeypatch, greedy):
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
 def test_a_real_run_holds_from_the_first_update_to_the_saved_net(tmp_path, monkeypatch, device):
     """train_ppo's own command line; on a graphics card with the nets on it and the learning step recorded."""
-    import sys
+    import inspect, sys
     from allen_bot import graphed, train_ppo
     from allen_bot.speedtest import launch
     if device == "cuda" and not torch.cuda.is_available():
@@ -279,7 +279,8 @@ def test_a_real_run_holds_from_the_first_update_to_the_saved_net(tmp_path, monke
         seen.append((float(held.float().mean()), out["approx_kl"]))
         return out
     monkeypatch.setattr(train_ppo, "ppo_update", spy)
-    monkeypatch.setattr(graphed.Steps, "load", lambda self, *a, **k: loads.append(a[-1] is not None) or load(self, *a, **k))
+    free_of = lambda a, k: inspect.signature(load).bind(None, *a, **k).arguments.get("free")  # by name: the list of arguments grows
+    monkeypatch.setattr(graphed.Steps, "load", lambda self, *a, **k: loads.append(free_of(a, k) is not None) or load(self, *a, **k))
     train_ppo.main()
     rec = [json.loads(x) for x in open(tmp_path / "metrics.jsonl")]
     assert len(rec) == len(seen) == n and max(s[0] for s in seen) > 0.05 and all(0 <= s[1] < 0.2 for s in seen)
