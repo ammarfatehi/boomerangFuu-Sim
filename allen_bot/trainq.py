@@ -105,6 +105,12 @@ def need(args: list[str], net: float = NET, worker: float = WORKER) -> float:
     return TRAINER + max(0, (int(g[0]) if g and g[0].isdigit() else GAMES) - GAMES) * GAME + (int(w[0]) if w and w[0].isdigit() else 6) * (worker + sum(NET if x == "self" else net for x in after("--pool-ckpts") if not scripted(x)))
 
 
+def whole(args: list[str]) -> bool:
+    """A training of more than 1,024 games with the 4x net took 12 to 16 GB on the laptop; two of them put 21 GB into the swap (D294). It gets the machine for itself."""
+    g = args[args.index("--envs") + 1] if "--envs" in args[:-1] else ""
+    return g.isdigit() and int(g) > 1024
+
+
 def own_args() -> list[str]:
     """An xs.sh from before this passes no arguments, but its settings are in the environment."""
     return ["--workers", os.environ.get("WORKERS", "6"), "--pool-ckpts", *os.environ.get("POOL", "").split()]
@@ -226,6 +232,8 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     long_, trial = len(run) - short + len(other), 0 < me["total"] <= TRIAL
     if long_ + short > slots("train") if trial else long_ + max(short - 1, 0) >= slots("train"):
         return 0, "running: " + ", ".join([t["name"] for t in run] + [x[2] for x in other])
+    if not trial and (big := [t["name"] for t in run if t["total"] > TRIAL and (me.get("whole") or t.get("whole"))] + [x[2] for x in other if me.get("whole")]):
+        return 0, f"running: {', '.join(big)}, and one of the two needs the machine for itself"
     first = min(wait, key=lambda t: (t["total"] > TRIAL, not t["first"], sum(r["folder"] == t["folder"] for r in run), t["t"]))
     if first["pid"] != me["pid"]:
         return 0, f"{first['name']} is next"
@@ -257,6 +265,7 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     if kind == "train":
         args = args or own_args()
         me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
+        me |= {"whole": True} if whole(args) else {}
     with locked():
         save(me)
     told = None

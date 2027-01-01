@@ -44,6 +44,17 @@ def test_who_is_next(monkeypatch):
     assert "R9, R8" in q.turn(a, [run, ticket(8, "run"), a], {}, 1000.0, (9.0, 3.0))[1]
 
 
+def test_a_run_with_very_many_games_has_the_machine_for_itself(monkeypatch):
+    """Two of them put 21 GB into the laptop's swap (D294)."""
+    monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False)
+    assert q.whole(["--envs", "1536", "--workers", "6"]) and not q.whole(["--envs", "384"]) and not q.whole(["--workers", "6"])
+    big = lambda *a, **k: {**ticket(*a, **k), "whole": True}
+    assert nexts([big(1), big(2, t=1)]) == [1] and nexts([big(9, "run"), big(1)]) == [] and "for itself" in q.turn(big(1), [big(9, "run"), big(1)], {}, 1000.0, (999.0, 999.0))[1]
+    assert nexts([big(9, "run"), ticket(1)]) == [] and nexts([ticket(9, "run"), big(1)]) == [] and nexts([ticket(9, "run"), ticket(1)]) == [1]
+    assert nexts([big(9, "run"), ticket(4, total=150_000)]) == [4]  # a trial is over in half a minute
+    assert nexts([ticket(4, "run", total=150_000), big(1)]) == [1]
+
+
 def test_a_trial_does_not_wait_for_a_long_run_to_end(monkeypatch):
     monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False)
     full, a = [ticket(8, "run"), ticket(9, "run")], ticket(1, t=1)
