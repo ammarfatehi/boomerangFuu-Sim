@@ -1,7 +1,7 @@
 name  = "styles4"
 where = "laptop"
-title = "Four new styles, trained from scratch"
-about = "Gen 1 bots all drifted into one style. Do four different ones keep theirs when they start from nothing and every dash pays or costs at once?"
+title = "Three new styles, trained from scratch"
+about = "Gen 1 bots all drifted into one style. Do three different ones keep theirs when they start from nothing and every dash pays or costs at once?"
 metas = true
 why   = "D298, IDEAS row 210: Allen, 2027-01-01: 'what if we train from scratch', 'yes, set up the 4-bot test'. Box pay and pace_now (D281) from nothing, against the whole league"
 idea  = 210
@@ -29,11 +29,7 @@ title = "Straight thrower, few dashes, from afar"
 seeds = [1]
 args = "--bias box_direct_far_open=0.9 pace_few=1 pace_now=0.4"
 
-[arms.S_recall]
-title = "Recaller, few dashes, from afar"
-seeds = [1]
-args = "--bias box_recall_far_open=0.9 pace_few=1 pace_now=0.4 dash=-0.03"   # without the price recallers that dash a lot got more than those that do not (paycount.py, D298)
-
+# S_recall, the fourth, was taken out before a step was trained: its pay was no pay for recalling (D297, D298). It gets a plan of its own, with --hold
 [arms.S_map]
 title = "Map killer, many dashes, up close"
 seeds = [1]
