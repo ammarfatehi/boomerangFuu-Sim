@@ -1,0 +1,25 @@
+name  = "scratchres"
+where = "pc"
+title = "Residual layers, from scratch"
+about = "A bot as big as the 4x flagship, but built from residual layers. Last time they were put into a finished bot and it got worse."
+why   = "Allen, 2026-12-31: 'Let's do all 3 experiments from scratch.' D294: flag4x with a trunk of 256 and four residual blocks (3.90M weights) in place of a plain trunk of 768 (3.83M), nothing else changed; the controls are flag4x and flag4xb"
+idea  = 206
+steps = 20_000_000
+keep_best_at = 3_000_000
+keep_best = 2                       # as flag4x and flag4xb were chosen: the best two of three
+cut   = false
+
+[pool]
+league = 1
+without = ["flag2", "flag4x", "flag4xb"]   # the same 79 opponents as flag4x
+
+[all]
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 256 64 128 2 --res 4 --lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.RS]
+seeds = [1, 2, 3]

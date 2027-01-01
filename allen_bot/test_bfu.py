@@ -414,6 +414,9 @@ def test_the_best_of_several_goes_on_alone(tmp_path, monkeypatch):
         bfu.few_seeds(big, None)
     bfu.few_seeds({**big, "more": "it only repeats an older one"}, None)
     assert there.best_seen({"A_1": dict(win=60, far=4), "A_2": dict(win=25, far=50), "A_3": dict(win=20, far=30)}) == "A_2"
+    for bad in (dict(keep_best=3), dict(keep_best=0), dict(keep_best=2, keep_best_at=None)):
+        with pytest.raises(bfu.Bad, match="keep_best"):
+            plan(**{**one, **bad})
     # the runner: three to 3M, then A_2 alone from where it was, and a second start of the plan does not choose again
     monkeypatch.chdir(tmp_path); monkeypatch.setattr(there, "RUNS", tmp_path / "r"); monkeypatch.setattr(there.time, "sleep", lambda s: None); (tmp_path / "out").mkdir()
     went = []
@@ -434,6 +437,10 @@ def test_the_best_of_several_goes_on_alone(tmp_path, monkeypatch):
     assert [x[:2] for x in went] == [("A_1", "3000000"), ("A_2", "3000000"), ("A_3", "3000000"), ("A_2", None)] and went[-1][2] == {"RESUME": "1"} and went[0][2] == {"GATE_LATER": "1"}
     assert {n: x["state"] for n, x in r.s["runs"].items()} == dict(A_1="cut", A_2="done", A_3="cut") and "not the best of 3" in r.s["runs"]["A_1"]["why"] and (tmp_path / "runs/xs/A_2/first.pt").exists()
     went.clear(); assert there.Runner(q).run() == 0 and not went
+    for x in ("runs", "out"):  # keep_best = 2: the best two go on
+        shutil.rmtree(tmp_path / x)
+    (tmp_path / "out").mkdir(); r = there.Runner({**json.loads(json.dumps(plan(**one, keep_best=2))), "cut": False}); assert r.run() == 0
+    assert [x[0] for x in went[3:]] == ["A_1", "A_2"] and all(x[1:] == (None, {"RESUME": "1"}) for x in went[3:]) and {n: x["state"] for n, x in r.s["runs"].items()} == dict(A_1="done", A_2="done", A_3="cut")
 
 
 def test_a_run_goes_on_from_elsewhere_only_if_its_state_is_there(tmp_path, monkeypatch):

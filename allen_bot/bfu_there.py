@@ -200,7 +200,8 @@ def forecast(q, r: dict, now: float) -> None:
         p["exam"] = len(c.get("vs", "").split(",")) * c.get("rounds", 0) * len(p["now"]) / EXAM if p["alive"] else 0
         t = [y["ends"] for y in p["now"].values() if y["ends"]]
         if (at := p.get("keep_best_at")) and p["now"] and all(k.get("size") for k in p["runs"].values()):  # the best one still has the rest of its way before it
-            p["exam"] = p["exam"] / len(p["now"]) + max(0, p["size"] - at) / usual
+            few = p.get("keep_best") or 1
+            p["exam"] = p["exam"] * few / len(p["now"]) + few * max(0, p["size"] - at) / usual
         p["ends"] = (max(t, default=now) + p["exam"]) if p["alive"] and (t or p["exam"]) else None
     r["ends"] = max([x["ends"] for x in line if x["ends"]] + [p["ends"] for p in r["plans"] if p["ends"]], default=None)
 
@@ -308,7 +309,7 @@ def report(hours: float = 24) -> dict:
         p = load(f)
         if p and now - f.stat().st_mtime < 7 * DAY:
             here = p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120
-            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "score")}, "alive": here, "at": f.stat().st_mtime})
+            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "keep_best", "score")}, "alive": here, "at": f.stat().st_mtime})
     forecast(q, out, now)
     jobs = HOME / ".bgjobs"
     for f in jobs.glob("*.pid") if jobs.is_dir() else []:
@@ -460,7 +461,7 @@ class Runner:
     def __init__(self, plan: dict) -> None:
         self.p, self.f = plan, RUNS / f"{plan['name']}.json"
         q = queue()
-        self.s = {**{k: plan.get(k) for k in ("name", "why", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "score")}, "folder": os.getcwd(), "pid": os.getpid(), "born": q.processes()[os.getpid()][1],
+        self.s = {**{k: plan.get(k) for k in ("name", "why", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "keep_best", "score")}, "folder": os.getcwd(), "pid": os.getpid(), "born": q.processes()[os.getpid()][1],
                   "state": "begins", "say": "", "runs": {n: dict(arm=r["arm"], seed=r["seed"], state="planned") for n, r in plan["runs"].items()}, "scores": None}
         self.tell()
 
@@ -637,14 +638,14 @@ class Runner:
         return 0
 
     def best_of(self, want: dict) -> str:
-        """Several runs of one recipe up to keep_best_at, then only the best goes on (Allen, 2026-12-31: "Should 'start 3, keep the best at 3M' become the rule for flagships from scratch?" "sure").
+        """Several runs of one recipe up to keep_best_at, then only the best (or the best `keep_best`) goes on (Allen, 2026-12-31: "Should 'start 3, keep the best at 3M' become the rule for flagships from scratch?" "sure").
         Best: wins plus the share of kills by a bounced or recalled disc, against two of the league. Nets from nothing that lack those kills at 3M stay weak (D284)."""
-        at, runs, f = self.p["keep_best_at"], self.p["runs"], Path("out/pick.json")
+        at, runs, f, few = self.p["keep_best_at"], self.p["runs"], Path("out/pick.json"), self.p.get("keep_best") or 1
         ended = lambda n: (Path("runs/xs") / n / "final.pt").exists() and not (Path("runs/xs") / n / "STOPPED.txt").exists()
         if not f.exists():
             for n in runs:
                 self.s["runs"][n].update(size=at, state="done" if ended(n) else "in line")
-            self.tell("runs", f"{len(runs)} runs up to {at / 1e6:g}M, then the best of them goes on alone")
+            self.tell("runs", f"{len(runs)} runs up to {at / 1e6:g}M, then the best {'of them goes on alone' if few == 1 else f'{few} of them go on'}")
             jobs, bad = {}, []
             for n, r in runs.items():
                 if not ended(n):
@@ -667,18 +668,19 @@ class Runner:
             if r.returncode:
                 return f"could not see which one is the best: {(r.stdout + r.stderr).strip()[-300:]}"
             seen = {nets[k]: dict(win=round(v["win"], 1), far=round(v["share"]["bounce"] + v["share"]["recall"], 1)) for k, v in load(Path("out/early.json"))["nets"].items()}
-            save(f, dict(best=best_seen(seen), at=at, seen=seen))
-        p = load(f)
+            save(f, dict(best=best_seen(seen), go_on=best_seen(seen, few), at=at, seen=seen))
+        p = load(f); best = p.get("go_on") or [p["best"]]
         say = lambda n: f"{p['seen'][n]['win']:.0f}% won, {p['seen'][n]['far']:.0f}% of the kills by bounce or recall"
         for n in runs:
-            if n != p["best"]:
+            if n not in best:
                 self.s["runs"][n].update(state="cut", size=at, why=f"not the best of {len(runs)} at {at / 1e6:g}M: {say(n)}; {p['best']}: {say(p['best'])}")
-        d, k = Path("runs/xs") / p["best"], self.s["runs"][p["best"]]
-        if not (d / "first.pt").exists():
-            (d / "final.pt").rename(d / "first.pt")  # with a final.pt a run counts as finished
-        k.pop("size", None)
-        k.update(state="done" if ended(p["best"]) else "goes on", why="")
-        self.tell(say=f"{p['best']} is the best of {len(runs)}: {say(p['best'])}")
+        for n in best:
+            d, k = Path("runs/xs") / n, self.s["runs"][n]
+            if not (d / "first.pt").exists():
+                (d / "final.pt").rename(d / "first.pt")  # with a final.pt a run counts as finished
+            k.pop("size", None)
+            k.update(state="done" if ended(n) else "goes on", why="")
+        self.tell(say="; ".join(f"{n}: {say(n)}" for n in best) + f": the best {len(best)} of {len(runs)}")
         return ""
 
     def score(self) -> str:
@@ -719,9 +721,10 @@ class Runner:
 JUDGES = ("GA_walk", "SA_119")  # of the league: the early sign was measured against these two (D284)
 
 
-def best_seen(seen: dict[str, dict]) -> str:
-    """The run with the most wins and bounce or recall kills together, both in %"""
-    return max(seen, key=lambda n: seen[n]["win"] + seen[n]["far"])
+def best_seen(seen: dict[str, dict], few: int = 0) -> str | list[str]:
+    """The run with the most wins and bounce or recall kills together, both in %; with `few` the list of that many best"""
+    line = sorted(seen, key=lambda n: -(seen[n]["win"] + seen[n]["far"]))
+    return line[:few] if few else line[0]
 
 
 def cut_for(d: Path) -> str:

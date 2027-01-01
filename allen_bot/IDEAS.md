@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2027-01-01T07:46
+Read up to: 2027-01-01T07:48
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -216,4 +216,4 @@ Read up to: 2027-01-01T07:46
 | 203 | "U sure this is the right form of the fix?" / "yes, run the speed limit test" (Dec 31) | running | D292 | plan `speedcap`: the three bots that broke, learning rate at most .001 |
 | 204 | "try a flagship 2 run with 20M steps but don't force half the league. Just scale entire league with win rates. I think the reason stuff worked poorly before was because of not training from scratch" (07:36 UTC, Jan 1) | running | D293 | plan `flagwr`, then `flagwrb`: the 4x flagship without the half for the practice bots, two nets against flag4x and flag4xb |
 | 205 | "ok wait for the flagship result first. If it turns out better, we need to train them all from scratch" (the Gen 2 meta bots; 07:45 UTC, Jan 1) | open | D293 | next: if mark 2 or 3 of D293 is met, Gen 2 starts from nothing (about 20M a bot and not 5M), with its own style pay; if mark 1, as Gen 1 |
-| 206 | "Also any others we should retrain from scratch? Failed experiments or meta bots?" (07:45 UTC, Jan 1) | open | D293 | next: after row 204 and only if the start was the cause: the playstyle input (row 153), then residual blocks (row 134), then bigger batches (row 196). No old meta bot by itself |
+| 206 | "Also any others we should retrain from scratch? Failed experiments or meta bots?" (07:45 UTC, Jan 1), then "Let's do all 3 experiments from scratch." (07:47) | running | D294 | plans `scratchbatch`, `scratchres`, `scratchstyle`: bigger batches (row 196), residual blocks (row 134), the playstyle input (row 153), each on the recipe of flag4x. No old meta bot by itself |

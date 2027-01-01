@@ -704,6 +704,7 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--arch", type=int, nargs=4, default=None, metavar=("HIDDEN", "EMB", "SELF_W", "DEPTH"),
                     help="D50: net size (default: read from --init, else 256 64 128 2)")
+    ap.add_argument("--res", type=int, default=0, metavar="N", help="D235: N residual blocks with normalization behind the trunk of actor and critic, here for a net from nothing")
     ap.add_argument("--init", default=None, help="Actor/full checkpoint to initialize from (e.g. BC/DAgger or prior PPO)")
     ap.add_argument("--privileged-critic", action=argparse.BooleanOptionalAction, default=True,
                     help="Feed full training-only sim state into the critic (never used by actor/submission)")
@@ -877,6 +878,10 @@ def main() -> None:
         if args.init and not arch.get("norm"):
             raise SystemExit("--trunk-norm: --init was trained without it")
         arch["norm"] = True
+    if args.res:  # a net that goes on has its blocks in the file (widen.py OUT IN res N)
+        if args.init and arch.get("res", 0) != args.res:
+            raise SystemExit("--res: the --init net has another number of residual blocks")
+        arch["res"] = args.res
     if args.init and bool(arch.get("toggle")) != args.throw_toggle:
         raise SystemExit("--throw-toggle: the --init net was trained the other way, its throw output means something else")
     arch["toggle"] = args.throw_toggle

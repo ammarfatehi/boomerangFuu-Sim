@@ -6558,6 +6558,22 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - From 25M on flat within luck (about +-2.5 for one score). From 20 to 40M the league still rises by 1.3 +- 1.0 points per 10M, the return by .015 +- .007; strangers get nothing out of it that shows.
 - One run, and the 2x net (D291 corrects the size). `resume.pt` is there if somebody wants to go on. For the 4x net look at the same curve at 20M: it may need longer.
 
+## D294 (2026-12-31): Three failed ideas again, from scratch
+**Allen:** "Let's do all 3 experiments from scratch." (the three of D293's table; not waiting for D293's result)
+**All three:** the recipe of flag4x (D291), half of the time for the practice bots included, the same 79 opponents, 20M, three starts, and the best two at 3M go on (`keep_best = 2`, new), as F4X_1 and F4X_3 were chosen. They are the controls: 76.4 and 73.8, mean 75.1.
+| plan | the one difference | where |
+|---|---|---|
+| `scratchbatch` | 1,536 games and minibatches of 4,096, not 384 and 1,024: four times the play an update, a quarter of the updates | laptop |
+| `scratchres` | trunk 256 and four residual blocks, 3.90M weights, not a plain trunk of 768, 3.83M | PC, after flagwr |
+| `scratchstyle` | told the enemy's playstyle, with 4 more move heads | PC, last; the 79 have to be recorded first |
+
+**Marks, before the runs** (Ammar, Chiraag, Self-play A, 480 rounds a pair, seed 9900000, mean of 18, 19 and 20M, mean of the two nets):
+1. 86 or more: it helps, a candidate for the net that is handed in (Allen decides).
+2. 64 or less: it hurts, out for good.
+3. Between: cannot tell by strangers. Shown beside it: wins against the 79 in training. Then out as well, unless it is ahead there by 5 or more with both nets over both controls: then worth a closer look.
+For the playstyle there is a sharper question, free of the luck between trainings: the same net told the right style, nothing, and another bot's. Told right has to be 3 or more above told nothing and above told wrong against the three strangers, mean of both nets. Without that the style is not what did it, whatever the first number says.
+**Limits:** two against two shows only about 11 points. ALR was 12 behind, so that one would show. `scratchbatch` runs on the laptop since Speed 31; F4X_1 before it.
+
 ## D293 (2026-12-31): A flagship from scratch without the practice half
 **Allen:** "I think we should also try a flagship 2 run with 20M steps but don't force half the league. Just scale entire league with win rates. I think the reason stuff worked poorly before was because of not training from scratch."
 **What is known:** every net that forgot the strangers without the half for the practice bots (LL_1 to 3, D218; flagship 1; ALN) went on from a trained net. From nothing it was never tried. So two things were mixed: the start and the share.
