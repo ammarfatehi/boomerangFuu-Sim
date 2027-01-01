@@ -7414,9 +7414,10 @@ PC only. The laptop has had the same kind of program since Speed 31 and 8; of th
 | whole training | before | now |
 |---|---|---|
 | SQ_2 (minibatches of 256) beside SQ_3: decisions/s, learning in an update, its peak on the card | 2,613, .176 s, 2.9 GB | 2,724, .136 s, 1.9 GB |
-| two flagships with minibatches of 1,024 at once: decisions/s, peak of the whole card | had to take turns: 8,000 in all (SAME_12 alone) | 10,300 in all: 4,826 with this code, 5,480 SAME_12 with the code before it; 9.6 GB, with two of this code 2.4 less (ANALYSIS) |
+| two flagships with minibatches of 1,024 at once: decisions/s, peak of the whole card | had to take turns: 8,000 in all (SAME_12 alone) | 10,300 in all: 4,826 with this code, 5,480 SAME_12 with the code before it; 9.6 GB |
+| the same, both with this code (L300_12, main 3 maps, and a copy of it, 90 s) | | 12,500 in all: 6,400 and 6,110; 7.4 GB. L300_12 alone 9,600 |
 
-The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 each (bfu_move.RATE).
+These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone and 6,200 each (bfu_move.RATE).
 **The same?** Point 2: to the bit. 26 updates on 18 recorded rollouts of SQ_2, the card in its repeatable mode: old code (twice) and new code with cuDNN all end in the weights 34c205bd817803f3. The same again without `--foresee` (fdbe9fb41fcae06c). Point 1: the same sums in another order, so other last digits, and closer to the true ones: cuDNN is off by 7e-4 of the largest number (torch lets it use the card's 10-bit products), ours by 1e-6, against 64-bit sums on the processor (`test_metal_lstm.py`). At the start of every run the programs are held against such sums; if they are off by more than 1e-5, or do not compile, cuDNN goes on and the log says so. `ALLEN_CUDA_LSTM=0`: cuDNN. The net after those 26 updates (it moved 3.37 from its start): .096 from the old code's. Two runs of the old code whose starting weights differ by 1e-7: .01 to .23.
 **Tried, slower:** each thread a gate for 8 or 16 sequences (18 and 28 ms for 16 seats: it reads 9 numbers for 8 products), the same with the weights in bursts and the sum in four parts (6.1). The big products in the card's short format would give another .8 of 9.7 ms and the old error back: left.
 **Where the time is now:** actor step of a flagship 16.6 ms: memory 10.7 (ticks 5.8, big products 3.4), map pictures 4.7; the critic 2.3.
@@ -7458,3 +7459,20 @@ The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 e
 - Still on six: `boxes.py` (the labels of the league), `field_eval.py` and what uses its list.
 
 **4. Does he know where he is?** His place on the map is an input (x and y, from the middle, in half map sizes). The number of the map is not (D173): he can read it off walls and water, a linear fit finds it in 64 to 84% of the looks. Row 219.
+
+
+## D309 (2027-01-01): What slows the 300M run is the rest of the PC, three times over
+**Seen:** L300_12 (D306, alone on the PC) makes 9,300 to 9,700 steps/s while the PC is quiet and 2,200 to 3,700 while other programs calculate. At 9,700 it is done in 7 hours, at 3,300 in 20.
+| 2027-01-01 | programs on the Windows side | L300_12, steps/s |
+|---|---|---|
+| 15:00:20 | little | 9,320 |
+| 14:58:19 | 8.2 threads: two strength calculations with 3 each, one more with 1.4 | 3,115 |
+| 15:05:01 | 7 to 8: Bambu Studio 4.5 and 1.8, five programs in Python | 2,829 |
+| 15:05:11 | down to 1.7 | 5,381 |
+| 15:05:31 | 10.3: Bambu Studio 9.3 | 3,751 |
+
+**Mine too:** my build with 4 processes at once (14:49 to 14:54) and a look inside a worker (14:55 to 14:58 and 15:01 to 15:04) ran beside it. With both stopped it stayed at 2,800 to 3,600 while the others calculated. Builds and looks beside a training are tied to one or two threads from now on.
+**Why a third and not half:** the six workers wait for the slowest of them 32 times in an update, and the card's answers wait for the trainer's thread.
+**What is known about a cure** ("Where the time of 30 December went"): low priority does not help (the two calculations above ran "below normal"), tying such programs to 4 of the 16 threads does: 34 ms against 32 alone and 50 free. They belong to other projects, so whether to do it is Allen's call: asked today.
+**Where the time of L300_12 goes on a quiet PC** (py-spy, 20 s): the trainer waits for the workers 43%, the card answers 23%, learning 19%. A worker: 58% of the time at work, 26% waits while the card learns, 15% for answers. Of its work about half is our Rust (goals 11%, tick 10, inputs 8, flights 6, map pictures 5, edges 5, pay 4, routes 4), the rest many small steps of Python. Memory is not handed back and fetched again (4 page faults a second).
+
