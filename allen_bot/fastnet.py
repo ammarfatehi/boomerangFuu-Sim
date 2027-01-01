@@ -15,6 +15,14 @@ MOST = 8 if sys.platform == "darwin" else 1 << 30  # rows: above this torch is f
 BLAS = int(os.environ.get("ALLEN_NET_BLAS", "8"))  # Mac: rows from which on the dense layers use it; 0: never
 
 
+def router_too() -> None:
+    """In a rollout worker on a Mac: Apple's matrix unit for the auto router as well, which is asked for all matches at once. Not in exams: there an answer must not depend on how many ask"""
+    from allen_bot.autorouter import the_router
+    from allen_bot.rustcore import core
+    if BLAS and os.environ.get("ALLEN_ROUTER_BLAS", "1") != "0" and available() and the_router().net is not None and hasattr(core().AllenNet, "blas") and "pictures" in (core().AllenNet.blas.__text_signature__ or ""):
+        the_router().net.blas(BLAS, True)
+
+
 def available() -> bool:
     if os.environ.get("ALLEN_FAST_NET", "1") == "0":
         return False

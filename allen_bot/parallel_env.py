@@ -38,6 +38,9 @@ def _worker(conn, kw: dict, seed: int) -> None:
     first()  # Speed 10
     np.random.seed()  # copies of one process (cores.crew) would all throw the same dice
     env = AllenVecEnv(seed=seed, **kw)
+    if env.navigator is not None:
+        from allen_bot.fastnet import router_too
+        router_too()
     deltas: dict[int, list[float]] = {}
     pool = None
     while True:

@@ -6730,3 +6730,25 @@ With `ALLEN_CARD_FOES=0` (new, off) the workers ask the opponents while the card
 |---|---|---|
 | 2x (`--arch 256 64 128 2 --lstm 384`) | 6,107 a second, 20M in 55 min | 4,375 and 5,057 (F2_2, F2_3) |
 | 4x (`--arch 768 64 128 2 --lstm 384`) | 5,764 a second, 20M in 58 min | 2,571 to 3,071 (F4X_1 to 3) |
+
+## Speed 30 (2026-12-31): the nets look at the map pictures in registers
+**What took the time:** of one row through the auto router (30.7 us on the laptop, 46 on the PC) the two map pictures took more than half: the sums of a place went back to memory after every number.
+**Now** (`allen_net.rs`, `mod wide`, `Picture`): six places of the first layer and two of the second are added up side by side in registers, with the vector instructions of each machine written out; what is empty is left out as before. A single row goes through the dense layers six strips at once (`Linear::row`). In rollout workers on the Mac the auto router uses Apple's matrix unit too, as the other nets there already did (`fastnet.router_too`; off: `ALLEN_ROUTER_BLAS=0`); exams do not, an answer there must not depend on how many ask.
+| one row, us (best of many) | laptop before | now | PC before | now |
+|---|---|---|---|---|
+| auto router, 64 rows | 30.7 (mean) | 20.5 (mean) | 40.1 | 23.7 |
+| auto router, 1 row | 44.5 (mean) | 33.1 (mean) | 51.0 | 30.4 |
+| flagship (memory 384), 64 rows | 19.1 (mean) | 11.4 (mean) | 49.3 | 34.9 |
+| flagship, 1 row | 94 (mean) | 84 (mean) | 108.8 | 74.0 |
+
+| whole | before | now |
+|---|---|---|
+| laptop, one worker of F4X_1, ms a decision | 15.2, 15.3 | 13.3, 13.4 |
+| laptop, training F4X_1, decisions/s | 5,043, 4,979 | 5,219, 5,181 |
+| PC, two trainings N1_E3_2 at once, both together | 10,287, 10,211 | 10,573, 10,333 |
+| PC, an exam of 288 rounds a pairing, s (one run each) | 45.2 | 42.4 |
+
+So 4% for a flagship on the laptop and about 2% on the PC, which is close to the noise there. Exams of 96 rounds: no difference (21.8, 22.1 s before; 22.1, 21.6 now).
+**The same?** To the bit: six nets and row counts on both machines, 8,192 decisions of a worker (aaf5665fb70b8b4e; without the matrix unit 21c5ec63cc4ea340), a whole training on the laptop (weights c0c0995f16ae), and the result files of two exams on the PC (392b47ec81, ad80aa2b79).
+**Tried, and not kept:** the same loops in plain Rust (the compiler puts the sums back into memory: three times slower); several strips at once for more than one row (slower: 11 instead of 7 us in the trunk).
+**Where the time is now:** laptop flagship: learning .66 of 1.18 s an update. PC: play .9 of 1.19 s, and there the workers' own Python and the wait for the card, not the nets.

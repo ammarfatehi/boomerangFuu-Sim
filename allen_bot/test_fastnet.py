@@ -155,6 +155,28 @@ def test_the_matrix_unit_says_the_same(kind, monkeypatch):
     assert any(not torch.equal(u, v) for u, v in zip(a[0], b[0]))  # it really was in use
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple's matrix unit")
+def test_the_matrix_unit_behind_the_pictures(monkeypatch):
+    """The auto router in a rollout worker: the layer behind the map pictures goes there too; few rows take the old way, to the bit."""
+    monkeypatch.setattr(fastnet, "BLAS", 0)
+    x, s = rows(40, FULL, 2), torch.randn(2, 40, 128)
+    a, b = (fastnet.attach(net("recipe")).fast for _ in range(2))
+    assert b.core.blas(8, True)  # whether it is in use shows in the time only (23.6 -> 15.9 us a row): for this layer it adds up in our order, the bits are the same
+    for p, q in zip(a.run(x, s)[0], b.run(x, s)[0]):
+        assert (p - q).abs().max() < 2e-5 * max(1.0, float(p.abs().max()))
+    assert all(torch.equal(p, q) for p, q in zip(a.run(x[:3], s[:, :3])[0], b.run(x[:3], s[:, :3])[0]))
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 5, 6, 7, 13])
+def test_any_number_of_rows(n):
+    """One row goes through the layers another way than several, and six rows at once another way than the rest."""
+    p = net("recipe", 5)
+    x, s = rows(n, FULL, n), torch.randn(2, n, 128)
+    (a, _), (b, _) = both(p, x, s)
+    for u, v in zip(a, b):
+        assert (u - v).abs()[u > -1e6].max() < 2e-5 * max(1.0, float(u[u > -1e6].abs().max()))
+
+
 def test_new_weights_need_a_new_twin_and_gradients_go_through_torch():
     p, x = net("old"), rows(4, OLD)
     fastnet.attach(p)

@@ -79,6 +79,9 @@ impl Linear {
             return;
         }
         out.resize(n * self.o, 0.0);
+        if n == 1 {
+            return self.row(&x[..self.i], out);
+        }
         for (s, bias) in self.b.chunks_exact(NR).enumerate() {
             let strip = &self.w[s * NR * self.i..(s + 1) * NR * self.i];
             let bias: &[f32; NR] = bias.try_into().unwrap();
@@ -113,6 +116,44 @@ impl Linear {
             }
         }
     }
+
+    /// One row. A sum takes its next number only when it has the last one; six strips at once fill the time between. The same sums in the same order as above.
+    #[inline(always)]
+    fn row(&self, x: &[f32], out: &mut [f32]) {
+        let (i, strips) = (self.i, self.b.len() / NR);
+        assert!(x.len() == i && out.len() == self.o && self.w.len() == strips * NR * i);
+        macro_rules! together {
+            ($s:expr, $($a:ident $g:literal)*) => {{
+                // in range: s + g < strips, k < i
+                let (w, b, mut t) = (unsafe { self.w.as_ptr().add($s * NR * i) }, unsafe { self.b.as_ptr().add($s * NR) }, [0.0f32; NR]);
+                $(let mut $a = unsafe { wide::V::load(b.add($g * NR)) };)*
+                for (k, v) in x.iter().enumerate() {
+                    unsafe {
+                        let v = wide::all(*v);
+                        $($a.add(&wide::V::load(w.add(($g * i + k) * NR)), v);)*
+                    }
+                }
+                $(
+                    unsafe { $a.store(t.as_mut_ptr()) };
+                    let at = ($s + $g) * NR;
+                    let to = NR.min(self.o - at);
+                    out[at..at + to].copy_from_slice(&t[..to]);
+                )*
+            }};
+        }
+        let mut s = 0;
+        while s < strips {
+            match strips - s {
+                1 => together!(s, a 0),
+                2 => together!(s, a 0 b 1),
+                3 => together!(s, a 0 b 1 c 2),
+                4 => together!(s, a 0 b 1 c 2 d 3),
+                5 => together!(s, a 0 b 1 c 2 d 3 e 4),
+                _ => together!(s, a 0 b 1 c 2 d 3 e 4 f 5),
+            }
+            s += 6;
+        }
+    }
 }
 
 /// y = x W^T + b for inputs that are mostly zero: the map pictures (8% filled) and what a ReLU leaves of them (5 to 9%). Only what is not zero is multiplied. It is
@@ -144,39 +185,28 @@ impl Few {
     #[inline(always)]
     fn add(&self, from: usize, x: &[f32], at: &[u32], to: &mut [f32]) {
         let n = self.wide / NR;
+        assert!(to.len() >= self.wide);
+        macro_rules! strips {
+            ($s:expr, $($a:ident $g:literal)*) => {{
+                let to = unsafe { to.as_mut_ptr().add($s * NR) };
+                $(let mut $a = unsafe { wide::V::load(to.add($g * NR)) };)*
+                for &k in at {
+                    let v = unsafe { wide::all(x[k as usize]) };
+                    let w = self.w[(from + k as usize) * self.wide..][..self.wide].as_ptr();
+                    unsafe { $($a.add(&wide::V::load(w.add(($s + $g) * NR)), v);)* }
+                }
+                $(unsafe { $a.store(to.add($g * NR)) };)*
+            }};
+        }
         let mut s = 0;
         while s < n {
-            let g = 4.min(n - s);
-            match g {
-                4 => self.strips::<4>(from, s, x, at, to),
-                3 => self.strips::<3>(from, s, x, at, to),
-                2 => self.strips::<2>(from, s, x, at, to),
-                _ => self.strips::<1>(from, s, x, at, to),
+            match n - s {
+                1 => strips!(s, a 0),
+                2 => strips!(s, a 0 b 1),
+                3 => strips!(s, a 0 b 1 c 2),
+                _ => strips!(s, a 0 b 1 c 2 d 3),
             }
-            s += g;
-        }
-    }
-
-    #[inline(always)]
-    fn strips<const G: usize>(&self, from: usize, s: usize, x: &[f32], at: &[u32], to: &mut [f32]) {
-        let to = &mut to[s * NR..(s + G) * NR];
-        let mut t = [[0.0f32; NR]; G]; // stays in registers
-        for (t, to) in t.iter_mut().zip(to.chunks_exact(NR)) {
-            t.copy_from_slice(to);
-        }
-        for &k in at {
-            let v = x[k as usize];
-            let w = &self.w[(from + k as usize) * self.wide + s * NR..][..G * NR];
-            // G x NR numbers, as the line above checked
-            let w = unsafe { &*(w.as_ptr() as *const [[f32; NR]; G]) };
-            for g in 0..G {
-                for j in 0..NR {
-                    t[g][j] = w[g][j].mul_add(v, t[g][j]);
-                }
-            }
-        }
-        for (t, to) in t.iter().zip(to.chunks_exact_mut(NR)) {
-            to.copy_from_slice(t);
+            s += 4;
         }
     }
 
@@ -201,16 +231,20 @@ fn filled<'a>(x: &[f32], at: &'a mut Vec<u32>) -> &'a [u32] {
         at.resize(x.len(), 0);
     }
     let mut n = 0;
-    for (i, v) in x.chunks(NR).enumerate() {
-        let mut any = 0u32;
-        for a in v {
-            any |= a.to_bits() << 1; // -0 counts as zero
+    let whole = x.chunks_exact(NR);
+    let (rest, from) = (whole.remainder(), x.len() - x.len() % NR);
+    for (i, v) in whole.enumerate() {
+        let mut m = unsafe { wide::V::load(v.as_ptr()).filled() };
+        while m != 0 {
+            at[n] = (i * NR) as u32 + m.trailing_zeros();
+            n += 1;
+            m &= m - 1;
         }
-        if any != 0 {
-            for (j, a) in v.iter().enumerate() {
-                at[n] = (i * NR + j) as u32;
-                n += (*a != 0.0) as usize;
-            }
+    }
+    for (j, v) in rest.iter().enumerate() {
+        if *v != 0.0 {
+            at[n] = (from + j) as u32;
+            n += 1;
         }
     }
     &at[..n]
@@ -356,10 +390,291 @@ impl Conv {
     }
 }
 
+/// Sixteen numbers in registers. Left to itself the compiler put the sums of a window back into memory after every step, which took five times as long.
+#[cfg(target_arch = "x86_64")]
+mod wide {
+    use std::arch::x86_64::*;
+    pub type X = __m256;
+    #[derive(Clone, Copy)]
+    pub struct V([__m256; 2]);
+    /// All of these only where there is AVX2 and FMA (AllenNet::new), and inlined into AllenNet::answer_avx. p: 16 numbers.
+    impl V {
+        #[inline(always)]
+        pub unsafe fn load(p: *const f32) -> V {
+            V([_mm256_loadu_ps(p), _mm256_loadu_ps(p.add(8))])
+        }
+        #[inline(always)]
+        pub unsafe fn add(&mut self, w: &V, x: X) {
+            self.0[0] = _mm256_fmadd_ps(w.0[0], x, self.0[0]);
+            self.0[1] = _mm256_fmadd_ps(w.0[1], x, self.0[1]);
+        }
+        #[inline(always)]
+        pub unsafe fn store(&self, p: *mut f32) {
+            _mm256_storeu_ps(p, self.0[0]);
+            _mm256_storeu_ps(p.add(8), self.0[1]);
+        }
+        /// which of them are not zero: bit j for number j
+        #[inline(always)]
+        pub unsafe fn filled(&self) -> u16 {
+            let z = _mm256_setzero_ps();
+            (_mm256_movemask_ps(_mm256_cmp_ps::<_CMP_NEQ_UQ>(self.0[0], z)) | _mm256_movemask_ps(_mm256_cmp_ps::<_CMP_NEQ_UQ>(self.0[1], z)) << 8) as u16
+        }
+        /// max(0, this) -> p; which of them are more than zero
+        #[inline(always)]
+        pub unsafe fn relu(&self, p: *mut f32) -> u16 {
+            let z = _mm256_setzero_ps();
+            let (a, b) = (_mm256_max_ps(self.0[0], z), _mm256_max_ps(self.0[1], z));
+            _mm256_storeu_ps(p, a);
+            _mm256_storeu_ps(p.add(8), b);
+            (_mm256_movemask_ps(_mm256_cmp_ps::<_CMP_GT_OQ>(a, z)) | _mm256_movemask_ps(_mm256_cmp_ps::<_CMP_GT_OQ>(b, z)) << 8) as u16
+        }
+    }
+    #[inline(always)]
+    pub unsafe fn all(x: f32) -> X {
+        _mm256_set1_ps(x)
+    }
+}
+#[cfg(target_arch = "aarch64")]
+mod wide {
+    use std::arch::aarch64::*;
+    pub type X = float32x4_t;
+    #[derive(Clone, Copy)]
+    pub struct V([float32x4_t; 4]);
+    /// p: 16 numbers.
+    impl V {
+        #[inline(always)]
+        pub unsafe fn load(p: *const f32) -> V {
+            V([vld1q_f32(p), vld1q_f32(p.add(4)), vld1q_f32(p.add(8)), vld1q_f32(p.add(12))])
+        }
+        #[inline(always)]
+        pub unsafe fn add(&mut self, w: &V, x: X) {
+            self.0[0] = vfmaq_f32(self.0[0], w.0[0], x);
+            self.0[1] = vfmaq_f32(self.0[1], w.0[1], x);
+            self.0[2] = vfmaq_f32(self.0[2], w.0[2], x);
+            self.0[3] = vfmaq_f32(self.0[3], w.0[3], x);
+        }
+        #[inline(always)]
+        pub unsafe fn store(&self, p: *mut f32) {
+            for (k, v) in self.0.iter().enumerate() {
+                vst1q_f32(p.add(4 * k), *v);
+            }
+        }
+        /// four answers, all bits or none each -> bit j for number j
+        #[inline(always)]
+        unsafe fn bits(a: [uint32x4_t; 4]) -> u16 {
+            let bit = vld1q_u16([1u16, 2, 4, 8, 16, 32, 64, 128].as_ptr());
+            let two = |a, b| vaddvq_u16(vandq_u16(bit, vcombine_u16(vmovn_u32(a), vmovn_u32(b))));
+            two(a[0], a[1]) | two(a[2], a[3]) << 8
+        }
+        /// which of them are not zero: bit j for number j
+        #[inline(always)]
+        pub unsafe fn filled(&self) -> u16 {
+            let on = |k: usize| vmvnq_u32(vceqzq_f32(self.0[k]));
+            V::bits([on(0), on(1), on(2), on(3)])
+        }
+        /// max(0, this) -> p; which of them are more than zero
+        #[inline(always)]
+        pub unsafe fn relu(&self, p: *mut f32) -> u16 {
+            let z = vdupq_n_f32(0.0);
+            let up = |k: usize| {
+                let v = vmaxq_f32(self.0[k], z);
+                vst1q_f32(p.add(4 * k), v);
+                vcgtq_f32(v, z)
+            };
+            V::bits([up(0), up(1), up(2), up(3)])
+        }
+    }
+    #[inline(always)]
+    pub unsafe fn all(x: f32) -> X {
+        vdupq_n_f32(x)
+    }
+}
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod wide {
+    pub type X = f32;
+    #[derive(Clone, Copy)]
+    pub struct V([f32; 16]);
+    /// p: 16 numbers.
+    impl V {
+        #[inline(always)]
+        pub unsafe fn load(p: *const f32) -> V {
+            V(*(p as *const [f32; 16]))
+        }
+        #[inline(always)]
+        pub unsafe fn add(&mut self, w: &V, x: X) {
+            for (a, w) in self.0.iter_mut().zip(&w.0) {
+                *a = w.mul_add(x, *a);
+            }
+        }
+        #[inline(always)]
+        pub unsafe fn store(&self, p: *mut f32) {
+            *(p as *mut [f32; 16]) = self.0;
+        }
+        /// which of them are not zero: bit j for number j
+        #[inline(always)]
+        pub unsafe fn filled(&self) -> u16 {
+            self.0.iter().enumerate().fold(0, |m, (j, a)| m | ((*a != 0.0) as u16) << j)
+        }
+        /// max(0, this) -> p; which of them are more than zero
+        #[inline(always)]
+        pub unsafe fn relu(&self, p: *mut f32) -> u16 {
+            let mut m = 0;
+            for (j, a) in self.0.iter().enumerate() {
+                *p.add(j) = a.max(0.0);
+                m |= ((*a > 0.0) as u16) << j;
+            }
+            m
+        }
+    }
+    #[inline(always)]
+    pub unsafe fn all(x: f32) -> X {
+        x
+    }
+}
+
+/// What a picture needs on its way through the net.
+#[derive(Default)]
+struct Canvas {
+    planes: Vec<f32>,         // the picture with a border of zeros, channel after channel
+    steps: Vec<(u32, u32)>,   // the numbers of a window in their order: where they stand seen from its corner, and their place in the window
+    mid: Vec<f32>,            // after the first layer: 16 numbers a pixel, with a border of zeros
+    full: Vec<u16>,           // which of these 16 are not zero
+}
+
 struct Picture {
     c1: Conv,
     c2: Conv,
     fc: Few,
+    dense: Option<Linear>, // fc once more for Apple's matrix unit, if asked for (AllenNet::blas)
+}
+
+impl Picture {
+    /// Sixteen channels after the first layer, as all our nets have: then `run` can be asked.
+    fn usual(&self) -> bool {
+        self.c1.few.o == NR && self.c2.ch == NR && self.c2.few.o == 2 * NR && self.c1.new == self.c1.side && self.c2.side == self.c1.side
+    }
+
+    /// Both layers at once. The same sums in the same order as Conv::run, so the same bits; but a place stays in the registers until all of its window is added up, and
+    /// whole channels that are empty are left out (first layer), or single numbers that are zero (second layer). A zero more or less in a sum changes nothing.
+    /// img: channel after channel, side x side -> new x new x 32
+    #[inline(always)]
+    fn run(&self, img: &[f32], v: &mut Canvas, out: &mut Vec<f32>) {
+        let (ch, side, s2) = (self.c1.ch, self.c1.side, self.c1.side + 2);
+        let Canvas { planes, steps, mid, full } = v;
+        planes.clear();
+        planes.resize(ch * s2 * s2, 0.0);
+        steps.clear();
+        let mut used = 0u32;
+        for c in 0..ch {
+            let plane = &img[c * side * side..(c + 1) * side * side];
+            if plane.iter().fold(0u32, |a, v| a | v.to_bits() << 1) != 0 {
+                used |= 1 << c;
+                for (y, row) in plane.chunks_exact(side).enumerate() {
+                    planes[(c * s2 + y + 1) * s2 + 1..][..side].copy_from_slice(row);
+                }
+            }
+        }
+        for k in 0..9 {
+            for c in (0..ch).filter(|c| used >> c & 1 == 1) {
+                steps.push((((c * s2 + k / 3) * s2 + k % 3) as u32, (k * ch + c) as u32));
+            }
+        }
+        mid.clear();
+        mid.resize(s2 * s2 * NR, 0.0);
+        full.clear();
+        full.resize(s2 * s2, 0);
+        for y in 0..side {
+            let mut x = 0;
+            while x < side {
+                let m = MR.min(side - x);
+                let (to, on) = (&mut mid[((y + 1) * s2 + x + 1) * NR..][..m * NR], &mut full[(y + 1) * s2 + x + 1..][..m]);
+                self.first(m, planes, steps, y * s2 + x, to, on);
+                x += m;
+            }
+        }
+        let new = self.c2.new;
+        out.clear();
+        out.resize(new * new * 2 * NR, 0.0);
+        for y in 0..new {
+            let mut x = 0;
+            while x < new {
+                let m = 2.min(new - x);
+                let to = &mut out[(y * new + x) * 2 * NR..][..m * 2 * NR];
+                self.second(m, mid, full, 2 * y * s2 + 2 * x, to);
+                x += m;
+            }
+        }
+    }
+
+    /// `m` places side by side, the first layer and its ReLU. at: the corner of the first window; on: what is not zero of each place
+    #[inline(always)]
+    fn first(&self, m: usize, planes: &[f32], steps: &[(u32, u32)], at: usize, out: &mut [f32], on: &mut [u16]) {
+        let f = &self.c1.few;
+        assert!(f.b.len() >= NR && out.len() >= m * NR && on.len() >= m);
+        // every sum is a variable of its own: in an array the compiler writes them to memory after every step
+        macro_rules! places {
+            ($n:literal, $($a:ident $m:literal)*) => {{
+                $(let mut $a = unsafe { wide::V::load(f.b.as_ptr()) };)*
+                for &(p, k) in steps {
+                    let (w, x) = (f.w[k as usize * NR..][..NR].as_ptr(), planes[at + p as usize..][..$n].as_ptr());
+                    unsafe {
+                        let w = wide::V::load(w);
+                        $($a.add(&w, wide::all(*x.add($m)));)*
+                    }
+                }
+                $(on[$m] = unsafe { $a.relu(out.as_mut_ptr().add($m * NR)) };)*
+            }};
+        }
+        match m {
+            1 => places!(1, a 0),
+            2 => places!(2, a 0 b 1),
+            3 => places!(3, a 0 b 1 c 2),
+            4 => places!(4, a 0 b 1 c 2 d 3),
+            5 => places!(5, a 0 b 1 c 2 d 3 e 4),
+            _ => places!(6, a 0 b 1 c 2 d 3 e 4 f 5),
+        }
+    }
+
+    /// One or two places side by side, the second layer (every other place) and its ReLU: what is not zero for one of them is added for both.
+    #[inline(always)]
+    fn second(&self, m: usize, mid: &[f32], full: &[u16], at: usize, out: &mut [f32]) {
+        let (f, s2) = (&self.c2.few, self.c2.side + 2);
+        assert!(f.b.len() >= 2 * NR && out.len() >= m * 2 * NR);
+        macro_rules! places {
+            ($n:literal, $($a:ident $b:ident $m:literal)*) => {{
+                $(let (mut $a, mut $b) = unsafe { (wide::V::load(f.b.as_ptr()), wide::V::load(f.b.as_ptr().add(NR))) };)*
+                for dy in 0..3 {
+                    let px = at + dy * s2;
+                    let x = mid[px * NR..][..(2 * $n + 1) * NR].as_ptr();
+                    let on = &full[px..][..2 * $n + 1];
+                    let w = f.w[dy * 3 * NR * 2 * NR..][..3 * NR * 2 * NR].as_ptr();
+                    let mut any = 0u64;
+                    $(any |= on[2 * $m] as u64 | (on[2 * $m + 1] as u64) << 16 | (on[2 * $m + 2] as u64) << 32;)*
+                    while any != 0 {
+                        let k = any.trailing_zeros() as usize; // below 48: inside of both pieces cut above
+                        any &= any - 1;
+                        unsafe {
+                            let (w0, w1) = (wide::V::load(w.add(k * 2 * NR)), wide::V::load(w.add(k * 2 * NR + NR)));
+                            $(
+                                let v = wide::all(*x.add(2 * $m * NR + k));
+                                $a.add(&w0, v);
+                                $b.add(&w1, v);
+                            )*
+                        }
+                    }
+                }
+                $(unsafe {
+                    $a.relu(out.as_mut_ptr().add(2 * $m * NR));
+                    $b.relu(out.as_mut_ptr().add((2 * $m + 1) * NR));
+                })*
+            }};
+        }
+        if m == 2 {
+            places!(2, a b 0 c d 1)
+        } else {
+            places!(1, a b 0)
+        }
+    }
 }
 
 struct Lstm {
@@ -430,6 +745,7 @@ struct Scratch {
     pic: Vec<f32>,
     trunk: Vec<f32>,
     at: Vec<u32>,
+    canvas: Canvas,
 }
 
 #[pyclass]
@@ -580,17 +896,21 @@ impl AllenNet {
             s.pic.resize(n * flat, 0.0);
             for r in 0..n {
                 let g = &obs[r * d + from..][..ch * side * side];
-                s.a.clear();
-                s.a.resize(ch * side * side, 0.0);
-                for c in 0..ch {
-                    for (i, v) in g[c * side * side..(c + 1) * side * side].iter().enumerate() {
-                        s.a[i * ch + c] = *v;
+                if p.usual() {
+                    p.run(g, &mut s.canvas, &mut s.c);
+                } else {
+                    s.a.clear();
+                    s.a.resize(ch * side * side, 0.0);
+                    for c in 0..ch {
+                        for (i, v) in g[c * side * side..(c + 1) * side * side].iter().enumerate() {
+                            s.a[i * ch + c] = *v;
+                        }
                     }
+                    p.c1.run(&s.a, &mut s.at, &mut s.b);
+                    relu(&mut s.b);
+                    p.c2.run(&s.b, &mut s.at, &mut s.c);
+                    relu(&mut s.c);
                 }
-                p.c1.run(&s.a, &mut s.at, &mut s.b);
-                relu(&mut s.b);
-                p.c2.run(&s.b, &mut s.at, &mut s.c);
-                relu(&mut s.c);
                 let (o, cells) = (p.c2.few.o, p.c2.new * p.c2.new);
                 let f = &mut s.pic[r * flat..(r + 1) * flat];
                 for i in 0..cells {
@@ -599,7 +919,11 @@ impl AllenNet {
                     }
                 }
             }
-            p.fc.run(&s.pic, n, &mut s.at, &mut s.c, &mut s.b);
+            match &p.dense {
+                #[cfg(target_os = "macos")]
+                Some(l) if n >= l.from => l.run(&s.pic, n, &mut s.b),
+                _ => p.fc.run(&s.pic, n, &mut s.at, &mut s.c, &mut s.b),
+            }
             relu(&mut s.b);
             let o = p.fc.o;
             for r in 0..n {
@@ -670,14 +994,24 @@ impl AllenNet {
     const RES: bool = true;
 
     /// On a Mac: from `rows` rows on the dense layers go to Apple's matrix unit (training; an exam must not depend on the size of a batch). -> does it?
+    /// pictures: the layer behind the pictures too. It is mostly zeros and its weights are there twice then, 1.3 MB: for a net that is asked for many rows and keeps its weights.
+    #[pyo3(signature = (rows, pictures=false))]
     #[allow(unused_variables)]
-    fn blas(&mut self, rows: usize) -> bool {
+    fn blas(&mut self, rows: usize, pictures: bool) -> bool {
         #[cfg(target_os = "macos")]
         {
             let one = [&mut self.me].into_iter().chain(&mut self.opp).chain(&mut self.disc).chain(&mut self.trunk).chain(&mut self.heads);
             let core = self.lstm.iter_mut().flat_map(|m| [&mut m.ih, &mut m.hh, &mut m.out]);
             for l in one.chain(core).chain(self.res.iter_mut().flat_map(|r| [&mut r.a, &mut r.b])) {
                 l.blas(rows);
+            }
+            for p in self.pics.iter_mut().filter(|_| pictures) {
+                let (i, o, wide) = (p.fc.i, p.fc.o, p.fc.wide);
+                let w: Vec<f32> = (0..o * i).map(|k| p.fc.w[k % i * wide + k / i]).collect();
+                let mut l = Linear::new(&w, &p.fc.b[..o], i);
+                l.blas(rows);
+                l.w = vec![]; // for fewer rows there is `fc`
+                p.dense = Some(l);
             }
         }
         cfg!(target_os = "macos")
@@ -695,7 +1029,7 @@ impl AllenNet {
         if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
             return Err(PyValueError::new_err("this CPU has no AVX2"));
         }
-        let picture = |p: &(Ker, Ker, Mat, usize)| -> PyResult<Picture> { Ok(Picture { c1: conv(&p.0, 1, p.3)?, c2: conv(&p.1, 2, p.3)?, fc: few(&p.2)? }) };
+        let picture = |p: &(Ker, Ker, Mat, usize)| -> PyResult<Picture> { Ok(Picture { c1: conv(&p.0, 1, p.3)?, c2: conv(&p.1, 2, p.3)?, fc: few(&p.2)?, dense: None }) };
         let [m, o, ow, di, dw, om, omw, oo, oow, g, p, pw, r, rm, ro, rd] = at;
         let net = AllenNet {
             at: At { me: m, opp: o, opp_w: ow, disc: di, disc_w: dw, oob_me: om, oob_me_w: omw, oob_opp: oo, oob_opp_w: oow, grid: g, path: p, path_w: pw, rec: r, rec_me: rm, rec_opp: ro, rec_disc: rd },
