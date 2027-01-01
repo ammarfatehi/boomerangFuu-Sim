@@ -6956,8 +6956,9 @@ A net from nothing gets little of any style pay at 1M (direct .003, recall .004,
 |---|---|---|
 | F4X_1, F4X_3 (controls) | 76.4, 73.8: 75.1 | 74.2, 71.4: 72.8 |
 | FWR_3, no half for the practice bots | 69.0 | 75.8 |
-| BB_1, bigger batches | (when BB_3 is done) | 72.4 |
+| BB_1, BB_3, bigger batches | 71.2, 72.9: 72.1 | 72.4, 71.4: 71.9 |
 FWR_3 is ahead against those it trained with and behind against strangers. The second copy decides.
+**Bigger batches: out** (03:00). Under both controls' means in both looks, by 3.0 and .9. Small differences for two nets a side, so this says "no gain seen", not "harmful". Row 196 is answered from nothing too.
 
 **3. The rest of Gen 1.** Of the boxes that can be (D268, D281), these have no Gen 1 bot: direct few close wall, few far open, few far wall, many close open, many close wall, many far wall; map few close open, few close wall, many close open; recall few close open, few far open; slash few close open, few close wall, many close open, many close wall. Fifteen, four of them in the test. A new one enters by the rules of D289; nobody is thrown out for being alike (Allen: "might as well keep").
 **4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
