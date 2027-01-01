@@ -97,6 +97,8 @@ def summed(rows: list[dict]) -> dict:
     r = dict(weapon=main, kills=n, own=len(own), share={w: round(100 * c[w] / max(n, 1), 1) for w in WEAPONS}, dashes=round(q["dashes"] / max(q["ticks"] / 3600, 1e-9), 1),
              close=pct([k[1] <= 4.5 for k in own]), wall=pct([k[2] >= 0.5 for k in own]), rounds=q["rounds"], win=round(100 * (q["won"] + 0.5 * q["drawn"]) / max(q["rounds"], 1), 1))
     r["button"] = pct([k[3] for k in q["kills"] if k[0] == "recall"])  # how many of the "recall" kills he called back himself. A disc also flies back by itself, and the column counts both, as ever (D297)
+    kinds = {w: [k for k in q["kills"] if k[0] == w] for w in WEAPONS if w != "recall"} | dict(called=[k for k in q["kills"] if k[0] == "recall" and k[3]], returned=[k for k in q["kills"] if k[0] == "recall" and not k[3]])
+    r["kinds"] = {w: dict(n=len(x), share=round(100 * len(x) / max(n, 1), 1), close=pct([k[1] <= 4.5 for k in x]), wall=pct([k[2] >= 0.5 for k in x])) for w, x in kinds.items()}  # "recall" in two: called back with the button, and come back by itself (row 217)
     return {**r, "box": box(r)}
 
 
