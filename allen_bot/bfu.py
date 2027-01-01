@@ -96,7 +96,7 @@ HELP = {
 2 seeds an arm first, more only if it is close (Allen, 2026-12-31). `bfu judge` says BETTER or WORSE: done. CAN'T TELL: is the gap worth it and does the answer change what we do? Then add seeds to the SAME plan
 (5 an arm at most), say why in more = "...", commit, `bfu start` again: finished runs stay, the new ones train on the same code, all are scored together. Else leave it at CAN'T TELL.
 
-A flagship from scratch: seeds = [1, 2, 3] and keep_best_at = 3_000_000. All three train to 3M, the best goes on alone to the end (Allen, 2026-12-31). For one strong bot, not for comparing recipes. 4x the size (Allen): --arch 768 64 128 2 --lstm 384; --lstm 384 alone is 2x.
+A flagship from scratch: seeds = [1, 2, 3] and keep_best_at = 3_000_000. All three train to 3M, the best goes on alone to the end (Allen, 2026-12-31). For one strong bot, not for comparing recipes. 4x the size (Allen): --arch 768 64 128 2 --lstm 384; --lstm 384 alone is 2x. One a generation, where = "pc" (Allen).
 
 It checks the machine (reachable, battery), makes the folder with exactly your last commit, copies the nets, shows what differs between the arms, trains every arm for a moment and
 looks whether it trained what was asked, then starts all runs in the line of the machine. The laptop is kept awake, and pauses at 50% battery until its charger is back. At the end it plays the exam.
