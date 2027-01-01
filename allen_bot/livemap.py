@@ -18,6 +18,18 @@ GONE = 1e9
 CHUNK = 1000
 
 
+def floor_picture(mi: dict[str, Any]) -> tuple:
+    """(x, y) of its corner, where there is floor, where a wall stands"""
+    b = mi["bounds"]
+    ox, oy = b["min_x"] - MARGIN, b["min_y"] - MARGIN
+    gx, gy = np.meshgrid(np.arange(ox + RES / 2, b["max_x"] + MARGIN, RES), np.arange(oy + RES / 2, b["max_y"] + MARGIN, RES))
+    fl = mi.get("floor_shapes", [])
+    floor = np.any([_pts_in_shape(gx, gy, s) for s in fl], 0) if fl else ~np.any(
+        [_pts_in_shape(gx, gy, h["shape"]) for h in mi["lethal_hazards"] if h.get("kills_player", True)], 0)
+    wall = np.any([_pts_in_shape(gx, gy, s) for s in mi.get("solid_walls", [])] + [np.zeros(gx.shape, bool)], 0)
+    return ox, oy, floor, wall
+
+
 class LiveMap:
     fast = None  # training: the same in Rust (fastpath.py)
 
@@ -64,17 +76,7 @@ class LiveMap:
         self.has_hazard = np.array([bool(mi.get("lethal_hazards")) for mi in map_infos])
         self.floors: list[tuple | None] = []
         for a, mi in enumerate(map_infos):
-            if not self.has_hazard[a]:
-                self.floors.append(None)
-                continue
-            b = mi["bounds"]
-            ox, oy = b["min_x"] - MARGIN, b["min_y"] - MARGIN
-            gx, gy = np.meshgrid(np.arange(ox + RES / 2, b["max_x"] + MARGIN, RES), np.arange(oy + RES / 2, b["max_y"] + MARGIN, RES))
-            fl = mi.get("floor_shapes", [])
-            floor = np.any([_pts_in_shape(gx, gy, s) for s in fl], 0) if fl else ~np.any(
-                [_pts_in_shape(gx, gy, h["shape"]) for h in mi["lethal_hazards"] if h.get("kills_player", True)], 0)
-            wall = np.any([_pts_in_shape(gx, gy, s) for s in mi.get("solid_walls", [])] + [np.zeros(gx.shape, bool)], 0)
-            self.floors.append((ox, oy, floor, wall))
+            self.floors.append(floor_picture(mi) if self.has_hazard[a] else None)
 
     def _lay_out(self) -> None:
         self.st = _WallStack.__new__(_WallStack)

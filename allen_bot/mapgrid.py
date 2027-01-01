@@ -125,6 +125,37 @@ def _box_filter(a: np.ndarray, k: int) -> np.ndarray:
     return np.clip(s / (k * k) * 4.0, 0.0, 1.0).astype(np.float32)  # thin walls still read as walls
 
 
+def raster(mi: dict[str, Any]) -> np.ndarray:
+    """(4, H, W): near wall, near hazard, far wall, far hazard of one map"""
+    b = mi["bounds"]
+    ox, oy = b["min_x"] - MARGIN, b["min_y"] - MARGIN
+    W = int(np.ceil((b["max_x"] - b["min_x"] + 2 * MARGIN) / RES))
+    H = int(np.ceil((b["max_y"] - b["min_y"] + 2 * MARGIN) / RES))
+    gx, gy = np.meshgrid(ox + (np.arange(W) + 0.5) * RES, oy + (np.arange(H) + 0.5) * RES)
+    moving_idx = {int(m["wall_index"]) for m in mi.get("moving_walls", [])}
+    wall = np.zeros((H, W), bool)
+    for i, s in enumerate(mi.get("solid_walls", [])):
+        if i in moving_idx or s.get("is_oob"):
+            continue
+        x0, y0, x1, y1 = _shape_aabb(s)
+        c0, c1 = max(int((x0 - ox) / RES) - 1, 0), min(int((x1 - ox) / RES) + 2, W)
+        r0, r1 = max(int((y0 - oy) / RES) - 1, 0), min(int((y1 - oy) / RES) + 2, H)
+        if c1 > c0 and r1 > r0:
+            wall[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
+    haz = np.zeros((H, W), bool)
+    if mi.get("hazard_is_no_floor"):  # D243 (maptruth.floor_infos): where one falls, also outside the border
+        haz = ~on_floor(mi["floor_shapes"], gx, gy)
+    for hz in [] if mi.get("hazard_is_no_floor") else mi.get("lethal_hazards", []):
+        s = hz.get("shape", hz)
+        x0, y0, x1, y1 = _shape_aabb(s)
+        c0, c1 = max(int((x0 - ox) / RES) - 1, 0), min(int((x1 - ox) / RES) + 2, W)
+        r0, r1 = max(int((y0 - oy) / RES) - 1, 0), min(int((y1 - oy) / RES) + 2, H)
+        if c1 > c0 and r1 > r0:
+            haz[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
+    st = np.stack([wall, haz])
+    return np.concatenate([_box_filter(st, int(NEAR_CELL / RES)), _box_filter(st, int(FAR_CELL / RES))]).astype(np.float16)  # as `static` keeps them
+
+
 class MapGrid:
     """Built once per arena list (training: all arenas of the env; submission: one map_info per round)."""
 
@@ -135,31 +166,7 @@ class MapGrid:
         for mi in map_infos:
             b = mi["bounds"]
             ox, oy = b["min_x"] - MARGIN, b["min_y"] - MARGIN
-            W = int(np.ceil((b["max_x"] - b["min_x"] + 2 * MARGIN) / RES))
-            H = int(np.ceil((b["max_y"] - b["min_y"] + 2 * MARGIN) / RES))
-            gx, gy = np.meshgrid(ox + (np.arange(W) + 0.5) * RES, oy + (np.arange(H) + 0.5) * RES)
-            moving_idx = {int(m["wall_index"]) for m in mi.get("moving_walls", [])}
-            wall = np.zeros((H, W), bool)
-            for i, s in enumerate(mi.get("solid_walls", [])):
-                if i in moving_idx or s.get("is_oob"):
-                    continue
-                x0, y0, x1, y1 = _shape_aabb(s)
-                c0, c1 = max(int((x0 - ox) / RES) - 1, 0), min(int((x1 - ox) / RES) + 2, W)
-                r0, r1 = max(int((y0 - oy) / RES) - 1, 0), min(int((y1 - oy) / RES) + 2, H)
-                if c1 > c0 and r1 > r0:
-                    wall[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
-            haz = np.zeros((H, W), bool)
-            if mi.get("hazard_is_no_floor"):  # D243 (maptruth.floor_infos): where one falls, also outside the border
-                haz = ~on_floor(mi["floor_shapes"], gx, gy)
-            for hz in [] if mi.get("hazard_is_no_floor") else mi.get("lethal_hazards", []):
-                s = hz.get("shape", hz)
-                x0, y0, x1, y1 = _shape_aabb(s)
-                c0, c1 = max(int((x0 - ox) / RES) - 1, 0), min(int((x1 - ox) / RES) + 2, W)
-                r0, r1 = max(int((y0 - oy) / RES) - 1, 0), min(int((y1 - oy) / RES) + 2, H)
-                if c1 > c0 and r1 > r0:
-                    haz[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
-            st = np.stack([wall, haz])
-            rasters.append(np.concatenate([_box_filter(st, int(NEAR_CELL / RES)), _box_filter(st, int(FAR_CELL / RES))]))
+            rasters.append(raster(mi))
             # `_box_filter` with an even window looks around the lower corner of a pixel, not its middle: everything drawn from the raster stood a quarter unit too far up and right,
             # against gates, boxes and switches, which are drawn as points. Nets have learned it that way; right for those with map_truth (D243)
             half = RES / 2 if mi.get("centred") else 0.0

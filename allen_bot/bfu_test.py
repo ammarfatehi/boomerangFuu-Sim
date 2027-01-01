@@ -54,21 +54,48 @@ _round = _aside(); next(_round)
 threading.Thread(target=lambda: [time.sleep(5) for _ in _round], daemon=True).start()
 '''
 
-RUNNER = r'''
-import json, os, re, subprocess, sys, threading, time
+PLAN = r'''
+def parts(f, each, took, expr, most=8):
+    """Speed 34: a file in parts that take equally long -> [(seconds, part, parts)], {test: its part}. each: seconds of the tests of this file, as far as known; took: of the whole file.
+    The longest first, always to the part that has the least. It used to be every n-th test, so two long ones could meet in one part and a run waited for that one. A test that is not in the plan is
+    dealt out by its place in the file (conftest.py), so each is played once, whatever is known"""
+    if "::" in f: return [(took, 0, 1)], {}
+    if expr:
+        try:
+            from _pytest.mark.expression import Expression
+            x = Expression.compile(expr); each = {t: s for t, s in each.items() if x.evaluate(lambda w, **_: w.lower() in (f + ".py::" + t).lower())}; took = sum(each.values()) or took
+        except Exception: return [(took, 0, 1)], {}
+    if not each: n = 1 if expr else min(most, max(1, round(took / 25))); return [(took / n, i, n) for i in range(n)], {}
+    whole = sum(each.values()); n = min(most, len(each), -int(-whole // max(whole / most, max(each.values()), 15))); load, plan = [0.] * n, {}
+    for t, s in sorted(each.items(), key=lambda q: (-q[1], q[0])):
+        i = load.index(min(load)); load[i] += s; plan[t] = i
+    return [(s, i, n) for i, s in enumerate(load)], plan
+def times(o, old):
+    """What pytest says each test took, with what it had to set up -> {file: {test: seconds}}. Kept as it was if about the same, so that the parts stay the same from run to run"""
+    import re
+    new = {}
+    for s, f, t in re.findall(r"^([\d.]+)s (?:call|setup|teardown) +\S*?(test_\w+)\.py::(.+?) *$", o, re.M): new.setdefault(f, {}); new[f][t] = new[f].get(t, 0) + float(s)
+    return {f: {t: old.get(f, {}).get(t, 0) if .6 < (old.get(f, {}).get(t, 0) or 1e9) / max(s, .01) < 1.6 else round(s, 2) for t, s in x.items()} for f, x in new.items()}
+'''
+
+RUNNER = PLAN + r'''
+import json, os, re, shutil, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 files, expr, procs, full = json.loads(ARGS)
-book = Path.home() / ".bfu_test_times.json"
-try: took = json.loads(book.read_text())
-except (OSError, ValueError): took = {}
+book, ebook = Path.home() / ".bfu_test_times.json", Path.home() / ".bfu_test_each.json"
+def read(p):
+    try: return json.loads(p.read_text())
+    except (OSError, ValueError): return {}
+took, each = read(book), read(ebook)
+share = Path(tempfile.mkdtemp(prefix="bfu_share_"))  # what the parts of a file work out for each other (testshare.py), and who plays what
 t0, lock, bad, slow, count = time.time(), threading.Lock(), [], [], {"passed": 0, "failed": 0, "skipped": 0, "error": 0}
 jobs = []
 for f in files:
-    n = 1 if expr or "::" in f else min(8, max(1, round(took.get(f, 20) / 25)))
-    jobs += [(took.get(f, 20) / n, f, i, n) for i in range(n)]
+    p, plan = parts(f, each.get(f, {}), took.get(f, 20), expr)
+    (share / f"{f.replace('/', '_')}.plan").write_text(json.dumps(plan)); jobs += [(s, f, i, n) for s, i, n in p]
 jobs.sort(reverse=True)
-spent = {}
+spent, single = {}, {}
 SEATS, turn, held, left = Path.home() / ".bfu_test_seats", threading.Lock(), [0], [len(jobs)]  # seats this run has, jobs of it that have none yet
 def flag(h):
     import fcntl
@@ -114,8 +141,8 @@ say()
 def play(j):
     _, f, i, n = j
     t = time.time()
-    env = dict(os.environ, PYTHONPATH=".", OMP_NUM_THREADS="1", BFU_PART=f"{i}/{n}")
-    cmd = [sys.executable, "-W", "ignore", "-m", "pytest", "-p", "no:cacheprovider", "--durations=4", "--tb=short", f if "::" in f else f"allen_bot/{f}.py", *(["-k", expr] if expr else [])]
+    env = dict(os.environ, PYTHONPATH=".", OMP_NUM_THREADS="1", BFU_PART=f"{i}/{n}", BFU_PLAN=str(share / f"{f.replace('/', '_')}.plan"), BFU_SHARE=str(share))
+    cmd = [sys.executable, "-W", "ignore", "-m", "pytest", "-p", "no:cacheprovider", "--durations=0", "--tb=short", f if "::" in f else f"allen_bot/{f}.py", *(["-k", expr] if expr else [])]
     try:
         r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900); o, rc = r.stdout + r.stderr, r.returncode
     except subprocess.TimeoutExpired as e:
@@ -125,6 +152,8 @@ def play(j):
         said = re.findall(r"(\d+) (passed|failed|skipped|error)", next((x for x in reversed(o.splitlines()) if re.search(r"\d+ (passed|failed|skipped|error|deselected).* in [\d.]+", x)), ""))
         for k, w in said: count[w] += int(k)
         for s, w in re.findall(r"([\d.]+)s (?:call|setup)\s+\S*?(test_\w+\.py::\S+)", o): slow.append((float(s), w))
+        for g, x in times(o, each).items(): single.setdefault(g, {}).update(x)
+        o = re.sub(r"(?m)^[\d.]+s (?:call|setup|teardown) .*\n|^\(\d+ durations < .*\n|^=+ slowest durations =+\n", "", o)
         if rc not in (0, 5) and not (rc == 4 and "::" in f):  # 4: the older code has no such test
             names = re.findall(r"^(?:FAILED|ERROR) (\S+)", o, re.M) or [f"allen_bot/{f}.py"]
             bad.extend(names)
@@ -136,10 +165,13 @@ if sys.platform == "linux" and (Path.home() / ".bfu_queue").is_dir() and os.envi
     os.environ["BFU_TESTS_IN_LINE"] = "1"
 with ThreadPoolExecutor(procs) as P: list(P.map(one, jobs))
 if not expr and not any("::" in f for f in files):
-    try: now = json.loads(book.read_text())
-    except (OSError, ValueError): now = {}
+    now = read(book)
     tmp = book.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps({**now, **{k: round(v, 1) for k, v in spent.items()}})); tmp.replace(book)
-mine.unlink(missing_ok=True)
+if single:
+    now = read(ebook)
+    for g, x in single.items(): now[g] = {**(now.get(g, {}) if expr or any("::" in f for f in files) else {}), **x}  # a whole file: tests that are gone go
+    tmp = ebook.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(now)); tmp.replace(ebook)
+mine.unlink(missing_ok=True); shutil.rmtree(share, ignore_errors=True)
 print("RESULT " + json.dumps(dict(bad=bad, count=count, slow=sorted(slow, reverse=True)[:5], wall=round(time.time() - t0), work=round(sum(spent.values())))))
 '''
 

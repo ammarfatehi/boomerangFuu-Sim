@@ -99,3 +99,23 @@ def test_the_machine_may_be_named_behind_the_script(B, tmp_path, monkeypatch):
     for args in (["3", "--on", "pc"], ["3"], ["--on", "left"]):
         T.main(SimpleNamespace(do="run", script=str(f), args=args, on=None), B)
     assert said == [("pc", "['look.py', '3']"), ("laptop", "['look.py', '3']"), ("laptop", "['look.py', '--on', 'left']")]
+
+
+def test_parts_take_equally_long_and_leave_nothing_out(B):
+    ns: dict = {}; exec(T.PLAN, ns); parts = ns["parts"]
+    each = {f"test_{k}": s for k, s in zip("abcdefgh", (60, 50, 30, 20, 10, 5, 3, 2))}; p, plan = parts("test_x", each, 180, "")
+    assert len(p) == 3 and sorted(plan) == sorted(each) and {i for _, i, _ in p} == set(plan.values()) == {0, 1, 2} and max(s for s, *_ in p) <= 62 and abs(sum(s for s, *_ in p) - 180) < 1e-6
+    assert parts("test_x", {}, 100, "") == ([(25, k, 4) for k in range(4)], {}) and parts("test_x", {}, 100, "a") == ([(100, 0, 1)], {}) and parts("test_x::test_a", each, 180, "")[0] == [(180, 0, 1)]
+    assert set(parts("test_x", each, 180, "a or test_b")[1]) == {"test_a", "test_b"} and len(parts("test_x", each, 180, "a or test_b")[0]) == 2 and len(parts("test_x", each, 180, "nothing_like_it")[0]) == 1 and parts("test_x", {"test_a": .1}, 1, "")[0] == [(.1, 0, 1)]
+    o = "  1.50s call     allen_bot/test_x.py::test_a[1 2]\n0.50s setup    allen_bot/test_x.py::test_a[1 2]\n10.00s call     allen_bot/test_y.py::test_b\n"
+    assert ns["times"](o.replace("  1.50", "1.50"), {"test_y": {"test_b": 11.}}) == {"test_x": {"test_a[1 2]": 2.0}, "test_y": {"test_b": 11.}} and ns["times"](o, {"test_y": {"test_b": 30.}})["test_y"] == {"test_b": 10.}
+
+
+def test_a_plan_deals_every_test_once_also_those_it_does_not_know(B, tmp_path):
+    import json
+    f = B.ROOT / "allen_bot/test_many.py"; ran = []; plan = tmp_path / "x.plan"
+    f.write_text("import pytest\n@pytest.mark.parametrize('i', range(9))\ndef test_i(i): print('RAN', i)\n"); plan.write_text(json.dumps({"test_i[0]": 2, "test_i[1]": 2, "test_i[5]": 2, "test_gone": 1}))
+    for k in range(3):
+        o = subprocess.run([sys.executable, "-m", "pytest", "-s", "-p", "no:cacheprovider", str(f)], cwd=B.ROOT, capture_output=True, text=True, env={**os.environ, "BFU_PART": f"{k}/3", "BFU_PLAN": str(plan), "PYTHONPATH": str(B.ROOT)}).stdout
+        ran.append([int(x.split("RAN ")[1][0]) for x in o.splitlines() if "RAN " in x])
+    assert sorted(sum(ran, [])) == list(range(9)) and {0, 1, 5} <= set(ran[2])

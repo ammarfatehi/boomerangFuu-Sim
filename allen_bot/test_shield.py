@@ -75,11 +75,10 @@ def test_training_tells_both_and_a_shield_takes_one_hit():
         with pytest.raises(ValueError): AllenVecEnv(num_envs=4, shield_input=True, **{**KW, **bad})
 
 
-def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
-    new_sim(); from allen_bot import field_eval, quickexam as Q, submission_v2 as S
+@pytest.mark.parametrize("part", range(4))
+def test_the_quick_exam_and_a_match_see_the_same(tmp_path, part):
+    new_sim(); from allen_bot import submission_v2 as S, testshare
     from allen_bot.test_quickexam import RECIPE, FULL
-    from bfu_sim.scoring import DeathMatchScore
-    from tournament.backends import SimBackend
     who = {}
     for name, seed, kw in (("a", 1, dict(shield=True)), ("b", 2, dict(shield=True, seat=True, clock=True)), ("deaf", 1, {})):
         torch.manual_seed(seed); p = AllenPolicy(obs_dim=FULL, **{**RECIPE, **kw}).eval()
@@ -87,13 +86,6 @@ def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
             torch.nn.init.normal_(p.actor_enc.core.out.weight, std=.1); p.actor_enc.self_enc[0].weight[:, F.MY_SHIELD_AT].normal_(std=2.); p.actor_enc.opp_enc.net[0].weight[:, F.OPP_SHIELD].normal_(std=2.)
             for h in p.actor_heads: h.weight.normal_(std=.3)
         torch.save(p.state_dict(), tmp_path / f"{name}.pt"); S.export(str(tmp_path / f"{name}.pt"), str(tmp_path / f"{name}.npz")); who[name] = ("net", str(tmp_path / f"{name}.npz"), False)
-    be = SimBackend(record_replays=False); bots = {(s, x): field_eval._make(who[x][1], 0, False) for s in (0, 1) for x in who}; got = {}
-    for shield in ("me", "him", None):
-        jobs = [("a", b, k, 4000 + 7 * k) for b, ks in (("b", (0, 3)), ("deaf", (4, 7))) for k in ks]; it = iter(jobs)
-        new = {j: (w, t) for j, w, _, t in Q.Table(who, 5, False, shield).play(lambda: next(it, None))}; got[shield] = new
-        for a, b, k, seed in jobs:
-            pair = [bots[0, a], bots[1, b]]; pair[0].seed, pair[1].seed = seed, seed + 101
-            score = DeathMatchScore(2, 1000); seat = None if shield is None else (k % 2 if shield == "me" else 1 - k % 2)
-            if seat is not None: score.points[1 - seat] = 4; assert score.shielded_seats() == [seat]
-            r = be.play_round(pair if k % 2 == 0 else pair[::-1], Q.MAPS[(k // 2) % 6], seed, scorer=score); assert new[a, b, k, seed] == (r.winner_seat, r.ticks), (shield, a, b, k)
-    assert got["me"] != got[None] != got["him"] != got["me"]
+    jobs = [("a", b, k, 4000 + 7 * k) for b, ks in (("b", (0, 3)), ("deaf", (4, 7))) for k in ks]
+    me, him, no = testshare.a_match_says_the_same("shield", part, 4, who, [(jobs, jobs, s) for s in ("me", "him", None)])
+    assert me != no != him != me

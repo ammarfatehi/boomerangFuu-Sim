@@ -53,6 +53,16 @@ def _near(x: np.ndarray, y: np.ndarray, s: dict) -> np.ndarray:
     return out
 
 
+def water(floor: tuple, n: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """(1 + SHORE, x, y): where he falls, and that with 1 .. SHORE dots around it. floor: of LiveMap; x (x, y, 2): the middles of the dots"""
+    from allen_bot.livemap import PLAYER_R, LiveMap
+    p = x.reshape(-1, 2)
+    off, wall = LiveMap._around(SimpleNamespace(ai=np.array([0]), floors=[floor]), np.zeros(len(p), np.int64), p, PLAYER_R * 1.15)
+    w = (off.sum(1) + (off[:, :1] & wall)[:, 1:].sum(1) > 8).reshape(n)  # LiveMap.over_hazard
+    big = np.pad(w, SHORE)
+    return np.stack([np.any([big[SHORE + i:SHORE + i + n[0], SHORE + j:SHORE + j + n[1]] for i in range(-k, k + 1) for j in range(-k, k + 1)], 0) for k in range(1 + SHORE)])
+
+
 def _field(edges: np.ndarray, goal: list) -> np.ndarray:
     """edges (nx, ny) uint8: bit k = from here one can step STEPS[k]; goal: (flat index of a cell, how far it still is from there) -> how far it is from each cell"""
     fast = getattr(getattr(core(), "AllenFeat", None), "walk_field", None)
@@ -110,7 +120,7 @@ class Ways:
         return self.core or None
 
     def rust_arrow(self, walls):
-        """Speed 34: AllenArrow, all of bodyroute.put_route for most rows, or None"""
+        """Speed 33: AllenArrow, all of bodyroute.put_route for most rows, or None"""
         if self.rust(walls) is None or os.environ.get("ALLEN_FAST_ARROW") == "0":
             return None
         if self.arrow is None:
@@ -169,12 +179,7 @@ class Ways:
 
     def _water(self, a: int) -> np.ndarray:
         """(1 + SHORE, x, y): where he falls, and that with 1 .. SHORE dots around it"""
-        from allen_bot.livemap import PLAYER_R, LiveMap
-        n, p = self.dots[a], self._places(a).reshape(-1, 2)
-        off, wall = LiveMap._around(SimpleNamespace(ai=np.array([a]), floors=self.floors), np.zeros(len(p), np.int64), p, PLAYER_R * 1.15)
-        w = (off.sum(1) + (off[:, :1] & wall)[:, 1:].sum(1) > 8).reshape(n)  # LiveMap.over_hazard
-        big = np.pad(w, SHORE)
-        return np.stack([np.any([big[SHORE + i:SHORE + i + n[0], SHORE + j:SHORE + j + n[1]] for i in range(-k, k + 1) for j in range(-k, k + 1)], 0) for k in range(1 + SHORE)])
+        return water(self.floors[a], self.dots[a], self._places(a))
 
     def _falls(self, a, p: np.ndarray, near) -> np.ndarray:
         """near: 0 = would he fall at p, up to SHORE = is he that many dots from it. a: the map, or the map of each place"""

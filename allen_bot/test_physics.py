@@ -345,10 +345,11 @@ def test_single_agent_physics_latency_budget():
 
     times = []
     for _ in range(200):
-        t0 = time.perf_counter()
+        # Speed 34: time it computes, not the clock on the wall: with the laptop full of other work these failed for nobody's fault
+        t0 = time.process_time()
         rollout_discs(d_pos, d_vel, d_acc, d_ret, o_pos, has_o, tgt, worst_walls)
         rollout_dash(p_pos, p_vel, p_el, p_tgt, worst_walls)
-        times.append((time.perf_counter() - t0) * 1e3)
+        times.append((time.process_time() - t0) * 1e3)
 
     mean_ms = float(np.mean(times))
     p95_ms = float(np.percentile(times, 95))

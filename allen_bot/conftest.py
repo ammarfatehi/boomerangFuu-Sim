@@ -1,4 +1,5 @@
 """The tests take the match bot as the reference for the Rust code, so there it is numpy (fastbot.py). test_fastbot.py turns it on."""
+import json
 import os
 import sys
 
@@ -26,6 +27,8 @@ def pytest_configure(config):
 
 
 def pytest_collection_modifyitems(items):
-    """`bfu test` plays a long file in parts, side by side: BFU_PART=1/4 is every fourth test from the second on"""
+    """`bfu test` plays a long file in parts, side by side: BFU_PART=1/4 is the second of four. BFU_PLAN (a file) says which part a test belongs to; every fourth from the second on of those it does not know"""
     i, _, n = os.environ.get("BFU_PART", "0/1").partition("/")
-    items[:] = items[int(i)::int(n)]
+    try: plan = json.loads(open(os.environ["BFU_PLAN"]).read())
+    except (KeyError, OSError, ValueError): plan = {}
+    items[:] = [x for k, x in enumerate(items) if plan.get(x.nodeid.partition("::")[2], k) % int(n) == int(i)]

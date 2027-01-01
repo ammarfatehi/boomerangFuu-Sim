@@ -52,6 +52,8 @@ class World:
     """What all matches share: the six maps, and one simulator environment per match and map."""
 
     def __init__(self) -> None:
+        from allen_bot import keep
+        keep.install()  # Speed 34
         from tournament.backends import SimBackend
         from training.map_info import build_map_info
         from allen_bot.field_eval import sd_backend

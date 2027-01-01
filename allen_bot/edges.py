@@ -33,23 +33,28 @@ def _spread(d: np.ndarray, shut: np.ndarray) -> np.ndarray:
     return np.minimum(d, REACH)
 
 
+def drops(mi: dict, floor: tuple | None) -> tuple:
+    """One map: the corner of its picture, its size, how far the next drop is and how far the outside of its border. floor: of LiveMap"""
+    from allen_bot.livemap import LiveMap, PLAYER_R, _pts_in_shape
+    c, h = np.array(mi["center"], float), np.array(mi["size"], float) / 2; o = c - h - MARGIN; n = np.ceil((2 * h + 2 * MARGIN) / CELL).astype(int)
+    gx, gy = np.meshgrid(o[0] + CELL * (np.arange(n[0]) + .5), o[1] + CELL * (np.arange(n[1]) + .5)); at = np.stack([gx.ravel(), gy.ravel()], -1).astype(np.float32)
+    gates = {int(w["wall_index"]) for w in mi.get("moving_walls", [])}  # they move: taken as open
+    solid = np.any([_pts_in_shape(gx, gy, s) for i, s in enumerate(mi.get("solid_walls", [])) if i not in gates] + [np.zeros(gx.shape, bool)], 0)
+    p = np.pad(solid, 1); shut = np.any([p[1 + a:p.shape[0] - 1 + a, 1 + b:p.shape[1] - 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)], 0)  # no way through where two walls touch
+    wet = np.zeros(gx.shape, bool)
+    if floor is not None:
+        off, wall = LiveMap._around(SimpleNamespace(ai=np.array([0]), floors=[floor]), np.zeros(len(at), np.int64), at, PLAYER_R * 1.15); wet = (off.sum(1) + (off[:, :1] & wall)[:, 1:].sum(1) > 8).reshape(gx.shape) & ~solid
+    out = (np.abs(gx - c[0]) > h[0]) | (np.abs(gy - c[1]) > h[1])
+    return o, n, [_spread(np.where(z, 0.0, np.inf), shut) for z in (wet, out & ~solid)]
+
+
 class Field:
     """Per map: how far the next drop is, and how far the outside of its border, from every place."""
 
     def __init__(self, walls) -> None:
-        from allen_bot.livemap import LiveMap, PLAYER_R, _pts_in_shape
         made = []
         for m, mi in enumerate(walls.infos):
-            c, h = np.array(mi["center"], float), np.array(mi["size"], float) / 2; o = c - h - MARGIN; n = np.ceil((2 * h + 2 * MARGIN) / CELL).astype(int)
-            gx, gy = np.meshgrid(o[0] + CELL * (np.arange(n[0]) + .5), o[1] + CELL * (np.arange(n[1]) + .5)); at = np.stack([gx.ravel(), gy.ravel()], -1).astype(np.float32)
-            gates = {int(w["wall_index"]) for w in mi.get("moving_walls", [])}  # they move: taken as open
-            solid = np.any([_pts_in_shape(gx, gy, s) for i, s in enumerate(mi.get("solid_walls", [])) if i not in gates] + [np.zeros(gx.shape, bool)], 0)
-            p = np.pad(solid, 1); shut = np.any([p[1 + a:p.shape[0] - 1 + a, 1 + b:p.shape[1] - 1 + b] for a in (-1, 0, 1) for b in (-1, 0, 1)], 0)  # no way through where two walls touch
-            wet = np.zeros(gx.shape, bool)
-            if walls.has_hazard[m]:
-                off, wall = LiveMap._around(SimpleNamespace(ai=np.array([m]), floors=walls.floors), np.zeros(len(at), np.int64), at, PLAYER_R * 1.15); wet = (off.sum(1) + (off[:, :1] & wall)[:, 1:].sum(1) > 8).reshape(gx.shape) & ~solid
-            out = (np.abs(gx - c[0]) > h[0]) | (np.abs(gy - c[1]) > h[1])
-            made.append((o, n, [_spread(np.where(z, 0.0, np.inf), shut) for z in (wet, out & ~solid)]))
+            made.append(drops(mi, walls.floors[m] if walls.has_hazard[m] else None))
         n = np.max([x[1] for x in made], 0); self.o = np.array([x[0] for x in made], np.float32); self.n = np.array([x[1] for x in made]); self.d = np.full((2, len(made), n[1], n[0]), REACH, np.float32)
         for m, (_, k, two) in enumerate(made):
             for j in (0, 1): self.d[j, m, :k[1], :k[0]] = two[j]

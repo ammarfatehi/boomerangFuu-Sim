@@ -157,6 +157,8 @@ class AllenVecEnv:
         dash_clock: bool = False,  # D239: the dash clocks as the game runs them, after a slash out of a dash too (with true_inputs)
         seat_input: bool = False,  # D237: do I move before the enemy or after him (features.put_seat)
     ) -> None:
+        from allen_bot.keep import install
+        install()  # Speed 34: what never changes about a map is worked out once per machine
         self.active_players = int(active_players)
         self.opp_label = bool(opp_label)  # D97 experiment: tell the net which pool member it plays
         if self.opp_label and self.active_players != 2:

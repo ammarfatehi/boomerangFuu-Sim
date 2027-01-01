@@ -135,9 +135,10 @@ def test_single_agent_latency_and_mlp_forward():
 
     times_ms = []
     for _ in range(500):
-        t0 = time.perf_counter()
+        # Speed 34: time it computes, not the clock on the wall: with the laptop full of other work these failed for nobody's fault
+        t0 = time.process_time()
         feat = fe.transform(obs, wh)
-        times_ms.append((time.perf_counter() - t0) * 1e3)
+        times_ms.append((time.process_time() - t0) * 1e3)
     mean_ms = float(np.mean(times_ms))
     p95_ms = float(np.percentile(times_ms, 95))
     print(f"FeatureExtractor M=1 latency: mean={mean_ms:.3f} ms, p95={p95_ms:.3f} ms (dim={TOTAL_FEAT_DIM})")

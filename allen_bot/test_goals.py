@@ -184,7 +184,7 @@ def test_in_bounds_when_the_arena_shrinks(alone):
 def test_kept_tables_are_the_ones_worked_out(env, tmp_path, monkeypatch):
     """Speed 14, 23: from the disk every number is the same; another map or a broken file is worked out again; the match bot by itself writes nothing; all share one copy that nobody can write on"""
     body = env.goals.body
-    monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); mi = min(env.arena_infos, key=lambda m: len(m.get("solid_walls") or [])); files = lambda: sorted(tmp_path.iterdir())
+    monkeypatch.setenv("ALLEN_CACHE", str(tmp_path)); mi = min(env.arena_infos, key=lambda m: len(m.get("solid_walls") or [])); files = lambda: sorted(tmp_path.glob("routes_*"))
 
     def same(a, b):
         assert type(a) is type(b)

@@ -150,11 +150,10 @@ def test_the_critic_is_told_the_truth(monkeypatch):  # 23:31, who is alive: righ
     print("told otherwise before, of", looks, "looks (dash, slash, stun, recalls):", off, "reward", pay[0]); assert off[:3].min() > 5 and off[3] > 20 and pay[0] > 0
 
 
-def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
-    from allen_bot import field_eval, quickexam as Q, submission_v2 as S
+@pytest.mark.parametrize("part", range(4))
+def test_the_quick_exam_and_a_match_see_the_same(tmp_path, part):
+    from allen_bot import submission_v2 as S, testshare
     from allen_bot.test_quickexam import FULL, RECIPE
-    from bfu_sim.scoring import DeathMatchScore
-    from tournament.backends import SimBackend
     who = {}
     for name, seed, kw in (("a", 1, dict(map=True)), ("b", 2, dict(map=True, clock=True)), ("blind", 1, {})):
         torch.manual_seed(seed); p = AllenPolicy(obs_dim=FULL, **{**RECIPE, **kw}).eval()
@@ -162,11 +161,8 @@ def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
             torch.nn.init.normal_(p.actor_enc.core.out.weight, std=.1); p.actor_enc.self_enc[0].weight[:, np.r_[RAY_AT:RAY_AT + 32, T.EDGE_AT]].normal_(std=1.)
             for h in p.actor_heads: h.weight.normal_(std=.3)
         torch.save(p.state_dict(), tmp_path / f"{name}.pt"); S.export(str(tmp_path / f"{name}.pt"), str(tmp_path / f"{name}.npz")); who[name] = ("net", str(tmp_path / f"{name}.npz"), False)
-    be = SimBackend(record_replays=False); bots = {(s, x): field_eval._make(who[x][1], 0, False) for s in (0, 1) for x in who}
-    jobs = [("a", "b", k, 4000 + 7 * k) for k in (0, 3, 6, 9)] + [("blind", "b", k, 4000 + 7 * k) for k in (0, 6)]; it = iter(jobs); new = {j: (w, t) for j, w, _, t in Q.Table(who, 6, False, None).play(lambda: next(it, None))}
-    for a, b, k, seed in jobs:
-        pair = [bots[0, a], bots[1, b]]; pair[0].seed, pair[1].seed = seed, seed + 101; r = be.play_round(pair if k % 2 == 0 else pair[::-1], Q.MAPS[(k // 2) % 6], seed, scorer=DeathMatchScore(2, 1000))
-        assert new[a, b, k, seed] == (r.winner_seat, r.ticks), (a, b, k)
+    jobs = [("a", "b", k, 4000 + 7 * k) for k in (0, 3, 6, 9)] + [("blind", "b", k, 4000 + 7 * k) for k in (0, 6)]
+    new, = testshare.a_match_says_the_same("maptruth", part, 4, who, [(jobs, jobs, None)], slots=6)
     assert any(new["a", "b", k, 4000 + 7 * k] != new["blind", "b", k, 4000 + 7 * k] for k in (0, 6))
 
 

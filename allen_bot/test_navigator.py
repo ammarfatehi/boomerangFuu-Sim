@@ -107,11 +107,10 @@ def test_training_and_the_pool_are_told_the_same(monkeypatch):
         with pytest.raises(ValueError): AllenVecEnv(num_envs=4, nav_input=True, **{**KW, **bad})
 
 
-def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
-    from allen_bot import field_eval, quickexam as Q, submission_v2 as S
+@pytest.mark.parametrize("part", range(4))
+def test_the_quick_exam_and_a_match_see_the_same(tmp_path, part):
+    from allen_bot import submission_v2 as S, testshare
     from allen_bot.test_quickexam import FULL, RECIPE
-    from bfu_sim.scoring import DeathMatchScore
-    from tournament.backends import SimBackend
     who = {}
     for name, seed, nav in (("a", 1, True), ("b", 2, True), ("deaf", 1, False)):
         torch.manual_seed(seed); p = AllenPolicy(obs_dim=FULL, **{**RECIPE, "nav": nav}).eval()
@@ -121,13 +120,7 @@ def test_the_quick_exam_and_a_match_see_the_same(tmp_path):
             torch.manual_seed(seed + 9)
             for h in p.actor_heads: h.weight.normal_(std=.3)
         torch.save(p.state_dict(), tmp_path / f"{name}.pt"); S.export(str(tmp_path / f"{name}.pt"), str(tmp_path / f"{name}.npz")); who[name] = ("net", str(tmp_path / f"{name}.npz"), False)
-    be = SimBackend(record_replays=False); bots = {(s, x): field_eval._make(who[x][1], 0, False) for s in (0, 1) for x in who}; got = {}
-    for me in ("a", "deaf"):
-        jobs = [(me, "b", k, 4000 + 7 * k) for k in range(12)]; it = iter(jobs); got[me] = {j[2]: (w, t) for j, w, _, t in Q.Table(who, 5, False).play(lambda: next(it, None))}
-        for a, b, k, seed in jobs[:6] if me == "a" else jobs[:2]:
-            pair = [bots[0, a], bots[1, b]]; pair[0].seed, pair[1].seed = seed, seed + 101; r = be.play_round(pair if k % 2 == 0 else pair[::-1], Q.MAPS[(k // 2) % 6], seed, scorer=DeathMatchScore(2, 1000))
-            assert got[me][k] == (r.winner_seat, r.ticks), (me, k)
-    assert got["a"] != got["deaf"]  # it listens
+    testshare.as_before("navigator", part, 4, who)
 
 
 def test_a_match_makes_the_navigators_tables_before_the_first_decision(tmp_path, monkeypatch):

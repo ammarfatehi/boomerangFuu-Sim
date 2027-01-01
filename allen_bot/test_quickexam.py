@@ -13,6 +13,7 @@ from allen_bot import quickexam as Q
 from allen_bot import submission_v2 as S
 from allen_bot.policy import AllenPolicy
 from allen_bot.recall import REC_W
+from allen_bot.testshare import once
 
 pytestmark = pytest.mark.skipif(not fastnet.available() or not fastfeat.available(), reason="simulator without the Rust inputs or net")
 FULL = F.TOTAL_FEAT_DIM_PATH + REC_W
@@ -68,19 +69,27 @@ def quick(who: dict, jobs: list, slots: int, exact: bool = False) -> dict:
     return {j: (w, t) for j, w, _, t in Q.Table(who, slots, exact).play(lambda: next(it, None))}
 
 
+def same_rounds(tag: str, who: dict, jobs: list, part: int, parts: int, slots: int) -> list:
+    """Each of the parts plays its share of the jobs in the harness; the quick exam plays them all in one go, for all parts together (testshare.py), with the small steps of a real match and in big ones"""
+    old = by_harness(who, jobs[part * len(jobs) // parts:(part + 1) * len(jobs) // parts]); assert old
+    for exact in (False, True)[:: 1 if part % 2 else -1]:  # the parts do not wait for the same one
+        new = once(f"{tag}-{exact}", lambda: quick(who, jobs, slots, exact)); assert len(new) == len(jobs)
+        assert {j: new[j] for j in old} == old, (exact, part)
+    return list(new.values())
+
+
 @pytest.fixture(scope="module")
 def harness(nets):
     who = {"a": ("net", nets["a"], False), "b": ("net", nets["b"], False), "a@g": ("net", nets["a"], True), "old": ("net", nets["old"], False), "old@g": ("net", nets["old"], True), "stun": ("net", nets["stun"], False), "mick": ("bot", "mick"), "juker": ("bot", "juker")}
     pairs = [("a", "b"), ("a", "mick"), ("b", "juker"), ("a@g", "mick"), ("a", "a"), ("old", "b"), ("old@g", "mick"), ("stun", "a")]
     jobs = [(a, b, k, 4000 + 7 * k + 100 * p) for p, (a, b) in enumerate(pairs) for k in range(p, 12, 3)]  # 4 rounds a pair, over the pairs all maps from both seats
-    return who, jobs, by_harness(who, jobs)
+    return who, jobs
 
 
-@pytest.mark.parametrize("exact", [False, True])
-def test_the_rounds_are_those_of_the_harness(harness, exact):
-    who, jobs, old = harness
-    assert len({t for _, t in old.values()}) > 12 and {w for w, _ in old.values()} >= {0, 1}  # rounds of all kinds
-    assert quick(who, jobs, 7, exact) == old
+@pytest.mark.parametrize("part", range(4))
+def test_the_rounds_are_those_of_the_harness(harness, part):
+    new = same_rounds("harness", *harness, part, 4, 7)
+    assert len({t for _, t in new}) > 12 and {w for w, _ in new} >= {0, 1}  # rounds of all kinds
 
 
 @pytest.fixture(scope="module")
@@ -92,15 +101,14 @@ def routed(nets, tmp_path_factory):
         S.export(with_places(d, name, 11 + seed), str(d / f"{name}.npz"))
         who[name], who[name + "@g"] = ("net", str(d / f"{name}.npz"), False), ("net", str(d / f"{name}.npz"), True)
     jobs = [(x, y, k, 7000 + 11 * k + 100 * i) for i, (x, y) in enumerate((("router", "mick"), ("router_all", "a"), ("router_all@g", "router"))) for k in range(i, 12, 3)]
-    return who, jobs, by_harness(who, jobs)
+    return who, jobs
 
 
-@pytest.mark.parametrize("exact", [False, True])
-def test_router_bots_play_the_rounds_of_the_harness(routed, exact, capsys):
+@pytest.mark.parametrize("part", range(3))
+def test_router_bots_play_the_rounds_of_the_harness(routed, part, capsys):
     """Speed 15: they played one row at a time, 400 rounds of a check and all of an exam"""
-    who, jobs, old = routed
-    assert len({t for _, t in old.values()}) > 8 and quick(who, jobs, 5, exact) == old
-    assert "one row at a time" not in capsys.readouterr().out
+    who, jobs = routed; new = same_rounds("routed", who, jobs, part, 3, 5); assert len({t for _, t in new}) > 8
+    assert not any(Q.Table(who, 5, e).alone(j) for j in jobs for e in (False, True)) and "one row at a time" not in capsys.readouterr().out
 
 
 def test_a_net_with_a_part_that_is_not_ported_plays_alone(nets, capsys):

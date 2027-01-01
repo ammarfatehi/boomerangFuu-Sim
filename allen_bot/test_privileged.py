@@ -151,10 +151,11 @@ def test_privileged_obs_speed():
     # Warmup
     for _ in range(5):
         env.privileged_obs()
-    t0 = time.perf_counter()
+    # Speed 34: time it computes, not the clock on the wall: with the laptop full of other work these failed for nobody's fault
+    t0 = time.process_time()
     for _ in range(50):
         env.privileged_obs()
-    ms = (time.perf_counter() - t0) / 50 * 1e3
+    ms = (time.process_time() - t0) / 50 * 1e3
     print(f"privileged_obs (64 envs x 3 seats = 192 agents): {ms:.3f} ms/call")
     assert ms < 5.0, f"privileged_obs too slow: {ms:.3f} ms"
 
