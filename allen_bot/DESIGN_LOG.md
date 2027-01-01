@@ -6549,6 +6549,15 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - **20M against 40M: 1.9 apart, less than 3.6, so the second half is not needed** for the exam (one run). What it did bring: its own slash kills went from 36 to 268 of 1,440 rounds, and it is slashed less, 84 times instead of 119 (5.8%; flagship 1 11.8%).
 - **Not known:** which of the changes did it (seven, see the correction above), and how much is this one run; runs from nothing scatter by 5.5.
 
+## D291 (2026-12-31): The 4x flagship from scratch: does size help?
+**Allen:** "yes, train the real 4x flagship after that. I'm pretty happy with the results of flagship 1 from Scratch already. I think the Scratch is the big difference, but I'm curious if having extra parameters will help it."
+**Run, plan `flag4x`** (laptop, after flag2): flag2 with `--arch 768 64 128 2`: 3.83M weights instead of 1.79M. Everything else as flag2: the same 79 opponents (flagship 2 stays out of the league until this run has started), three starts, the best at 3M goes on, 20M, the same exam. The code is newer by speed work only.
+**Marks, before the run and before the score of flag2:**
+1. Strangers (Ammar, Chiraag, Self-play A, 480 rounds a pair, 20M): the 4x net against the mean of the two 2x nets at 20M (flag_new 71.9, flag2). One run from nothing scatters by 5.5, so the gap has to be 13.5 or more (two standard errors, one against two) to say that size did something. Less: cannot tell.
+2. The bots it trains with (unweighted mean of pool/p_win over the last 1M): flag4x against flag2. No measured scatter for this, so it is shown and not judged. D234 (ALW_1): the 4x net was better on those it had met and level on strangers.
+3. Healthy on its own: 65.5 or more.
+**What it cannot say:** a small gain. That takes more runs of both sizes. That starting from nothing was "the big difference" is not tested here either (D288: seven things differed).
+
 ## D290 (2026-12-31): Do the bots that froze in Gen 1 stay alive with more randomness?
 **First, plan `again_ent` (D275, mark 2), scored:** practice, first and second exam, 240 rounds a pair, seed 9900000, all twelve nets on the PC with one code, draws half. RIGHT has six seeds now.
 | arm | practice | first exam | second exam | mean of practice and first exam |
