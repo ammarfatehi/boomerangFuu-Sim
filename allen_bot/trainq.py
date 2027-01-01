@@ -14,6 +14,7 @@ fits into the free memory, less what the runs that go already will still take, a
 Checks: first those with QUEUE_FIRST=1 (xs.sh sets it for the last check of a finished training), then those of trainings to come, then scoring jobs (no --total). Beside a check that has gone on for
 4 minutes one of a training may go, if the memory is there: on 2026-12-31 five finished trainings waited 1 to 2 hours for a check of 1 minute, behind one scoring job (Speed 14).
 Several checks at once go where no training waits and there are processors for them (`room`): at the end of gen 1 eight checks of 4 minutes went one by one on a PC that was 76% idle (Speed 26).
+On a Mac a scoring job gets 8 processes (`MANY`), not 4: its processor is two thirds idle beside two trainings (Speed 36).
 Who is next: trials (1M decisions at most), then QUEUE_FIRST=1, then the folder that has fewer trainings running, then who came first.
 Trainings that did not ask (older folders) are seen and take a place too. ALLEN_QUEUE=off: do not ask. ALLEN_QUEUE_SLOTS: other places; ALLEN_QUEUE_GB: this much has to be free, whatever the run.
 Only the standard library, and nothing from allen_bot: it also has to run when a build is broken."""
@@ -36,6 +37,7 @@ WARM = 200_000  # decisions until the speed of a training says anything: it begi
 SETTLE = 90  # s until a training has the memory it needs
 LONG = 240  # s: a check that has held the place for longer (a scoring job takes an hour or two) keeps the checks of trainings waiting no more (Speed 14)
 CHECK_TAKES = {4: 1.3, 2: 1.0}  # GB a check takes, by its processes (measured on 2026-12-31: the gate)
+MANY = 8  # processes of a scoring job on a Mac, .45 GB each. A third less time with the same rounds, and the trainings beside it lose as many steps in all as with 4. Not for a training's own checks: gate.py plays other rounds with more than 4, and is no faster
 BEFORE_TAKES = {4: 3.2, 2: 1.9}  # the check before a run, which measures the opponents, 20 at a time in each process
 SPARE = 0.5  # GB of memory that a check leaves
 BUSY = 7  # processes of a training: 6 workers and the trainer
@@ -64,7 +66,7 @@ def room(all_: list[dict], ps: dict, run: list[dict]) -> bool:
     trains = [t for t in all_ if t["kind"] == "train"]
     if any(t["state"] != "run" for t in trains):
         return False
-    return BUSY * (len(trains) + len(strangers(ps, all_))) + sum(t.get("procs", 4) for t in run) + 4 <= cores()
+    return BUSY * (len(trains) + len(strangers(ps, all_))) + sum(min(t.get("procs", 4), 4) for t in run) + 4 <= cores()
 
 
 def twin(t: dict, run: list[dict]) -> bool:
@@ -232,6 +234,8 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
         gb, takes = free[0] - to_come(all_, ps), lambda n: me.get("need") or (BEFORE_TAKES if me.get("before") else CHECK_TAKES)[n]
         spare = 0.0 if me.get("need") else SPARE  # who named a number has thought of it
         n = next((n for n in CHECK_TAKES if gb >= takes(n) + spare and gb + free[1] >= takes(n) + OVER), 0)
+        if n == 4 and free[0] >= 900 and not (run or me["total"] or me.get("need")):  # 900: a Mac
+            n = MANY
         return n, "" if n else f"{gb:.1f} GB and {free[1]:.1f} of swap free, {takes(2) + spare:.1f} and in all {takes(2) + OVER:.1f} needed"
     other = strangers(ps, all_)
     # One trial goes beside the full trainings: it is over in half a minute, and a whole plan waits for it (Speed 12)

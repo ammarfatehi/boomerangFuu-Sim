@@ -7095,3 +7095,18 @@ So that part is 17 to 22% shorter on the PC and 10 to 12% on the laptop. Of that
 Exams against the submitted bots hardly change: there the bots themselves take the time.
 **Off:** `ALLEN_EXAM_UNIT=0` (the matrix unit only).
 **Next:** the two map pictures of every net (a quarter of the nets' time) could go through the matrix unit too, in exams and in training on the laptop.
+
+
+## Speed 36 (2027-01-01): on the laptop a scoring job and a style check play with 8 processes, not 4
+**What took the time:** every new bot gets a style check (`boxes.py`, seven nets), a round against the flagships and a league test on the laptop, all with 3 or 4 processes. Beside two flagships the laptop's graphics chip is 97% busy and its processor 27%; beside one flagship the processor is 84% idle. The checks themselves have little left to cut: of the 22 s of one net in the style check its and the opponents' nets take 7 s, the game 3, the rest is some forty pieces of 1 s and less, nearly all in Rust.
+**Now:** `trainq.py take check NAME --total 0` (scoring jobs, style checks) answers 8 on a Mac, and the scoring of a plan uses as many (`bfu_there.scorers`). If another check runs already it stays with 4. The PC stays as it is: its processor is full and its 12 GB are too. A training's own checks stay with 4: `gate.py` plays other rounds with more than 4, and was no faster (44 and 53 s).
+| laptop, old and new in turns, other trainings beside it | 4 processes | 8 |
+|---|---|---|
+| style check of one bot, 7 nets | 82 s | 52 s |
+| half a league test, 864 rounds | 48 s | 33 s |
+| exam against Ammar, Chiraag and Ian, 720 rounds | 80 s | 47 s |
+| the same with 360 rounds beside two trainings, twice | 35.0, 34.6 s | 24.6, 24.5 s |
+
+**Same results:** the same numbers for every net and the same rounds in all four, whatever the number of processes.
+**What it costs the trainings beside it:** they are slower for a shorter time. Beside two trainings (10,100 steps/s together when nothing else ran) they lost 32,000 steps to a check with 4 processes and 34,000 to one with 8. Memory: .45 GB a process, so 1.8 GB more.
+**Looked at, nothing to gain:** learning on the laptop (18 of 33 training hours a day). Its large products run at the speed of Apple's matrix unit already (torch 3.8 TFLOP/s, our own program 4.5 at best, same bits, and no faster in the middle); a step of the critic takes 7 to 15 ms on the graphics chip and 24 to 31 ms on the processor, so moving it there would free 10% at the very most when two flagships train at once.

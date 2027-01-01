@@ -701,7 +701,7 @@ class Runner:
                 return f"could not average {n}: {r.stderr.strip()[-200:]}"
             self.s["runs"][n]["net"] = [str(Path(net).resolve()), len(files)]
             nets.append(net)
-        cmd = ["nice", "-n", "5", "python", "-W", "ignore", "-m", "allen_bot.quickexam", *nets, "--vs", ",".join(os.path.expanduser(x) for x in c["vs"].split(",")), "--rounds", str(c["rounds"]), "--seed", str(c["seed"]), "--procs", str(c["procs"]), "--json", str(out)]
+        cmd = ["nice", "-n", "5", "python", "-W", "ignore", "-m", "allen_bot.quickexam", *nets, "--vs", ",".join(os.path.expanduser(x) for x in c["vs"].split(",")), "--rounds", str(c["rounds"]), "--seed", str(c["seed"]), "--procs", str(c["procs"] or scorers()), "--json", str(out)]
         q = queue()
         for _ in range(720):  # beside the trainings of others, never into the last memory
             if q.free_gb()[0] >= 2.5:
@@ -717,6 +717,11 @@ class Runner:
             return "the scoring broke: " + " ".join(tail(Path(f"out/score_{self.p['name']}.log"), 400).split())[-250:]
         self.s["scores"] = str(out.resolve())
         return ""
+
+
+def scorers() -> int:
+    """Processes of a scoring job whose plan names no number. The rounds are the same with any (Speed 36)"""
+    return getattr(queue(), "MANY", 4) if MAC else 4
 
 
 JUDGES = ("GA_walk", "SA_119")  # of the league: the early sign was measured against these two (D284)

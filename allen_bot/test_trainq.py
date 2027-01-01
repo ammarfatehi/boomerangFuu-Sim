@@ -176,6 +176,21 @@ def test_several_checks_at_once_when_nobody_trains(monkeypatch):
     assert go({**run, "net": "x.pt"}, same) == [] and go(same, other) == [1]
 
 
+def test_a_scoring_job_on_a_mac_gets_more_processes(monkeypatch):
+    """Speed 36: the rounds are the same with any number. A training's own checks stay with 4: gate.py plays others with more"""
+    c = lambda pid, state="wait", **k: ticket(pid, state, kind="check", **k); mac, pc = (999.0, 999.0), (9.0, 3.0)
+    many = lambda me, *run, free=mac: q.turn(me, [*run, me], {}, 1000.0, free)[0]
+    score, last = c(1, total=0), c(2)
+    assert many(score) == q.MANY == 8 and many(last) == 4 and many(score, free=pc) == 4 and many({**score, "need": 2.5}) == 4
+    monkeypatch.setattr(q, "cores", lambda: 8)  # a Mac of 12
+    assert many(last, {**c(9, "run", total=0), "procs": 8}) == 4 and many(score, {**c(9, "run"), "procs": 4}) == 4  # two at once when nothing trains, as before; the second has 4
+    from allen_bot import bfu, bfu_there
+    monkeypatch.setattr(bfu_there, "queue", lambda: q)
+    for on, n in ((True, 8), (False, 4)):
+        monkeypatch.setattr(bfu_there, "MAC", on); assert bfu_there.scorers() == n
+    assert bfu.SCORE["procs"] == 0 and 'str(c["procs"] or scorers())' in (HERE.parent / "bfu_there.py").read_text(encoding="utf-8")
+
+
 @unix
 def test_the_checks_line_up_by_what_waits_for_them(tmp_path, monkeypatch):
     """By their age in the ticket, so that older copies of trainq.py agree on who is next"""

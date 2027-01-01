@@ -51,7 +51,7 @@ FIRST_SEEDS, MOST_SEEDS = 2, 5  # an arm of a test: `few_seeds`
 SCRATCH = "--shaping-anneal 0.3".split()  # only from nothing: a net that goes on has had it
 X = "~/src/bfu-train"
 PRACTICE = {"mickbot": 2, "juker": 2, f"{X}/runs/xs/ns_s2/final.pt": .5, f"{X}/runs/xs/hot_s1/final.pt": .5, f"{X}/runs/xs/mid_s1/final.pt": .5, f"{X}/ckpt/d73.pt": 2, "aimbot:1.0": 2}  # leagueloop.PRACTICE, RECIPE
-SCORE = dict(vs="ammar,chiraag,ian", rounds=480, seed=9900000, average=3, procs=4)
+SCORE = dict(vs="ammar,chiraag,ian", rounds=480, seed=9900000, average=3, procs=0)  # procs 0: as many as the machine has to spare (bfu_there.scorers)
 
 HELP = {
     "start": """bfu start PLAN.toml [--check] [--minutes 15]
@@ -128,7 +128,7 @@ bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [-
 
 --replaces: a bot that ended in another box than it was made for and is better there than those who hold it takes their place (D287). Same box, same rounds, 5 points or more. They go to [out]; no file is deleted.
 allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for everybody in it. The nets lie in ~/.bfu/league on both machines. The tournament bots (Ian, Ammar, Chiraag) are the test and are refused.""",
-    "style": """bfu style NAME [--procs N]        N processes instead of the 2 or 4 of the line, and then one run after the other: only while nothing trains there. Seldom needed, see below
+    "style": """bfu style NAME [--procs N]        N processes instead of the 2, 4 or 8 of the line, and then one run after the other: only while nothing trains there. Seldom needed, see below
 
 Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 2 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
 gives its box. Four runs stand in the machine's line at once, and the line lets as many go as it has room for: all four while nothing trains (Speed 27). A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.
