@@ -7165,3 +7165,21 @@ The last inputs of a rollout are still completed by the worker, because PPO read
 So about 20% more. A second "before" is not in the table: one of the two beside it ended meanwhile. Two alone were not measured.
 **The same?** 187,200 picks in real play, our bot's and two opponents', on the card and in a worker: not one differs. The seven numbers are the same bits on both sides. `test_cardplay.py` checks both, and that rollouts with and without the card are alike.
 **Looked at, not done:** a third training at once on the PC gives 8% more in all (12,660 to 13,654 decisions/s) and leaves 1.1 GB of memory.
+
+## D299 (2027-01-01): Smaller batches, from scratch (row 213)
+**Allen:** "Can we try different batch sizes and see how it changes from there? specifically smaller ones." Bigger ones were no gain, from a trained net (D288) nor from nothing (D294, D298).
+**Runs, plans `smallbatch4` and `smallbatch2`** (PC): flag4x (D291) with fewer games and smaller minibatches together, as `scratchbatch` had more of both. The same 79 opponents, by name, because the league has other bots since Gen 2. 20M, three starts, the best two at 3M go on, as the controls were chosen.
+| | games | decisions an update | minibatch | updates in 20M |
+|---|---|---|---|---|
+| a quarter, `smallbatch4` | 96 | 1,536 | 256 | 13,021 |
+| half, `smallbatch2` | 192 | 3,072 | 512 | 6,510 |
+| today, flag4x and flag4xb | 384 | 6,144 | 1,024 | 3,255 |
+| four times, `scratchbatch` | 1,536 | 24,576 | 4,096 | 814 |
+
+Each update makes 12 steps of the optimiser in all four. So a smaller batch means more steps, each from less play. The learning rate follows the KL and may answer with a lower rate; it is shown.
+**Marks, before the runs** (the two looks of D298: Ammar, Chiraag, Self-play A, 480 rounds a pair, seed 9900000, mean of 18, 19 and 20M; and the 72 of the league as it was then, seed 9911000; controls 75.1 and 72.8):
+1. In for the next flagship, as "more likely good than bad": both looks above the controls.
+2. Out: one of them 2 or more under, or both under. Else: in only if it does not cost speed.
+3. Shown to be better or worse: 11 points at the strangers. Less is within the luck of two against two.
+4. The curve over the four sizes is shown; it says something only if the order is the same in both looks.
+**The quarter goes first:** if there is an effect, it is the biggest there. If it is out by 11 or more, the half still runs, as that is what was asked.
