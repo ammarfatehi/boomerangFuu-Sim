@@ -6585,6 +6585,17 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 2. E3 freezes in none: the missing practice share or luck did it. No change of `--ent`, Gen 2 gets the share.
 3. Else: cannot tell. Three bots, one seed each: this finds a big effect only.
 
+**Result (19:50): cannot tell, by mark 3.** Entropy = mean of the last 80 updates; wins = `bfu style`, mean of the last three saves, against four foes.
+| bot | its start net wins | Gen 1 (seed 1) | E3, .003 | E10, .01 |
+|---|---|---|---|---|
+| N1 | 61 | 50, froze | 26, **froze** (.0005) | 60, alive (.81) |
+| RW_3 | 45 | 2, froze | 39, low (.056) | 60, alive (1.76) |
+| N3 | 62 | 10, froze | 35, **froze** (.015) | 1, **froze** (.003) |
+
+- E3 froze in two of three, also with the practice share: the missing share was not the (whole) reason.
+- E10 kept two of three alive, and both play better than with .003. But N3 froze with .01 as well and ended worst of all. So .01 is not a remedy to rely on.
+- ANALYSIS, medium: all three start close to frozen (.13, .12, .21 in Gen 1), and a fixed bonus may be too weak to lead a net out of that once it is there. A bonus that grows when the entropy falls under a floor would fit better; not built, not tested.
+
 ## D289 (2026-12-31): Gen 1 goes into the league, and flagship 2
 **Gen 1** (plan gen1, D287): 55 bots of the league, each 5M more against the whole league, paid for its own style. All 55 trained, GATE PASS for all (G1_RR_3 on a second look with 1,500 rounds: .848 against .840). `bfu style gen1`: every save against four foes.
 **Who is looked at again:** of each bot the save that kept the style and beat the parent (`PICK`), and the last save or the mean of the last three, whichever won more, when it was not more than 3 points under its parent: 57 nets of 43 bots. For the other 12 the parent stays (C2, CT_many, DMCO, DMFW, GC_walk, GO_far, N1, N3, RW_3, SA_119, WS_pat, WT_near).
