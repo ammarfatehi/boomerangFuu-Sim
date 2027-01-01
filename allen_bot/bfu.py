@@ -127,7 +127,7 @@ bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [-
 
 --replaces: a bot that ended in another box than it was made for and is better there than those who hold it takes their place (D287). Same box, same rounds, 5 points or more. They go to [out]; no file is deleted.
 allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for everybody in it. The nets lie in ~/.bfu/league on both machines. The tournament bots (Ian, Ammar, Chiraag) are the test and are refused.""",
-    "style": """bfu style NAME
+    "style": """bfu style NAME [--procs N]        N processes instead of the 2 or 4 of the line: only while nothing trains there
 
 Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 5 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
 gives its box. A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.
@@ -662,7 +662,7 @@ def wait(a) -> int:
 
 STYLE = r"""cd {folder} && source {venv}/bin/activate || exit 1
 export PYTHONPATH=. OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 CUDA_VISIBLE_DEVICES=
-P=$(python3 -I allen_bot/trainq.py take check style_{run} --pid $$ --total 0); [[ $P =~ ^[1-9]$ ]] || P=4
+P=$(python3 -I allen_bot/trainq.py take check style_{run} --pid $$ --total 0); [[ $P =~ ^[1-9]$ ]] || P=4; [ {procs} = 0 ] || P={procs}
 trap 'python3 -I allen_bot/trainq.py give check --pid $$ > /dev/null' EXIT
 S=$(ls runs/xs/{run}/ckpt_*M.pt 2>/dev/null | sort -V); mkdir -p out n
 python -W ignore -m allen_bot.avgnet n/{run}_mean.pt $(echo $S | tr ' ' '\n' | tail -3 | head -2) runs/xs/{run}/final.pt > /dev/null || exit 1  # the mean of the last ones, as everywhere
@@ -685,7 +685,7 @@ def style(a) -> int:
         if not parent:
             raise Bad(f"{n} began from nothing: it has no parent whose style it could keep")
         print(f"\n{n}, from {parent.split('/')[-1]}", flush=True)
-        o = text(on(m, STYLE.format(folder=folder, venv=VENV[m], run=n, parent=parent, m=m), t=3600)).strip()
+        o = text(on(m, STYLE.format(folder=folder, venv=VENV[m], run=n, parent=parent, m=m, procs=a.procs), t=3600)).strip()
         print(o, flush=True)
         left += "PICK" not in o
     if left:
@@ -886,6 +886,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--why")
     p = sub.add_parser("style")
     p.add_argument("plan")
+    p.add_argument("--procs", type=int, default=0, help="this many processes, on a machine where nothing trains (0: what the line says)")
     p = sub.add_parser("speedup")
     p.add_argument("--on", choices=MACHINES)
     p.add_argument("--folder", default="")

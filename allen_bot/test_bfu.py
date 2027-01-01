@@ -361,7 +361,7 @@ def test_style_takes_what_is_finished_and_not_yet_looked_at(monkeypatch, capsys)
         if "ls -d" in cmd: return "runs/xs/OLD_1/final.pt\nruns/xs/RIPE_1/final.pt\nout/style_OLD_1.json\n"
         asked.append(cmd); return "PICK x"
     monkeypatch.setattr(bfu, "on", on); monkeypatch.setattr(bfu, "text", lambda x: x); monkeypatch.setattr(bfu, "find_plan", lambda n: ("pc", None))
-    assert bfu.style(type("A", (), {"plan": "p"})) == 0 and len(asked) == 1 and "style_RIPE_1" in asked[0]
+    assert bfu.style(type("A", (), {"plan": "p", "procs": 10})) == 0 and len(asked) == 1 and "style_RIPE_1" in asked[0] and "[ 10 = 0 ] || P=10" in asked[0]
     assert "1 to look at now, 1 looked at before, 1 still in training" in capsys.readouterr().out
 
 
