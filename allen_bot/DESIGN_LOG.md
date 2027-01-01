@@ -6536,6 +6536,18 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - It has never met the three outside bots, and 77 of our own did not pull it down. Which of the three changes did it (start from nothing, half of the time for practice bots, navigator) this run cannot say.
 - **Slashes** (asked by the main session): its own are 2.5% of its rounds (36 of 1,440), and 4% of its kills against the four foes of `boxes.py` (0% at 6M), so it has begun to use them. It dies by a slash in 8.3% of its rounds (119 of 1,440; Ammar 66, Chiraag 53, Self-play A 0); flagship 1 in 11.8% (170), its start net in 4.6% (20 of 432). Bounced and recalled: 36% of the kills.
 
+**Result at 40M (17:27; 480 rounds a pair, seed 9900000, `bfu-flag_new/out/score_flag_new.json`): 73.8. Healthy by the marks (65.5 or more: clearly better than flagship 1).**
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| **flagship from scratch, 40M** | **87.1** | **72.9** | **61.3** | **73.8** |
+| the same run, 20M | 84.0 | 71.7 | 60.2 | 71.9 |
+| flagship 1, 40M | 56.9 | 50.8 | 53.5 | 53.7 |
+| PC_s55 (picked by this exam) | 90.6 | 69.4 | 54.8 | 71.6 |
+
+- **The first net trained against the whole league that does not lose to strangers.** 20.1 points over flagship 1; 11.8 was needed for two single runs. It is level with PC_s55, not shown to be better. GATE PASS, .951 against .965.
+- **20M against 40M: 1.9 apart, less than 3.6, so the second half is not needed** for the exam (one run). What it did bring: its own slash kills went from 36 to 268 of 1,440 rounds, and it is slashed less, 84 times instead of 119 (5.8%; flagship 1 11.8%).
+- **Not known:** which of the three changes did it (start from nothing, half of the time for practice bots, navigator), and how much is this one run; runs from nothing scatter by 5.5.
+
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
 1. `goals.kept` now keeps both kinds. The name of the file is a sum over the map and every file that takes part (with body: routes, nav, ways, livemap, zonenav, mapgrid, physics), so changed code never reads old tables.
