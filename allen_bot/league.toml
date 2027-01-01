@@ -17,6 +17,7 @@ flag_new = { title = "Flagship 1 from scratch", exam = 73.8, note = "the flagshi
 flag2 = { title = "Flagship 2", exam = 73.3, note = "flagship 2, from scratch, 2x the normal size, 20M, 73 against the three outside bots (D289)", sum = "fd21c09057360d8c" }
 flag4x = { title = "4x flagship", exam = 76.4, note = "4x flagship from scratch, 20M, 76 against the three outside bots (D291)", sum = "7f9a862f04f37ada" }
 flag4xb = { title = "4x flagship, copy 2", exam = 73.8, note = "the third copy of flag4x, 20M, 74 against the three outside bots (D291)", sum = "edfb1e8185aa338f" }
+flag2g = { title = "Flagship 2, on the finished Gen 1", exam = 72.4, note = "4x from scratch, 20M, the best of three at 3M, 72 against the three outside bots (D298)", sum = "ca2b2690d4e1692f" }
 
 [meta]
 RW_4 = { gen = 0, box = "bounce many far open", win = 67, sum = "9f23fd62f2ff7efe" }
