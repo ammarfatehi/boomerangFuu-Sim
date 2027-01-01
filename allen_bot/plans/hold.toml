@@ -10,7 +10,7 @@ cut   = false                       # all have to be scored
 
 [pool]
 league  = 1
-without = ["flag2", "flag4xb", "GA_walk", "SA_119", "SK_119", "CR_many", "RW_49", "CT_many"]   # the judges
+without = ["flag2", "flag4xb", "GA_walk", "SA_119", "SK_119", "G1_CR_many", "RW_49", "CT_many"]   # the judges
 
 [all]
 INIT = "laptop:~/.bfu/league/flag4x.pt"
@@ -18,7 +18,7 @@ NAV  = 0                            # the navigator pays for the way
 args = "--lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
 
 [score]                             # eight that neither arm meets here; flag2 and flag4xb its start net never met either. Not the tournament bots: this decides something
-vs = "~/.bfu/league/flag2.pt,~/.bfu/league/flag4xb.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/CT_many.pt"
+vs = "~/.bfu/league/flag2.pt,~/.bfu/league/flag4xb.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/G1_CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/CT_many.pt"
 rounds = 240
 
 [arms.DRAW]                         # as every bot until now: a new move 30 times a second
