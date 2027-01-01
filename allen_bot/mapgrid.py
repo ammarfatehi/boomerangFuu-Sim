@@ -73,6 +73,8 @@ def on_floor(floors: list[dict[str, Any]], x: np.ndarray, y: np.ndarray) -> np.n
     at = lambda u, v: np.any([_pts_in_shape(u, v, s) for s in floors], 0)
     out = at(x, y)
     miss = np.nonzero(~out)  # only these can be in a crack
+    if not miss[0].size:  # nearly always: it was four of five tests for nobody (Speed 28)
+        return out
     x, y = x[miss], y[miss]
     out[miss] = (at(x - CRACK, y) & at(x + CRACK, y)) | (at(x, y - CRACK) & at(x, y + CRACK))
     return out

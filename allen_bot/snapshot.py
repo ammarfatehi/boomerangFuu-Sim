@@ -153,6 +153,7 @@ class SnapshotPool:
         self.rec_t: RecallTracker | None = None
         self.live_map = None
         self._kinds: list = []
+        self._ahead: np.ndarray | None = None  # act_ahead
         self._asked: dict | None = None  # cardplay.py: the question of the coming decision, if it was asked ahead
         self._told: tuple = None, ()  # and the answers: (seats, logits), the members they are for
         self.ramp_start = 0
@@ -297,9 +298,14 @@ class SnapshotPool:
         if len(r):
             d = min(box["x"].shape[1], q["feat"].shape[1])
             box["x"][r, :d] = q["feat"][r, :d]
-        self._told = box["opp"], nets
+        self._told = box.get("opp"), nets
 
     @torch.no_grad()
+    def act_ahead(self, env) -> None:
+        """What act_env will be asked next, worked out now: the card is busy with our net's answer meanwhile"""
+        if self._asked is not None:
+            self._ahead = self.act_env(env)
+
     def _ask(self, env) -> dict:
         """What the nets have to know for this decision. Moves the histories on: once per decision."""
         N, L = env.N, env.L
@@ -356,6 +362,28 @@ class SnapshotPool:
         rows = np.nonzero(snap.reshape(-1))[0]
         return dict(feat=feat, base=base, raw=raw, ai=ai, reset=reset, styled=styled, rows=rows, idx=env.snap_idx[:, L:L + K].reshape(-1)[rows])
 
+    def _together(self, feat, base, rows, idx) -> tuple:
+        """Speed 28: the nets that can be asked side by side on this CPU (fastnet.together) -> (seats, logits) like the card's answer, and which nets that are"""
+        if os.environ.get("ALLEN_TOGETHER", "1") == "0":
+            return None, ()
+        from allen_bot.fastnet import company, together
+        kinds: dict = {}
+        for k in np.unique(idx):
+            n = self.nets[k]
+            if not getattr(n, "styled", False) and (c := company(n) if hasattr(n, "actor_heads") else None) is not None:
+                kinds.setdefault(c, []).append(int(k))
+        if not kinds:
+            return None, ()
+        told = np.zeros((len(feat), max(sum(c[0]) for c in kinds)), np.float32)
+        for c, ks in kinds.items():
+            at = np.flatnonzero(np.isin(idx, ks))
+            at = at[np.argsort(idx[at], kind="stable")]
+            r, nets = rows[at], [self.nets[k] for k in ks]
+            o = np.ascontiguousarray(feat[r] if nets[0].obs_dim > base else feat[r, :base], np.float32)
+            z = together(nets, o, np.cumsum(np.bincount(idx[at], minlength=ks[-1] + 1)[ks]).tolist(), [self.mem[id(n)].numpy() if n.lstm else None for n in nets], r)
+            told[r, :z.shape[1]] = z  # fewer than the heads say with --two-step (cardplay.widths)
+        return told, {k for ks in kinds.values() for k in ks}
+
     def _all_at_once(self, env, feat, raw, ai, rows, idx, told, by_card, sub) -> set:
         """What the loop in act_env does for the nets the card answered and that play from the menu, two dozen of them in one go. The same dice: a net that draws takes
         them for all its heads, net after net, although only the first head counts with the menu. -> the nets that are done"""
@@ -388,6 +416,9 @@ class SnapshotPool:
     @torch.no_grad()
     def act_env(self, env) -> np.ndarray:
         """(ticks, N, 6, 5) sim actions for every snapshot-driven seat of `env` (other rows are zeros). Greedy, except past selves."""
+        if self._ahead is not None:
+            out, self._ahead = self._ahead, None
+            return out
         N, L = env.N, env.L
         K = max(1, env.active_players - L)
         q, self._asked = self._asked or self._ask(env), None
@@ -395,11 +426,15 @@ class SnapshotPool:
         told, by_card = self._told
         self._told = None, ()
         self.mem = {id(n): self.mem.get(id(n)) for n in self.nets if getattr(n, "lstm", 0)}
+        over = reset.any()
         for k, n in enumerate(self.nets):  # D169: a new round forgets
             if getattr(n, "lstm", 0) and k not in by_card:
                 if self.mem[id(n)] is None or self.mem[id(n)].shape != (2, N * K, n.mem_w):
                     self.mem[id(n)] = torch.zeros(2, N * K, n.mem_w, device=self.device)
-                self.mem[id(n)][:, torch.as_tensor(reset.reshape(-1), device=self.device)] = 0.0
+                elif over:
+                    self.mem[id(n)][:, torch.as_tensor(reset.reshape(-1), device=self.device)] = 0.0
+        if not by_card:
+            told, by_card = self._together(feat, base, rows, idx)
         out = np.zeros((env.frame_skip, N, 6, 5), np.float32)
         sub = np.zeros((env.frame_skip, N * K, 5), np.float32)
         done = self._all_at_once(env, feat, raw, ai, rows, idx, told, by_card, sub) if by_card else ()

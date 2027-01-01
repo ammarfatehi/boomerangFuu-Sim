@@ -30,7 +30,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
 
     torch.set_num_threads(nt)
     torch.distributions.Distribution.set_default_validate_args(False)
-    from allen_bot.cardplay import let_go, trim
+    from allen_bot.cardplay import let_go, light, trim
     from allen_bot.cores import first
     from allen_bot.env import AllenVecEnv
     from allen_bot.fastnet import attach
@@ -96,9 +96,11 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     c[1] += float(win)
 
                 pool.record = _rec
-            for n in pool.nets:
+            for n, ck in zip(pool.nets, spec["ckpts"] or ["self"]):
                 if isinstance(n, torch.nn.Module) and not getattr(n, "gone", False):
                     attach(n)
+                    if ck != "self":  # an older version of ours gets new weights on the way (set_selves)
+                        light(n)
             trim()
             env.pool, env.snapshot_prob = pool, float(spec["prob"])
             for e in range(env.N):
@@ -179,6 +181,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
                         else:
                             box["net"][:] = -1
                         conn.send_bytes(b"?")
+                        if env.pool is not None and not box_nets:
+                            env.pool.act_ahead(env)
                     _t = time.perf_counter()
                     temp = env.decision_temp()
                     roll["temp"][t] = temp
@@ -364,11 +368,11 @@ class ParallelAllenEnv:
         """cardplay.py: from now on the nets of a rollout run where `policy` is, in this process. After set_pool and setup_rollouts."""
         from multiprocessing import shared_memory
 
-        from allen_bot.cardplay import Cards, buffers, widths
+        from allen_bot.cardplay import Cards, buffers, foes_too, widths
         per = max(1, (self.players[0] if self.players else self._attr0("active_players")) - self.L)
         if self.players and len(set(self.players)) > 1:
             raise ValueError("the workers' matches have different numbers of players")
-        nets = dict(getattr(self, "_members", []))
+        nets = dict(getattr(self, "_members", [])) if foes_too() else {}
         box, bufs = {}, {}
         for k, (shape, dt) in buffers(policy, nets, self.num_agents, int(self.offs[-1]) * per).items():
             m = shared_memory.SharedMemory(create=True, size=max(1, int(np.prod(shape)) * np.dtype(dt).itemsize))

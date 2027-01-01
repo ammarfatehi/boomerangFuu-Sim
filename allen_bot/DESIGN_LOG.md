@@ -6635,3 +6635,21 @@ Parts of a match check of 400 rounds on the PC (G1_RW_44_1 / G1_C2_1): side by s
 **Measured on the PC:** old about 90 s a run (times of its files, 16:49 to 16:54). New: 66 to 70 s alone with 8 processes, 52 s a run with four at once (208 s for 4 runs of 7 nets, 4 processes each). Laptop, 8 measurements, 4 processes: 118 -> 93 s from point 1 alone.
 **Do the verdicts hold?** PC, 4 runs of gen 1: the same pick in all four (none), 27 of 32 boxes the same, the wins 0 to 6 points apart. Laptop, 4 nets with 2 seeds: the same box in 8 of 8; the wins are up to 4.4 points apart between old and new, and up to 3.8 between two seeds of the old way.
 So the box of a bot near a line (G1_CT_many_1: 4 of 8 changed) is luck in one measurement of about 500 rounds, as it was.
+
+## Speed 28 (2026-12-31): a worker asks all its opponents side by side; what the PC waits for
+**What took the time:** with a league of 78, a worker with 64 matches asks about 31 nets a decision, each for one or two rows. Of 27 ms (PC) 14.5 were the sums in Rust, 12.5 the preparation of the inputs and the rules of the menu, for every net alone.
+1. `fastnet.together`, `SnapshotPool._together`: nets that are prepared alike (`fastnet.company`) get both once for all their rows; only the sums are done net by net. From there on it is the way of the card's answers. ALLEN_TOGETHER=0: as before.
+2. `mapgrid.on_floor` looked for cracks in the floor four times more, also when nobody stood beside the floor. In training, in checks and in exams.
+| laptop, flagship 2's settings, beside flagship 2 | before | now |
+|---|---|---|
+| one worker, a decision (two runs each, in turns) | 21.3, 21.5 ms | 17.5, 18.0 ms |
+| of it the opponents' nets | 9.4, 9.5 ms | 6.4, 6.4 ms |
+| whole trainings, 18 updates, play an update | .71, .63 s | .61, .58 s |
+| the same, a whole update (learning goes up and down with what runs beside it) | 1.81, 1.56 s | 1.53, 1.53 s |
+
+**The same?** All that a worker hands over in 12,288 decisions against the whole league has the same hash, and the four whole trainings end with the same weights to the bit. 18,960 sets of points on all maps: `on_floor` says the same.
+`test_letgo.py` plays seven kinds of nets both ways (it found that nets with the two-step menu went wrong in my first version; none is in the league today).
+**The PC gains nothing from point 1**: there the card answers for the opponents.
+**What the PC waits for (measured 18:10 to 18:55):** the card. An answer took 42 ms with three trainings at once and 31 ms beside an exam with 13 processes, while the card itself was 15 to 30% busy with one training and 75% with three. More workers (12 instead of 6) change nothing then.
+With `ALLEN_CARD_FOES=0` (new, off) the workers ask the opponents while the card answers for our net only: one worker alone, beside two trainings, 59 ms a decision instead of 80. Not proven in whole trainings: every worker then holds the league's weights, and the PC had no memory left for a third one.
+**LSTM 384 on the PC:** learning .22 s an update (128: .13; laptop .63 to .99).

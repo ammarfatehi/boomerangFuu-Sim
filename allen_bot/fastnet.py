@@ -88,19 +88,47 @@ class FastNet:
             return out + place, s if r is None else torch.cat([s, r], -1)
         return self._run(obs, state, said)
 
-    def _run(self, obs, state, said):
+    def extras(self, o: np.ndarray, said=None) -> np.ndarray:
+        """What the trunk is told beside the inputs themselves, worked out from them; the same for every net with these parts"""
         from allen_bot.menu import _torch_atan2, aim_inputs, rel_inputs_np
         from allen_bot.edges import edges_of
         from allen_bot.navigator import nav_of
         from allen_bot.stylein import style_of
-        o = np.ascontiguousarray(obs.numpy(), np.float32)
         from allen_bot.recall import DASH_W, GOAL_W, REC_W
         from allen_bot.features import TOTAL_FEAT_DIM_PATH as P
         # in the order of ObsV2Encoder.forward
         x = ([rel_inputs_np(o, _torch_atan2)] if self.rel else []) + ([aim_inputs(o, np).astype(np.float32)] if self.aim else []) + ([o[:, P + REC_W:P + REC_W + DASH_W]] if self.dash else []) + ([o[:, -GOAL_W:]] if self.goals else [])
-        x += ([(self.seer(obs.float()) if said is None else said).numpy()] if self.seer is not None else []) + ([style_of(o)] if self.style else []) + ([edges_of(o)] if self.edge else []) + ([nav_of(o)] if self.nav else [])
-        out, s = self.core.run(o, np.concatenate(x, -1) if x else np.zeros((len(o), 0), np.float32), None if state is None else np.ascontiguousarray(state.numpy()))
+        x += ([(self.seer(torch.from_numpy(o)) if said is None else said).numpy()] if self.seer is not None else []) + ([style_of(o)] if self.style else []) + ([edges_of(o)] if self.edge else []) + ([nav_of(o)] if self.nav else [])
+        return np.concatenate(x, -1) if x else np.zeros((len(o), 0), np.float32)
+
+    def _run(self, obs, state, said):
+        o = np.ascontiguousarray(obs.numpy(), np.float32)
+        out, s = self.core.run(o, self.extras(o, said), None if state is None else np.ascontiguousarray(state.numpy()))
         return list(torch.from_numpy(out).split(self.widths, -1)), None if s is None else torch.from_numpy(s)
+
+
+def company(p) -> tuple | None:
+    """Nets for which this is the same can be asked side by side: all but the sums themselves is done once for all of them (`together`). None: this one is asked alone."""
+    f = getattr(p, "fast", None)
+    if f is None or not p.menu or f.router is not None or f.seer is not None or f.style or f.most < 1 << 30 or p.actor_heads[0]._forward_hooks:
+        return None
+    return tuple(f.widths), f.rel, f.aim, f.dash, f.goals, f.edge, f.nav, bool(p.lock), bool(p.no_slash), bool(p.aim), bool(p.two_step), bool(p.keep), float(p.press_c), bool(p.goals), p.obs_dim
+
+
+@torch.no_grad()
+def together(nets: list, o: np.ndarray, ends: list[int], mem: list, seat: np.ndarray) -> np.ndarray:
+    """Nets of one `company`, each with its own rows of o (the n-th up to ends[n]) -> their logits side by side, rules applied. mem: what each remembers, (2, seats, cells) or
+    None, moved on in place.
+    One after the other every net prepared its one or two rows alone, which took as long as the sums (Speed 28)."""
+    f = nets[0].fast
+    x, out, s = f.extras(o), np.empty((len(o), sum(f.widths)), np.float32), 0
+    for n, e, m in zip(nets, ends, mem):
+        q = seat[s:e]
+        out[s:e], new = n.fast.core.run(o[s:e], x[s:e], None if m is None else np.ascontiguousarray(m[:, q]))
+        if m is not None:
+            m[:, q] = new
+        s = e
+    return torch.cat(nets[0].rules(list(torch.from_numpy(out).split(f.widths, -1)), torch.from_numpy(o)), -1).numpy()
 
 
 def attach(p):

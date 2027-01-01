@@ -35,6 +35,11 @@ def plays(args, policy, device) -> bool:
     return wanted(device) and bool(args.rollout_workers) and args.workers > 1 and not (args.overlap or args.rewind or policy.oracle_actor)
 
 
+def foes_too() -> bool:
+    """ALLEN_CARD_FOES=0: the workers play the opponents' nets themselves (fastnet.py), while the card answers for ours."""
+    return os.environ.get("ALLEN_CARD_FOES", "1") != "0"
+
+
 def let_go(net) -> None:
     """An opponent in a worker whose moves come from the card: how it plays (its rules, its widths) stays, its weights go. They were 10 MB a net and worker (the weights, their
     twin in Rust, a critic nobody asks), 2.6 GB for a league of 46. Asked all the same, such a net raises an error."""
@@ -45,10 +50,11 @@ def let_go(net) -> None:
 
 
 def light(net) -> None:
-    """A net that plays through its twin in Rust: its own weights go, 7 MB each with the critic (Speed 24)"""
-    if isinstance(net, torch.nn.Module) and getattr(net, "fast", None) is not None:
-        for p in net.parameters():
-            p.data = torch.empty(0)
+    """A net that plays through its twin in Rust: its own weights go, 7 MB each with the critic (Speed 24). Not those that are used beside the twin, and not where torch plays many rows"""
+    if isinstance(net, torch.nn.Module) and getattr(net, "fast", None) is not None and net.fast.most >= 1 << 30:
+        for k, p in net.named_parameters():
+            if not any(x in k for x in ("seer", "style_gate", "throw_toggle")):
+                p.data = torch.empty(0)
 
 
 def trim() -> None:

@@ -12,9 +12,9 @@ SAME = [dict(), dict(push=True), dict(seat=True, clock=True), dict(ready=True), 
 OTHER = [dict(lock=True), dict(aim=True), dict(two_step=True), dict(no_slash=True), dict(keep=True), dict(rel=False), dict(hidden=64), dict(lstm=64), dict(lstm=0), dict(norm=True), dict(edge=True)]
 
 
-def net(i: int, k_dev="cpu", **k):
+def net(i: int, k_dev="cpu", obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, **k):
     torch.manual_seed(i)
-    p = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, **{**dict(hidden=128, menu=True, rel=True, true=True, lstm=32), **k}).eval()
+    p = AllenPolicy(obs_dim=obs_dim, **{**dict(hidden=128, menu=True, rel=True, true=True, lstm=32), **k}).eval()
     with torch.no_grad():
         for h in p.actor_heads:
             h.weight.normal_(0, .15)
