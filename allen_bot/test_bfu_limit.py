@@ -18,6 +18,8 @@ class Gone(Exception):
 
 
 class Prog:
+    host = "local_robot"
+
     def __init__(self, ps, pid, name="python.exe", session=ROBOT, busy=3.0, born=NOW - 10, cpus=range(16), kids=()):
         self.ps, self.pid, self.info, self.session, self.busy, self.born = ps, pid, dict(pid=pid, name=name, create_time=born), session, busy, born
         self.cpus, self.kids, self.asked = list(cpus), list(kids), 0
@@ -30,7 +32,7 @@ class Prog:
     def environ(self):
         self.asked += 1
         if self.session is None: raise Gone()  # one of the system: Windows does not say
-        return {"CLAUDE_CODE_SESSION_ID": self.session} if self.session else {}
+        return {"CLAUDE_CODE_SESSION_ID": self.session, "CLAUDE_CODE_HOST_SESSION_ID": self.host} if self.session else {}
 
     def cpu_affinity(self, to=None):
         if to is None: return list(self.cpus)
@@ -68,6 +70,10 @@ def test_only_heavy_programs_of_a_robot_session(ps):
     L.Limit(ps).step(NOW)
     assert heavy.cpus == [12, 13, 14, 15]
     assert all(len(p.cpus) == 16 for p in (light, ours, allens, window, chrome, system, odd, baby)) and light.asked == chrome.asked == 0
+
+
+def test_a_session_that_only_lives_in_the_robot_folder(ps):
+    board(); p = Prog(ps, 1); p.host = L.NOT_ROBOT[0]; L.Limit(ps).step(NOW); assert len(p.cpus) == 16
 
 
 def test_what_it_does_now_counts_not_its_whole_life(ps):

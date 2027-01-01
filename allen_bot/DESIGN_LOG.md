@@ -7486,7 +7486,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 
 ## D310 (2027-01-01): The robot sessions' calculations stay on 4 threads while bots train
 **Asked:** "Tie robot programs to 4 of the PC's 16 threads while bots train?" **Allen:** "Yes, limit them". Reason: D309.
-**What it does** (bfu_limit.py, in the board's process, a look every 3 s): while `bfu status` shows a training that runs on the PC, every Python, Bambu Studio, ccx or gmsh that takes half a thread or more and was started by a Claude session of the humanoid project is tied to threads 12 to 15. All of them share those four. With the last training each gets the threads back that it had. Nothing is stopped; Allen's own programs, windows of Bambu Studio opened by hand and our own programs are never touched.
+**What it does** (bfu_limit.py, in the board's process, a look every 3 s): while `bfu status` shows a training that runs on the PC, every Python, Bambu Studio, ccx or gmsh that takes half a thread or more and was started by a Claude session of the humanoid project is tied to threads 12 to 15. All of them share those four. With the last training each gets the threads back that it had. Nothing is stopped; Allen's own programs, windows of Bambu Studio opened by hand, our own programs and the session that makes reels are never touched.
 **How it knows them:** every program that a Claude session starts carries the session's number, and the folder that holds the session's notes names the project.
 **Measured on L300_12, the robot jobs going on all the time:**
 | 2027-01-01 | steps/s |
