@@ -6548,6 +6548,18 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - **20M against 40M: 1.9 apart, less than 3.6, so the second half is not needed** for the exam (one run). What it did bring: its own slash kills went from 36 to 268 of 1,440 rounds, and it is slashed less, 84 times instead of 119 (5.8%; flagship 1 11.8%).
 - **Not known:** which of the three changes did it (start from nothing, half of the time for practice bots, navigator), and how much is this one run; runs from nothing scatter by 5.5.
 
+## D289 (2026-12-31): Gen 1 goes into the league, and flagship 2
+**Gen 1** (plan gen1, D287): 55 bots of the league, each 5M more against the whole league, paid for its own style. All 55 trained, GATE PASS for all (G1_RR_3 on a second look with 1,500 rounds: .848 against .840). `bfu style gen1`: every save against four foes.
+**Who is looked at again:** of each bot the save that kept the style and beat the parent (`PICK`), and the last save or the mean of the last three, whichever won more, when it was not more than 3 points under its parent: 57 nets of 43 bots. For the other 12 the parent stays (C2, CT_many, DMCO, DMFW, GC_walk, GO_far, N1, N3, RW_3, SA_119, WS_pat, WT_near).
+**Rule, written before the scores** (fresh rounds, seeds 61 and 62, against PC_s55, EM_1 and ALW_1; mean of the three; all 63 meta bots of the league on the same seeds; D287's 5 points):
+1. Same style as its parent (`bfu style`): 5 or more above the parent: it takes the parent's place. Else the parent stays.
+2. Another style: the best one of each box goes in if it is 5 or more above the best bot that holds this box, for the weakest holder of the box. Its parent stays.
+3. Nobody else goes in. No file is deleted: the last league, for the net that is handed in, can take all generations (Allen's row 8).
+4. Both flagships (flagship 1 and the one from scratch) go in as flagships: Allen, "both Gen 0, Gen 1, and the old flagships".
+
+**Flagship 2, plan `flag2`** (Allen, 17:29: "yes"): the recipe of the flagship from scratch (D288), 20M, now with Gen 1 and both flagships in the league, 3 start and the best at 3M goes on. Exam as before, 480 rounds a pair.
+**Marks, before the run:** 65.5 or more: healthy. 56.5 or less: not. Against the 71.9 that the flagship from scratch had at 20M: one run each, scatter 5.5, so only a gap of 15 would show; whether Gen 1 in the league helps, this run cannot say.
+
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
 1. `goals.kept` now keeps both kinds. The name of the file is a sum over the map and every file that takes part (with body: routes, nav, ways, livemap, zonenav, mapgrid, physics), so changed code never reads old tables.

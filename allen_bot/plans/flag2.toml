@@ -1,0 +1,24 @@
+name  = "flag2"
+where = "laptop"
+title = "Flagship 2"
+about = "The big bot again, 20M steps, now also against the Gen 1 bots and the two older flagships. Three start, the best one goes on."
+why   = "Allen, 2026-12-31: 'and then train another flagship bot [...] with like every single bot except the tournament bot. So both Gen 0, Gen 1, and the old flagships', and 'yes' at 17:29 now that the flagship from scratch is healthy (73.8, D288). Its recipe, with the league after Gen 1"
+idea  = 199
+steps = 20_000_000
+keep_best_at = 3_000_000
+cut   = false
+
+[pool]
+league = 1
+
+[all]
+QUEUE_FIRST = 1
+NAV  = 0                            # the navigator pays for the way
+args = "--lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.F2]
+seeds = [1, 2, 3]
