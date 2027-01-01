@@ -15,7 +15,7 @@ league = 1
 INIT = "laptop:~/.bfu/league/flag3g.pt"
 NAV  = 0
 PREFLIGHT = "warn"
-args = "--pool-live --pool-split 0.35 0.35 0.2 0.1 --dash-right --nav-pay 0.25"
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-split 0.35 0.35 0.2 0.1 --dash-right --nav-pay 0.25"
 
 [arms.SPLIT]
 seeds = [1]
