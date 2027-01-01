@@ -109,6 +109,39 @@ class Goals:
         self.ok, self.dist = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32)
         self.jump, self.lever, self.crate = np.zeros((M, N_GOALS), bool), np.full((M, N_GOALS), -1), np.zeros((M, N_GOALS), bool)  # what the first step needs
         self.ask = np.ones(M, bool); self.sw = self.pb = None  # levers and crates at the last look
+        self.core = None  # Speed 32: `refresh` and `pay` in Rust (allen_goals.rs); False: there is none
+
+    def rust(self, walls):
+        """AllenGoals for a LiveMap that is asked in Rust itself -> (it, the same walls without pots), else None: the numpy code, which is what it has to say"""
+        if not self.body or walls is None or walls.fast is None or self.core is False or ONE_AWAY or not DASH_FIT or os.environ.get("ALLEN_FAST_GOALS") == "0":
+            return None
+        from allen_bot.ways import Ways
+        live = Ways.no_pots(walls)
+        if self.core is None:
+            from allen_bot.dashahead import ON_IT
+            from allen_bot.rustcore import core
+            from allen_bot.ways import PICKUP, REACH as MEET
+            from allen_bot.zonenav import BOX_MARGIN, FINAL_HALF
+            make = getattr(core(), "AllenGoals", None); c = np.ascontiguousarray; self.core = make is not None and make.WIDE == GOAL_W and make(dict(opp=O, disc=D, wide=W, reach=REACH, meet=MEET, pickup=PICKUP, half=FINAL_HALF, margin=BOX_MARGIN, far=FAR, steps=ON_IT.tolist()))
+            for t, b in zip(self.t, self.box) if self.core else ():
+                f = t._rust(live)
+                if f is None:
+                    self.core = None; return None
+                self.core.add(f[0], f[1], t.mid, t.spots, c(t.hits), [tuple(p.tolist()) for p, _ in t.levers], c(t.lever, np.int64), t.flip, c(t.cfgs, np.int64).reshape(len(t.flip), -1), [g.tolist() for g in t.gate_pos], [(*map(float, p), r, k) for p, r, k in t.crates], b.tolist())
+        return (self.core, live) if self.core and os.environ.get("ALLEN_FAST_WAYS") != "0" else None
+
+    def _refresh_rust(self, core, live, ai, feat, wh, center, side, dyn, reset, walls):
+        c, gates = np.ascontiguousarray, self.gates; mw, sw, pb = (c(x, np.float32) for x in dyn); bare, ai = live.fast.core, c(ai, np.int64)
+        if gates.cd is None: gates.cd, gates.mw = np.zeros_like(sw), np.array(mw)
+        self.goal, self.held = c(self.goal, np.int64), c(self.held, np.int64)
+        r, a, land, holds = core.look(bare, ai, c(feat, np.float32), c(wh, np.float32), c(center, np.float32), c(side[:, :5], np.float32), (mw, sw), None if reset is None else c(reset, bool),
+                                      (c(self.seen, np.int64), c(self.lever, np.int64), None if self.sw is None else c(self.sw)), self.goal, self.held, self.new, (gates.cfg, gates.cd, gates.mw, gates.still))
+        if len(r):
+            me = center[r] + feat[r, :2] * wh[r] * 0.5  # does a dash over water hold: numpy's sine and cosine
+            for m in np.unique(a[~holds]): k = np.nonzero((a == m) & ~holds)[0]; holds[k] = self.t[m]._holds(live, r[k], me[k], land[k])
+        out, (self.me, self.next, self.ok, self.dist), (self.jump, self.lever, self.crate), (self.ask, self.seen), then = core.finish(bare, walls.fast.core, pb, holds, self.goal, self.held)
+        self.then = live, (ai, *then); self.sw, self.pb = np.array(sw), np.array(pb)
+        return out
 
     def _stays(self, a, t, rect):
         """(cells) in bounds when the arena has shrunk; None while it cannot be told yet. rect: the live bounds now. As ZoneNav._final_box."""
@@ -123,6 +156,8 @@ class Goals:
     def refresh(self, ai, feat, wh, center, side, dyn, reset=None, walls=None) -> np.ndarray:
         """ai (M,) arena (-1: nobody plays in this row, quickexam.py), feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
         dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player), walls: LiveMap with a row per player (for FIT) -> the GOAL_W inputs"""
+        fast = self.rust(walls) if feat.dtype == wh.dtype == center.dtype == side.dtype == np.float32 else None
+        if fast: return self._refresh_rust(*fast, ai, feat, wh, center, side, dyn, reset, walls)
         M = self.M; mw, sw, pb = dyn; sudden = side[:, 4] > 0.5
         i, g = np.arange(M), np.maximum(self.seen, 0); lv = self.lever[i, g]
         if self.sw is not None: self.goal[(lv >= 0) & (sw[i, np.maximum(lv, 0)] > self.sw[i, np.maximum(lv, 0)] + 1e-3) & (self.seen == LEVER) & (self.goal == LEVER)] = -1  # hit it, done there: what next? Here and not in pay(), which a match never calls (D243)
@@ -220,6 +255,11 @@ class Goals:
         g = np.maximum(self.seen, 0)
         if self.body:  # how much shorter all of the way there is, not only the line to the next point: with that, to and fro around a corner was paid without end (D272). Before a jump or at a lever: the line
             live, groups = self.then; now = now.astype(np.float32); real = (self.seen >= 0) & ~self.jump[i, g] & (self.lever[i, g] < 0)
+            if type(groups) is tuple:  # Speed 32
+                ai, c, to = groups; r = np.nonzero(real & (ai >= 0))[0]; groups = []
+                if len(r):
+                    left, water = self.core.left(live.fast.core, ai[r], r, c[r], to[r, self.seen[r]], now[r]); k = np.isfinite(left) & ~water; d[r[k]] = (self.dist[r, self.seen[r]] - left)[k]
+                    groups = [(self.t[a], c[m], m, to[m]) for a in np.unique(ai[r[water]]) for m in (r[water & (ai[r] == a)],)]  # a dash over water on the way: as before
             for t, c, m, to in groups:
                 k = np.nonzero(real[m])[0]; r = m[k]
                 if len(k):

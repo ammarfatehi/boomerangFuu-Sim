@@ -6838,3 +6838,15 @@ So 28% more alone, 19% with two at once, 12% for a flagship.
 **The same?** The memory: to the bit (12 updates end in the same weights). The pictures: the same sums in another order, so other last digits; they are closer to the true numbers than torch's (off by 7e-7 against 1.6e-6 of the largest gradient). After 12 updates that had moved the net by 5.01, the new net was .038 from the old one; starting weights changed by one part in ten million move it by .040. So a laptop run started again with this does not repeat its old weights, as with any rounding.
 **Tried, and not kept:** 2 x 32 threads for the matrix unit (wrong numbers); sixteen sequences side by side (slower); the products of a small memory in registers (1.8 instead of 1.5 ms); four plain threads a cell (2.4 / 2.6 ms).
 **Where the time is now:** flagship, one step of the actor 62 ms: memory step by step 22, inputs times weights and their gradient 17, gradient of the memory's weights 5, pictures 4. Normal net: 16 ms, pictures 4, memory 3; the critic 3 a step.
+
+## Speed 32 (2027-01-01): the places the navigator chooses from are worked out in Rust in one go
+**What took the time:** on the PC 25 of 31 hours of training in a day were playing. With two trainings at once its processor is 87% busy and the graphics card 35%: the workers' own work is the limit. One worker there (64 matches, a run of N1_CAP_2): 43.5 ms a decision on its core, 12 more waiting for the card. The largest single function was `Goals.refresh`, 8.2 ms: its parts were in Rust since Speed 22, but asked map by map, with some fifty small numpy steps around them, twice a decision (our bot, and the opponents that have the navigator).
+**Now** (`allen_goals.rs`): all players and maps in two calls. `look` goes from the gates to the ways, then Python says whether a dash over water holds (numpy's sine and cosine, as before), and `finish` makes the inputs. The long part of `Goals.pay` is one call too (`left`). The functions of Speed 22 use the same code, a player at a time. The numpy code stays as the reference and for builds without it. Off: `ALLEN_FAST_GOALS=0`.
+| one worker, ms a decision on its core (old and new in turns, both machines busy with trainings) | before | now |
+|---|---|---|
+| PC, N1_CAP_2 | 39.0, 41.7, 41.0 | 30.5, 37.2, 34.9 |
+| laptop, F4X_1 (with its nets) | 19.4, 18.2, 18.4 | 17.5, 17.6, 16.8 |
+
+So a worker on the PC has about 16% less to do, on the laptop 7%. Whole trainings were not timed: both machines were full.
+**The same?** To the bit: 8,192 decisions of a worker give the same hash before and now on both machines (laptop aaf5665fb70b8b4e, PC d3a57bc721ecc7b5). `test_fastgoals.py` plays every map with gates, levers, crates, shrinking arenas, new rounds, empty seats and maps mixed through both versions and compares all that is said and kept.
+**Where the time is now:** PC worker: `put_route` (the arrow to the enemy), the opponents' true inputs (`SnapshotPool._true_inputs`), `clocks.settle`, `LiveMap.sync`, the bookkeeping of `env.step`: each 1 to 4 ms.

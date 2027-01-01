@@ -1,4 +1,5 @@
 mod allen_feat;
+mod allen_goals;
 mod allen_clip;
 mod allen_edge;
 mod allen_exam;
@@ -2992,6 +2993,7 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<allen_edge::AllenEdge>()?;
     m.add_class::<allen_ways::AllenWays>()?;
     m.add_class::<allen_ways::AllenSteps>()?;
+    m.add_class::<allen_goals::AllenGoals>()?;
     m.add_function(wrap_pyfunction!(allen_ways::allen_reach, m)?)?;
     m.add_function(wrap_pyfunction!(allen_edge::allen_flights, m)?)?;
     m.add_function(wrap_pyfunction!(allen_exam::exam_look, m)?)?;

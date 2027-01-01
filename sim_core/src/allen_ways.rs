@@ -14,23 +14,23 @@ use pyo3::prelude::*;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
-const INF: f32 = f32::INFINITY;
+pub(crate) const INF: f32 = f32::INFINITY;
 const NO_WAY: u16 = u16::MAX;
-const WINDOW: usize = 25; // ways.WIN: two cells to each side, the first number counts slowest
+pub(crate) const WINDOW: usize = 25; // ways.WIN: two cells to each side, the first number counts slowest
 const HALF: usize = 4096; // searches kept: the last 4096 to 8192 used
 const STATES: usize = 8192;
-const LOOK: f32 = 3.0; // routes.LOOK
+pub(crate) const LOOK: f32 = 3.0; // routes.LOOK
 
 #[inline]
 fn off(w: usize) -> (i64, i64) {
     (w as i64 / 5 - 2, w as i64 % 5 - 2)
 }
 #[inline]
-fn length(v: V2) -> f32 {
+pub(crate) fn length(v: V2) -> f32 {
     (v[0] * v[0] + v[1] * v[1]).sqrt()
 }
 #[inline]
-fn at2(x: &[f32], k: usize) -> V2 {
+pub(crate) fn at2(x: &[f32], k: usize) -> V2 {
     [x[2 * k], x[2 * k + 1]]
 }
 
@@ -55,7 +55,7 @@ pub struct AllenWays {
     n: Vec<[i64; 2]>,
     dots: Vec<[i64; 2]>,
     has: Vec<bool>,
-    wet: Py<PyArray4<bool>>,
+    pub(crate) wet: Py<PyArray4<bool>>,
     xy: Vec<Vec<f32>>,
     line: Vec<f64>,
     fine: f64,
@@ -71,10 +71,10 @@ pub struct AllenWays {
 }
 
 /// What `clear` needs of the ground, with the picture of the water at hand.
-struct Ground<'a> {
-    me: &'a AllenWays,
-    wet: &'a [bool],
-    dim: [usize; 3],
+pub(crate) struct Ground<'a> {
+    pub(crate) me: &'a AllenWays,
+    pub(crate) wet: &'a [bool],
+    pub(crate) dim: [usize; 3],
 }
 
 impl Ground<'_> {
@@ -123,7 +123,7 @@ impl Ground<'_> {
 
     /// Routes._clear for one line: from p to q, or until it is `short` from there
     #[inline]
-    fn walks(&self, w: &Walls, row: usize, p: V2, q: V2, short: f32) -> bool {
+    pub(crate) fn walks(&self, w: &Walls, row: usize, p: V2, q: V2, short: f32) -> bool {
         let v = [q[0] - p[0], q[1] - p[1]];
         let l = length(v);
         let m = l.max(1e-6);
@@ -133,7 +133,7 @@ impl Ground<'_> {
 
 /// How many lines were looked at from here, and the walls around
 #[derive(Default)]
-struct Look {
+pub(crate) struct Look {
     asked: usize,
     near: Nearby,
 }
@@ -170,11 +170,12 @@ fn search(edges: &[u8], ny: usize, goal: impl Iterator<Item = usize>) -> Steps {
     d
 }
 
-macro_rules! ground {
+#[macro_export]
+macro_rules! allen_ground {
     ($me:expr, $py:ident, $g:ident) => {
         let wet = $me.wet.bind($py).readonly();
         let d = wet.shape();
-        let $g = Ground { me: &*$me, wet: wet.as_slice()?, dim: [d[1], d[2], d[3]] };
+        let $g = $crate::allen_ways::Ground { me: &*$me, wet: wet.as_slice()?, dim: [d[1], d[2], d[3]] };
     };
 }
 
@@ -380,7 +381,7 @@ impl AllenWays {
     #[allow(clippy::too_many_arguments)]
     fn clear<'py>(&self, py: Python<'py>, path: &AllenPath, ai: PyReadonlyArray1<i64>, rows: PyReadonlyArray1<i64>, p: PyReadonlyArray2<f32>, u: PyReadonlyArray2<f32>, far: PyReadonlyArray1<f32>) -> PyResult<Bound<'py, PyArray1<bool>>> {
         crate::allen_walls!(path, py, w);
-        ground!(self, py, g);
+        crate::allen_ground!(self, py, g);
         let (ai, rows, p, u, far) = (ai.as_slice()?, rows.as_slice()?, p.as_slice()?, u.as_slice()?, far.as_slice()?);
         let k = ai.len();
         if rows.len() != k || far.len() != k || p.len() != 2 * k || u.len() != 2 * k || ai.iter().any(|a| *a as usize >= self.n.len()) {
@@ -418,7 +419,7 @@ impl AllenWays {
             let at = [0, 1].map(|x| ((p[x] - self.org[a][x]).floor() as i64).max(0).min(self.n[a][x] - 1));
             seen.push((at, self.window(c, &goal, at)));
         }
-        ground!(self, py, g);
+        crate::allen_ground!(self, py, g);
         let (mut u, mut far) = (vec![0f32; 2 * k], vec![INF; k]);
         for i in 0..k {
             let (p, a, (at, f)) = (at2(me, i), self.cfgs[cfg[i] as usize].a, &seen[i]);
@@ -475,29 +476,29 @@ impl AllenWays {
 pub struct AllenSteps {
     org: V2,
     shape: [i64; 2],
-    n: usize,
-    cells: Py<PyArray2<f32>>,
-    ok: Py<PyArray2<bool>>,
-    d: Py<PyArray3<f32>>,
-    back: Py<PyArray3<f32>>, // d with the goal first: the cells around him lie next to each other
-    see: Py<PyArray3<bool>>,
-    way: Py<PyArray3<i32>>,
-    kind: Py<PyArray3<i8>>,
-    win: Py<PyArray2<i64>>,
-    of: Py<PyArray2<i64>>,
+    pub(crate) n: usize,
+    pub(crate) cells: Py<PyArray2<f32>>,
+    pub(crate) ok: Py<PyArray2<bool>>,
+    pub(crate) d: Py<PyArray3<f32>>,
+    pub(crate) back: Py<PyArray3<f32>>, // d with the goal first: the cells around him lie next to each other
+    pub(crate) see: Py<PyArray3<bool>>,
+    pub(crate) way: Py<PyArray3<i32>>,
+    pub(crate) kind: Py<PyArray3<i8>>,
+    pub(crate) win: Py<PyArray2<i64>>,
+    pub(crate) of: Py<PyArray2<i64>>,
     crate_at: Vec<bool>,
     in_crate: Vec<bool>,
     mean: Vec<f32>,
 }
 
 /// The same, at hand
-struct Tables<'a> {
-    me: &'a AllenSteps,
-    cells: &'a [f32],
-    ok: &'a [bool],
-    d: &'a [f32],
-    win: &'a [i64],
-    of: &'a [i64],
+pub(crate) struct Tables<'a> {
+    pub(crate) me: &'a AllenSteps,
+    pub(crate) cells: &'a [f32],
+    pub(crate) ok: &'a [bool],
+    pub(crate) d: &'a [f32],
+    pub(crate) win: &'a [i64],
+    pub(crate) of: &'a [i64],
 }
 
 /// The cells around a place: their numbers (the last cell where there is none), is there one that is open now, how far away its middle is
@@ -516,7 +517,7 @@ impl Tables<'_> {
 
     /// Routes.cell
     #[inline]
-    fn cell(&self, c: usize, p: V2) -> i64 {
+    pub(crate) fn cell(&self, c: usize, p: V2) -> i64 {
         self.of[c * (self.me.shape[0] * self.me.shape[1]) as usize + self.grid(p)]
     }
 
@@ -569,16 +570,136 @@ impl Tables<'_> {
             s[x] = INF;
         }
     }
+
+    /// Routes.stand for one player -> his cell. known, free: the lines looked at, and which of them are free
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn stand(&self, g: &Ground, w: &Walls, row: usize, c: usize, p: V2, known: &mut [bool], free: &mut [bool]) -> i64 {
+        let a = self.around(c, p);
+        let mut s = [INF; WINDOW];
+        for x in 0..WINDOW {
+            if a.open[x] {
+                s[x] = a.far[x];
+            }
+        }
+        self.best(g, w, row, p, &a, &mut s, known, free, &mut Look::default()).map_or_else(|| self.cell(c, p), |b| a.z[b.0] as i64)
+    }
+
+    /// Routes.meet for one player in cell `from` and a thing at p
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn meet(&self, g: &Ground, w: &Walls, row: usize, c: usize, from: usize, p: V2, reach: f32) -> i64 {
+        let a = self.around(c, p);
+        let d = &self.d[(c * self.me.n + from) * self.me.n..][..self.me.n];
+        let (mut close, mut other) = ([INF; WINDOW], [INF; WINDOW]);
+        for x in 0..WINDOW {
+            if a.open[x] {
+                if a.far[x] <= reach {
+                    close[x] = d[a.z[x]] + a.far[x];
+                }
+                if a.far[x] <= LOOK {
+                    other[x] = d[a.z[x]] + a.far[x];
+                }
+            }
+        }
+        let x = least(&close);
+        if close[x] < INF {
+            return a.z[x] as i64;
+        }
+        loop {
+            let x = least(&other);
+            if other[x] == INF {
+                return self.cell(c, p);
+            }
+            if g.walks(w, row, at2(self.cells, a.z[x]), p, reach) {
+                return a.z[x] as i64;
+            }
+            other[x] = INF;
+        }
+    }
+
+    /// Routes.sides for one player at m in cell `from`, his enemy at q in cell `his`
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sides(&self, see: &[bool], c: usize, from: usize, his: usize, m: V2, q: V2, chosen: i64, calm: bool, within: f32) -> ([i64; 5], [bool; 5]) {
+        let n = self.me.n;
+        let (own, other) = ((c * n + from) * n, (c * n + his) * n);
+        let (own, there, see) = (&self.d[own..own + n], &self.d[other..other + n], &see[other..other + n]);
+        let e = [q[0] - m[0], q[1] - m[1]];
+        let gone = [0, 1, 2].map(|g| if chosen == g { 0.7f64 } else { 2.0 });
+        let (mut best, mut to) = ([INF; 5], [0i64; 5]);
+        let mut put = |g: usize, z: usize, s: f32| {
+            if s < best[g] {
+                (best[g], to[g]) = (s, z as i64);
+            }
+        };
+        for z in 0..n {
+            let d = own[z];
+            if !(d < within) {
+                continue;
+            }
+            let p = at2(self.cells, z);
+            if see[z] {
+                let far = length([p[0] - q[0], p[1] - q[1]]);
+                if (far > 6.0) & (far < 9.0) {
+                    put(1, z, d);
+                }
+            } else {
+                put(0, z, d);
+            }
+            if (d < 7.0) & (there[z] < INF) {
+                let s = [p[0] - m[0], p[1] - m[1]];
+                let behind = -(s[0] * e[0] + s[1] * e[1]);
+                if behind > 0.0 {
+                    let left = e[0] * s[1] - e[1] * s[0];
+                    let g = if !(left.abs() > 0.577 * behind) { 0 } else if left > 0.0 { 1 } else { 2 };
+                    if d as f64 > gone[g] {
+                        put(2 + g, z, -there[z]);
+                    }
+                }
+            }
+        }
+        (to, best.map(|b| calm && b < INF))
+    }
+
+    /// Routes.first for one player, up to the jumps. (way, kinds, back): the tables of AllenSteps. out: the cell to walk to, what kind of step, what the way by it costs, how far it is in the tables
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn first(
+        &self, g: &Ground, w: &Walls, (way, kinds, back): (&[i32], &[i8], &[f32]), row: usize, c: usize, from: usize, at: V2, to: &[i64], on: &[bool], known: &mut [bool], free: &mut [bool], look: &mut Look,
+        mut out: impl FnMut(usize, i8, f32, f32),
+    ) {
+        let n = self.me.n;
+        let a = self.around(c, at);
+        let more = self.through(at, &a);
+        let base: [f32; WINDOW] = std::array::from_fn(|x| 0.98 * a.far[x] + more[x]);
+        look.asked = 0;
+        for (goal, on) in to.iter().zip(on) {
+            let goal = *goal as usize;
+            let mut s = [INF; WINDOW];
+            if *on {
+                let from = &back[(c * n + goal) * n..][..n];
+                for x in 0..WINDOW {
+                    if a.open[x] {
+                        let d = from[a.z[x]];
+                        if !((a.far[x] < 0.02) & (d > 0.0)) {
+                            s[x] = base[x] + d;
+                        }
+                    }
+                }
+            }
+            let e = (c * n + from) * n + goal;
+            let (z, v) = self.best(g, w, row, at, &a, &mut s, known, free, look).map_or((way[e] as usize, self.d[e]), |b| (a.z[b.0], b.1));
+            out(z, kinds[e], v, self.d[e]);
+        }
+    }
 }
 
-macro_rules! tables {
+#[macro_export]
+macro_rules! allen_tables {
     ($me:ident, $py:ident, $t:ident) => {
         let cells = $me.cells.bind($py).readonly();
         let ok = $me.ok.bind($py).readonly();
         let d = $me.d.bind($py).readonly();
         let win = $me.win.bind($py).readonly();
         let of = $me.of.bind($py).readonly();
-        let $t = Tables { me: $me, cells: cells.as_slice()?, ok: ok.as_slice()?, d: d.as_slice()?, win: win.as_slice()?, of: of.as_slice()? };
+        let $t = $crate::allen_ways::Tables { me: $me, cells: cells.as_slice()?, ok: ok.as_slice()?, d: d.as_slice()?, win: win.as_slice()?, of: of.as_slice()? };
     };
 }
 
@@ -630,23 +751,15 @@ impl AllenSteps {
         &self, py: Python<'py>, ways: PyRef<AllenWays>, path: &AllenPath, c: PyReadonlyArray1<i64>, rows: PyReadonlyArray1<i64>, me: PyReadonlyArray2<f32>,
     ) -> PyResult<(Bound<'py, PyArray1<i64>>, Bound<'py, PyArray2<bool>>, Bound<'py, PyArray2<bool>>)> {
         crate::allen_walls!(path, py, w);
-        ground!(ways, py, g);
-        tables!(self, py, t);
+        crate::allen_ground!(ways, py, g);
+        crate::allen_tables!(self, py, t);
         let (c, rows, me) = (c.as_slice()?, rows.as_slice()?, me.as_slice()?);
         let k = c.len();
         self.fits(k, c, &[(rows.len(), k), (me.len(), 2 * k)], "stand")?;
         let (mut at, mut known, mut free) = (Vec::with_capacity(k), vec![false; k * WINDOW], vec![false; k * WINDOW]);
         for i in 0..k {
-            let (c, p) = (c[i] as usize, at2(me, i));
-            let a = t.around(c, p);
-            let mut s = [INF; WINDOW];
-            for x in 0..WINDOW {
-                if a.open[x] {
-                    s[x] = a.far[x];
-                }
-            }
             let l = i * WINDOW..(i + 1) * WINDOW;
-            at.push(t.best(&g, &w, rows[i] as usize, p, &a, &mut s, &mut known[l.clone()], &mut free[l], &mut Look::default()).map_or_else(|| t.cell(c, p), |b| a.z[b.0] as i64));
+            at.push(t.stand(&g, &w, rows[i] as usize, c[i] as usize, at2(me, i), &mut known[l.clone()], &mut free[l]));
         }
         Ok((at.into_pyarray(py), PyArray1::from_vec(py, known).reshape([k, WINDOW])?, PyArray1::from_vec(py, free).reshape([k, WINDOW])?))
     }
@@ -657,42 +770,13 @@ impl AllenSteps {
         &self, py: Python<'py>, ways: PyRef<AllenWays>, path: &AllenPath, c: PyReadonlyArray1<i64>, i: PyReadonlyArray1<i64>, rows: PyReadonlyArray1<i64>, q: PyReadonlyArray2<f32>, reach: f32,
     ) -> PyResult<Bound<'py, PyArray1<i64>>> {
         crate::allen_walls!(path, py, w);
-        ground!(ways, py, g);
-        tables!(self, py, t);
+        crate::allen_ground!(ways, py, g);
+        crate::allen_tables!(self, py, t);
         let (c, from, rows, q) = (c.as_slice()?, i.as_slice()?, rows.as_slice()?, q.as_slice()?);
         let k = c.len();
         self.fits(k, c, &[(rows.len(), k), (from.len(), k), (q.len(), 2 * k)], "meet")?;
         self.known(from, "meet")?;
-        let one = |i: usize| {
-            let (c, p) = (c[i] as usize, at2(q, i));
-            let a = t.around(c, p);
-            let d = &t.d[(c * self.n + from[i] as usize) * self.n..][..self.n];
-            let (mut close, mut other) = ([INF; WINDOW], [INF; WINDOW]);
-            for x in 0..WINDOW {
-                if a.open[x] {
-                    if a.far[x] <= reach {
-                        close[x] = d[a.z[x]] + a.far[x];
-                    }
-                    if a.far[x] <= LOOK {
-                        other[x] = d[a.z[x]] + a.far[x];
-                    }
-                }
-            }
-            let x = least(&close);
-            if close[x] < INF {
-                return a.z[x] as i64;
-            }
-            loop {
-                let x = least(&other);
-                if other[x] == INF {
-                    return t.cell(c, p);
-                }
-                if g.walks(&w, rows[i] as usize, at2(t.cells, a.z[x]), p, reach) {
-                    return a.z[x] as i64;
-                }
-                other[x] = INF;
-            }
-        };
+        let one = |i: usize| t.meet(&g, &w, rows[i] as usize, c[i] as usize, from[i] as usize, at2(q, i), reach);
         Ok((0..k).map(one).collect::<Vec<_>>().into_pyarray(py))
     }
 
@@ -701,56 +785,19 @@ impl AllenSteps {
     fn sides<'py>(
         &self, py: Python<'py>, c: PyReadonlyArray1<i64>, i: PyReadonlyArray1<i64>, f: PyReadonlyArray1<i64>, me: PyReadonlyArray2<f32>, foe: PyReadonlyArray2<f32>, chosen: PyReadonlyArray1<i64>, calm: PyReadonlyArray1<bool>, within: f32,
     ) -> PyResult<(Bound<'py, PyArray2<i64>>, Bound<'py, PyArray2<bool>>)> {
-        tables!(self, py, t);
+        crate::allen_tables!(self, py, t);
         let see = self.see.bind(py).readonly();
         let see = see.as_slice()?;
         let (c, from, his, me, foe, chosen, calm) = (c.as_slice()?, i.as_slice()?, f.as_slice()?, me.as_slice()?, foe.as_slice()?, chosen.as_slice()?, calm.as_slice()?);
-        let (k, n) = (c.len(), self.n);
+        let k = c.len();
         self.fits(k, c, &[(from.len(), k), (his.len(), k), (me.len(), 2 * k), (foe.len(), 2 * k), (chosen.len(), k), (calm.len(), k)], "sides")?;
         self.known(from, "sides")?;
         self.known(his, "sides")?;
         let (mut to, mut ok) = (vec![0i64; 5 * k], vec![false; 5 * k]);
         for i in 0..k {
-            let (own, other) = ((c[i] as usize * n + from[i] as usize) * n, (c[i] as usize * n + his[i] as usize) * n);
-            let (own, there, see) = (&t.d[own..own + n], &t.d[other..other + n], &see[other..other + n]);
-            let (m, q) = (at2(me, i), at2(foe, i));
-            let e = [q[0] - m[0], q[1] - m[1]];
-            let gone = [0, 1, 2].map(|g| if chosen[i] == g { 0.7f64 } else { 2.0 });
-            let mut best = [INF; 5];
-            let mut put = |g: usize, z: usize, s: f32| {
-                if s < best[g] {
-                    (best[g], to[5 * i + g]) = (s, z as i64);
-                }
-            };
-            for z in 0..n {
-                let d = own[z];
-                if !(d < within) {
-                    continue;
-                }
-                let p = at2(t.cells, z);
-                if see[z] {
-                    let far = length([p[0] - q[0], p[1] - q[1]]);
-                    if (far > 6.0) & (far < 9.0) {
-                        put(1, z, d);
-                    }
-                } else {
-                    put(0, z, d);
-                }
-                if (d < 7.0) & (there[z] < INF) {
-                    let s = [p[0] - m[0], p[1] - m[1]];
-                    let behind = -(s[0] * e[0] + s[1] * e[1]);
-                    if behind > 0.0 {
-                        let left = e[0] * s[1] - e[1] * s[0];
-                        let g = if !(left.abs() > 0.577 * behind) { 0 } else if left > 0.0 { 1 } else { 2 };
-                        if d as f64 > gone[g] {
-                            put(2 + g, z, -there[z]);
-                        }
-                    }
-                }
-            }
-            for g in 0..5 {
-                ok[5 * i + g] = calm[i] && best[g] < INF;
-            }
+            let (z, y) = t.sides(see, c[i] as usize, from[i] as usize, his[i] as usize, at2(me, i), at2(foe, i), chosen[i], calm[i], within);
+            to[5 * i..5 * i + 5].copy_from_slice(&z);
+            ok[5 * i..5 * i + 5].copy_from_slice(&y);
         }
         Ok((PyArray1::from_vec(py, to).reshape([k, 5])?, PyArray1::from_vec(py, ok).reshape([k, 5])?))
     }
@@ -762,8 +809,8 @@ impl AllenSteps {
         on: PyReadonlyArray2<bool>, known: PyReadonlyArray2<bool>, free: PyReadonlyArray2<bool>,
     ) -> PyResult<(Bound<'py, PyArray3<f32>>, Bound<'py, PyArray2<i8>>, Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<f32>>)> {
         crate::allen_walls!(path, py, w);
-        ground!(ways, py, g);
-        tables!(self, py, t);
+        crate::allen_ground!(ways, py, g);
+        crate::allen_tables!(self, py, t);
         let (way, kinds) = (self.way.bind(py).readonly(), self.kind.bind(py).readonly());
         let (way, kinds) = (way.as_slice()?, kinds.as_slice()?);
         let back = self.back.bind(py).readonly();
@@ -771,41 +818,20 @@ impl AllenSteps {
         let ng = to.shape()[1];
         let (c, from, rows, me, to, on) = (c.as_slice()?, i.as_slice()?, rows.as_slice()?, me.as_slice()?, to.as_slice()?, on.as_slice()?);
         let (mut known, mut free) = (known.as_slice()?.to_vec(), free.as_slice()?.to_vec());
-        let (k, n) = (c.len(), self.n);
+        let k = c.len();
         self.fits(k, c, &[(rows.len(), k), (from.len(), k), (me.len(), 2 * k), (to.len(), k * ng), (on.len(), k * ng), (known.len(), k * WINDOW), (free.len(), k * WINDOW)], "first")?;
         self.known(from, "first")?;
         self.known(to, "first")?;
         let mut look = Look::default();
         let (mut p, mut kind, mut cost, mut all) = (Vec::with_capacity(2 * k * ng), Vec::with_capacity(k * ng), Vec::with_capacity(k * ng), Vec::with_capacity(k * ng));
         for i in 0..k {
-            let (c, at) = (c[i] as usize, at2(me, i));
-            let a = t.around(c, at);
-            let more = t.through(at, &a);
-            let base: [f32; WINDOW] = std::array::from_fn(|x| 0.98 * a.far[x] + more[x]);
-            let l = i * WINDOW..(i + 1) * WINDOW;
-            let (known, free) = (&mut known[l.clone()], &mut free[l]);
-            look.asked = 0;
-            for j in i * ng..(i + 1) * ng {
-                let goal = to[j] as usize;
-                let mut s = [INF; WINDOW];
-                if on[j] {
-                    let from = &back[(c * n + goal) * n..][..n];
-                    for x in 0..WINDOW {
-                        if a.open[x] {
-                            let d = from[a.z[x]];
-                            if !((a.far[x] < 0.02) & (d > 0.0)) {
-                                s[x] = base[x] + d;
-                            }
-                        }
-                    }
-                }
-                let e = (c * n + from[i] as usize) * n + goal;
-                let (z, v) = t.best(&g, &w, rows[i] as usize, at, &a, &mut s, known, free, &mut look).map_or((way[e] as usize, t.d[e]), |b| (a.z[b.0], b.1));
+            let (l, j) = (i * WINDOW..(i + 1) * WINDOW, i * ng..(i + 1) * ng);
+            t.first(&g, &w, (way, kinds, back), rows[i] as usize, c[i] as usize, from[i] as usize, at2(me, i), &to[j.clone()], &on[j], &mut known[l.clone()], &mut free[l], &mut look, |z, y, v, d| {
                 p.extend(at2(t.cells, z));
-                kind.push(kinds[e]);
+                kind.push(y);
                 cost.push(v);
-                all.push(t.d[e]);
-            }
+                all.push(d);
+            });
         }
         Ok((PyArray1::from_vec(py, p).reshape([k, ng, 2])?, PyArray1::from_vec(py, kind).reshape([k, ng])?, PyArray1::from_vec(py, cost).reshape([k, ng])?, PyArray1::from_vec(py, all).reshape([k, ng])?))
     }
@@ -828,6 +854,18 @@ impl AllenSteps {
     }
 }
 
+/// How far one dash gets. w: the walls around p
+pub(crate) fn reach(w: &Walls, p: V2, u: V2, steps: &[f32], far: f32) -> f32 {
+    let (met, d, t, rest) = AllenEdge::slide(w, 0, p, u, far);
+    let mut end = add(met, mul(t, rest));
+    if w.map.floors[w.ai[0] as usize].is_some() && w.over_hazard(0, end) {
+        let place = |s: f32| add(add(p, mul(u, s.min(d))), mul(t, (s - d).max(0.0).min(rest)));
+        let k = steps.iter().position(|s| w.over_hazard(0, place(*s))).unwrap_or(0);
+        end = place(steps[k.max(1) - 1]);
+    }
+    length([end[0] - p[0], end[1] - p[1]])
+}
+
 /// dashahead.reach: how far a dash from p (K, 2) along u (K, 2) gets. steps: the 13 places looked at where it would end in the water, the last one is how far a free dash goes
 #[pyfunction]
 pub fn allen_reach<'py>(py: Python<'py>, path: PyRef<AllenPath>, rows: PyReadonlyArray1<i64>, p: PyReadonlyArray2<f32>, u: PyReadonlyArray2<f32>, steps: Vec<f32>) -> PyResult<Bound<'py, PyArray1<f32>>> {
@@ -842,20 +880,12 @@ pub fn allen_reach<'py>(py: Python<'py>, path: PyRef<AllenPath>, rows: PyReadonl
     let mut out = Vec::with_capacity(k);
     let mut whose = (usize::MAX, [f32::NAN; 2]); // the walls in `around`
     for i in 0..k {
-        let (row, p, u) = (rows[i] as usize, at2(p, i), at2(u, i));
+        let (row, p) = (rows[i] as usize, at2(p, i));
         if whose != (row, p) {
             around.take(&w, row, p, DASH_BOX);
             whose = (row, p);
         }
-        let w = around.walls(&path.map);
-        let (met, d, t, rest) = AllenEdge::slide(&w, 0, p, u, far);
-        let mut end = add(met, mul(t, rest));
-        if w.map.floors[w.ai[0] as usize].is_some() && w.over_hazard(0, end) {
-            let place = |s: f32| add(add(p, mul(u, s.min(d))), mul(t, (s - d).max(0.0).min(rest)));
-            let k = steps.iter().position(|s| w.over_hazard(0, place(*s))).unwrap_or(0);
-            end = place(steps[k.max(1) - 1]);
-        }
-        out.push(length([end[0] - p[0], end[1] - p[1]]));
+        out.push(reach(&around.walls(&path.map), p, at2(u, i), &steps, far));
     }
     Ok(out.into_pyarray(py))
 }
