@@ -1,0 +1,21 @@
+name  = "split"
+where = "laptop"
+title = "Flagship 3, four groups of opponents"
+about = "Fixed shares of the time: practice bots, strong bots, the rest, and those we get worse against. Stronger than today's half for practice?"
+why   = "D305, row 215: F3G_2 goes on from 20M to 40M, whole state, as SAME_11 and SAME_12 did (D300): those two are the control"
+idea  = 215
+steps = 40_000_000
+cut   = false
+score = false                       # D305: strangers, outside bots, league, at 25M and 40M
+
+[pool]
+league = 1
+without = ["flag3g"]                # the 88 of SAME
+
+[all]
+RESUME = 1                          # F3G_2 at 20M, from bfu-flag3g, its win rates and round lengths put into the new order (putsplit.py)
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-split 0.4 0.35 0.15 0.1 --dash-right --nav-pay 0.25"
+
+[arms.SPLIT]
+seeds = [11, 12]
