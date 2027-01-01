@@ -68,7 +68,6 @@ DMFW = { gen = 0, box = "direct many far wall", win = 81, sum = "d04948605d1f989
 MMCO2 = { gen = 0, box = "map many close open", win = 71, sum = "a903a071813e4271" }
 DMCO = { gen = 0, box = "direct many close open", win = 83, sum = "c348e56b0d0d1c59" }
 DMCW = { gen = 0, box = "direct many close wall", win = 81, sum = "db5002903d35db56" }
-SMCO = { gen = 0, box = "slash many close open", win = 87, sum = "3ed61d412fa70e5e" }
 BMFO = { gen = 0, box = "bounce many far open", win = 86, sum = "7c0989daa5b3cb65" }
 RMFO = { gen = 0, box = "recall many far open", win = 92, sum = "29bb9e33516f8b25" }
 RFFO = { gen = 0, box = "recall few far open", win = 68, sum = "cb4578ccb37c4c54" }
@@ -82,6 +81,8 @@ G1_RW_53 = { gen = 1, box = "bounce many far open", win = 60, sum = "fba176cd9de
 G1_RW_68 = { gen = 1, box = "recall many far open", win = 78, sum = "8f03568530115b3f" }
 G1_RW_81 = { gen = 1, box = "recall many far open", win = 75, sum = "f91de9d20996b9ee" }
 G1_ST_far = { gen = 1, box = "recall many far open", win = 90, sum = "9d51a84529fd76e3" }
+G1_SMCO = { gen = 1, box = "slash many close open", sum = "df060654cc59a88c" }
+G1_CR_few = { gen = 1, box = "recall few far open", sum = "3a9b77ddfe420c37" }
 
 [out]
 PA = "paid by what a study of Ian's bot showed (D206)"
@@ -105,3 +106,4 @@ RW_53 = "its own child, 50 against 40 over PC_s55, EM_1, ALW_1 (D289), G1_RW_53 
 RW_68 = "its own child, 55 against 49 over PC_s55, EM_1, ALW_1 (D289), G1_RW_68 took its place"
 RW_81 = "its own child, 64 against 58 over PC_s55, EM_1, ALW_1 (D289), G1_RW_81 took its place"
 SB_119 = "69 against 26, and 64 for RMFO, over PC_s55, EM_1, ALW_1 (D289), G1_ST_far took its place"
+SMCO = "27 against 16 over the four flagships from scratch (D298), G1_SMCO took its place"

@@ -1,0 +1,24 @@
+name  = "flag2g"
+where = "laptop"
+title = "Flagship 2, on the finished Gen 1"
+about = "The best recipe so far (4x size, from scratch), now against the league with all of Gen 1 and the earlier flagships."
+why   = "Allen, 2027-01-01: 'let's finish up the Gen 1 and maybe retrain a flagship 2'. D298: none of the five ideas helped, so the recipe is flag4x; only the league is new"
+idea  = 211
+steps = 20_000_000
+keep_best_at = 3_000_000
+cut   = false
+
+[pool]
+league = 1
+
+[all]
+QUEUE_FIRST = 1
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.F2G]
+seeds = [1, 2, 3]

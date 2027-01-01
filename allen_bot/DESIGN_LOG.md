@@ -7029,7 +7029,27 @@ The weapon is right in all ten: no bot with another weapon comes near. Few or ma
 2. In another box than its parent, and 5 or more above the best holder of that box, or nobody holds it: it goes in, the parent stays.
 3. Of two copies the stronger one. Nobody else goes in.
 
+**Result of the 15 copies (06:37): the style holds, the strength does not grow. 2 go in.** Mean of the last three saves against the four flagships, a draw half, 470 to 1,700 rounds a net:
+| | asked for | parent | child | child's style |
+|---|---|---|---|---|
+| **SMCO** | slash many close open | 16 | **27** | as asked: in, for SMCO |
+| **CR_many** | recall few close open | 45 | **44** | recall, 12 dashes a minute, half from afar: in, beside its parent (the holders of recall few far open, RQ_few and RFFO as measured here, have 32 and 30) |
+| SMCO (walls) | slash many close wall | 16 | 15 | in the open |
+| SA_118, WS_pat | slash few | 9, 18 | 10, 13 | as asked |
+| SA_119 | direct few far | 19 | 9 | as asked |
+| WT_near | direct few close wall | 38 | 34 | fewer walls |
+| WT_far, DMFW, DMCW (second copies) | direct, wall | 19, 32, 35 | 19, 29, 22 | no walls |
+| main2 | slash many wall | 23 | 19 | no walls |
+| MFCO, MFCW | map few | 20, 31 | 24, 23 | MFCO recalls here, MFCW pushes |
+| MMCO2 | map many | 14 | 14 | throws against the four foes, pushes here |
+| RW_81 | recall few far | 41 | 26 | recalls half as well |
+- **The pay works:** over four foes 12 of 15 keep weapon and distance and all 15 the asked side for the dashes; in Gen 1 31 of 57 had ended in one box. "At walls" it does not hold (5 of 8 left them).
+- **More training against the whole league makes no stronger practice partner:** 1 of 15 gained 5 or more on the flagships, 4 lost 9 or more. ANALYSIS, medium: 5M are spread over some 80 opponents, half of the time on the practice bots, and only a few of them play like a flagship. Gen 0 had one opponent and beat it 80 to 90%.
+- **The strongest partners for a flagship are the real recallers and the close throwers** (G1_CR_many 45, its child 44, G1_RW_81 41, WT_near 38, DMCW 35), slashers and pushers 9 to 31.
+- Still to come: DMCW, DMFW, MFCW, MFCO, first copies; they may go in for Gen 2.
+
 **4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
+**Plan `flag2g`** (laptop, 06:40): flag4x to the letter, on today's league: with flag2, flag4x and flag4xb, G1_SMCO and G1_CR_few. One run, so its marks are modest: 65.5 or more is healthy and it goes into the league as the flagship of this generation. Is it better than what we have? Only said if both looks (strangers 75.1, the 72 of the league 72.8) are above the controls, and then as "likely". It is no test of the league: two flagships of its own size more to play against, and the luck of one run is 5.5.
 
 ## Speed 33 (2027-01-01): the true rays, the clocks, the map as it stands and the arrow to the enemy in Rust
 **What took the time:** a training of the flagship on the PC waits for its workers. One decision took 86 ms on average: 60 of them a worker computes, 19 the card answers. Of the 39 ms a worker spends on its own core, these pieces were the biggest that were still numpy, a few microseconds of work in dozens of small calls.
