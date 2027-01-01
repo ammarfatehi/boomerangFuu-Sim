@@ -117,8 +117,8 @@ def jobs(reports: dict, W: dict, old: dict, now: float) -> dict:
         for x in r["runs"]:  # started without a plan
             if x["folder"] not in ours and not x["name"].startswith("TRY_") and not (x.get("halted") and now - x["since"] > 86400):
                 s = "trains" if x["state"] == "trains" else "waits"
-                new.append(dict(id=f"run {x['name']}", machine=m, state="running" if s == "trains" else "waiting", why="", ends="", note="", size=x["total"], speed=x["sps"], eta=x["ends"], at=now, scores=None, arms=[],
-                                runs=[dict(name=x["name"], arm="", state=s, step=x["step"], sps=x["sps"], win=None, ends=x["ends"], why="")]))
+                new.append(dict(id=f"run {x['name']}", machine=m, state="running" if s == "trains" else "waiting", why="", ends="", note="", size=x["total"], speed=x["sps"], eta=x.get("ends"), at=now, scores=None, arms=[],
+                                runs=[dict(name=x["name"], arm="", state=s, step=x["step"], sps=x["sps"], win=None, ends=x.get("ends"), why="")]))
         for j in new:
             if j["id"] not in out or out[j["id"]]["at"] < j["at"]:
                 out[j["id"]] = j
