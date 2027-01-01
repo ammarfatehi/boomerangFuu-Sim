@@ -1,8 +1,9 @@
 """Are two bots of the league the same bot? (D296) Allen, 2027-01-01: "make them play against basically the rest of the league, see their win rates against each other bot, and compare it with the similarly
 grouped bots. [...] if the win rates are different, then we should assume they're different bots. [...] we got to figure this boundary out."
 
-  bfu run allen_bot/twins.py play OUT.json SEED PROCS [MATCHES]     everybody against everybody, each pair once (the rounds count for both). Run it twice, with two seeds
-  python allen_bot/twins.py tell A.json B.json STYLES.npz           what comes out
+  bfu run allen_bot/twins.py play OUT.json SEED,SEED PROCS MATCHES                  everybody against everybody, each pair once (the rounds count for both), in two runs
+  bfu run allen_bot/twins.py play OUT.json SEED,SEED PROCS MATCHES A,B,C X,Y,Z      only A, B and C, each against X, Y and Z
+  python allen_bot/twins.py tell OUT.json STYLES.npz                                what comes out
 
 How far apart two bots are = the root of the mean square difference of their win rates (points, a draw half) over all the others. Luck alone would make that large, so the difference in run A is
 multiplied with the one in run B: luck is another one in each and falls out on average. Two copies of one bot come out at 0."""
@@ -28,39 +29,43 @@ def foes(n: int, i: int) -> list[int]:
     return [(i + k) % n for k in range(1, (n - 1) // 2 + 1)] + ([i + n // 2] if n % 2 == 0 and i < n // 2 else [])
 
 
-def play(out: str, seed: int, procs: int, matches: int = 8, steps: int = 1200) -> None:
+def play(out: str, seeds: str, procs: int, matches: int = 8, bots: str = "", panel: str = "", steps: int = 1200) -> None:
     for k, v in dict(ALLEN_KEPT="1", ALLEN_RUST_BOTS="1", ALLEN_MENU_OPEN="0", OMP_NUM_THREADS="1").items():
         os.environ.setdefault(k, v)
+    os.nice(19)  # the trainings come first
     from allen_bot import boxes as B
     os.environ.setdefault("ALLEN_ARENAS", B.MAPS)
     from allen_bot.cores import CHECKS, crew
     at, N, t = Path.home() / ".bfu/league", league(), time.time()
-    jobs = [(str(at / f"{n}.pt"), [f"past:{at}/{N[j]}.pt" for j in foes(len(N), i)], steps, seed + i, matches) for i, n in enumerate(N)]
+    who = {a: [x for x in panel.split(",") if x != a] for a in bots.split(",")} if bots else {n: [N[j] for j in foes(len(N), i)] for i, n in enumerate(N)}
+    jobs = [(str(at / f"{a}.pt"), [f"past:{at}/{x}.pt" for x in f], int(s) + i, steps, matches) for s in seeds.split(",") for i, (a, f) in enumerate(who.items())]
+    jobs, run = [(a, f, st, s, m) for a, f, s, st, m in jobs], {int(s) + i: k for k, s in enumerate(seeds.split(",")) for i in range(len(who))}
     rows, out = [], os.path.expanduser(out)
     with crew(*CHECKS).Pool(procs) as p:
         for k, rs in enumerate(p.imap_unordered(B.play, jobs, chunksize=1), 1):
-            rows += [dict(a=Path(r["net"]).stem, b=Path(r["foe"]).stem, rounds=r["rounds"], won=r["won"], drawn=r["drawn"]) for r in rs]
-            Path(out).write_text(json.dumps(dict(names=N, seed=seed, rows=rows)))
-            if k in (1, procs, 20, 40, 60, len(jobs)):
-                print(f"{k} of {len(jobs)} bots, {sum(r['rounds'] for r in rows):,} rounds, {time.time() - t:.0f} s", flush=True)
+            rows += [dict(run=run[r["seed"]], a=Path(r["net"]).stem, b=Path(r["foe"]).stem, rounds=r["rounds"], won=r["won"], drawn=r["drawn"]) for r in rs]
+            Path(out).write_text(json.dumps(dict(names=list(who), rows=rows)))
+            if k in (1, procs, len(jobs)) or k % 20 == 0:
+                print(f"{k} of {len(jobs)} parts, {sum(r['rounds'] for r in rows):,} rounds, {time.time() - t:.0f} s", flush=True)
 
 
-def table(f: str) -> tuple[list[str], np.ndarray]:
-    """win[i, j]: % of the rounds i wins against j, a draw half; nobody plays himself"""
+def table(f: str, run: int) -> tuple[list[str], np.ndarray]:
+    """win[i, j]: % of the rounds i wins against j, a draw half; nobody plays himself. First those the question is about, then the others"""
     d = json.loads(Path(f).read_text())
-    N = d["names"]
+    N = list(dict.fromkeys([*d["names"], *(r["b"] for r in d["rows"])]))
     w = np.full((len(N), len(N)), np.nan)
     for r in d["rows"]:
-        i, j = N.index(r["a"]), N.index(r["b"])
-        w[i, j] = 100 * (r["won"] + .5 * r["drawn"]) / r["rounds"]
-        w[j, i] = 100 - w[i, j]
-    return N, w
+        if r["run"] == run:
+            i, j = N.index(r["a"]), N.index(r["b"])
+            w[i, j] = 100 * (r["won"] + .5 * r["drawn"]) / r["rounds"]
+            w[j, i] = 100 - w[i, j]
+    return d["names"], w[:len(d["names"])]
 
 
 def apart(a: np.ndarray, b: np.ndarray, pick=None) -> tuple[np.ndarray, np.ndarray]:
     """(points between every two bots, the same without the difference in strength). a, b: two runs. pick: weights of the opponents, for the margin"""
     n = len(a)
-    who = np.ones(n) if pick is None else pick
+    who = np.ones(a.shape[1]) if pick is None else pick
     M, S = np.zeros((n, n)), np.zeros((n, n))
     for i in range(n):
         for j in range(i + 1, n):
@@ -77,12 +82,11 @@ def rank(x) -> np.ndarray:
     return np.argsort(np.argsort(x)).astype(float)
 
 
-def tell(fa: str, fb: str, styles: str) -> dict:
-    (N, a), (N2, b) = table(fa), table(fb)
-    assert N == N2
+def tell(f: str, styles: str) -> dict:
+    (N, a), (_, b) = table(f, 0), table(f, 1)
     M, S = apart(a, b)
     rng = np.random.default_rng(0)
-    boot = np.array([apart(a, b, np.bincount(rng.integers(0, len(N), len(N)), minlength=len(N)).astype(float))[0] for _ in range(40)])
+    boot = np.array([apart(a, b, np.bincount(rng.integers(0, a.shape[1], a.shape[1]), minlength=a.shape[1]).astype(float))[0] for _ in range(40)])
     z = np.load(styles)
     v = z["v"][:, :, :-1].mean(1)
     at = {str(n): k for k, n in enumerate(z["name"])}
@@ -96,9 +100,9 @@ def tell(fa: str, fb: str, styles: str) -> dict:
 
 if __name__ == "__main__":
     if sys.argv[1] == "play":
-        play(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), *map(int, sys.argv[5:]))
+        play(sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), *sys.argv[6:])
     else:
-        R = tell(*sys.argv[2:5])
+        R = tell(*sys.argv[2:4])
         N, M, S, H = R["N"], R["M"], R["S"], R["H"]
         u = [(i, j) for i in range(len(N)) for j in range(i + 1, len(N)) if not np.isnan(H[i, j])]
         h, m, s = (np.array([X[p] for p in u]) for X in (H, M, S))

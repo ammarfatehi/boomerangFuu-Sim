@@ -20,14 +20,20 @@ def test_same_and_different(tmp_path):
     skill[3], plane[3] = skill[2], -plane[2]  # as strong, beats others
     x = skill[:, None] - skill[None] + plane[:, :1] * plane[None, :, 1] - plane[:, 1:] * plane[None, :, 0]
     p = 1 / (1 + np.exp(-x))
-    f = []
-    for k in range(2):
-        rows = [dict(a=f"b{i}", b=f"b{j}", rounds=60, won=int(rng.binomial(60, p[i, j])), drawn=0) for i in range(n) for j in T.foes(n, i)]
-        f.append(tmp_path / f"{k}.json")
-        f[-1].write_text(json.dumps(dict(names=[f"b{i}" for i in range(n)], rows=rows)))
-    (N, a), (_, b) = T.table(f[0]), T.table(f[1])
+    rows = [dict(run=k, a=f"b{i}", b=f"b{j}", rounds=60, won=int(rng.binomial(60, p[i, j])), drawn=0) for k in range(2) for i in range(n) for j in T.foes(n, i)]
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps(dict(names=[f"b{i}" for i in range(n)], rows=rows)))
+    (N, a), (_, b) = T.table(f, 0), T.table(f, 1)
     M, S = T.apart(a, b)
     true = 100 * np.sqrt(np.mean((p[2] - p[3])[[k for k in range(n) if k not in (2, 3)]] ** 2))
     assert abs(M[0, 1]) < 4 and abs(M[2, 3] - true) < 3 and true > 8 and np.isnan(a[5, 5]) and abs(a[5, 9] + a[9, 5] - 100) < 1e-9
     naive = np.sqrt(np.nanmean((a[0] - a[1]) ** 2))
     assert naive > 7  # luck alone, without the second run
+
+
+def test_a_few_against_a_panel(tmp_path):
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps(dict(names=["A", "B"], rows=[dict(run=k, a=a, b=b, rounds=10, won=w, drawn=2) for k in range(2) for a, b, w in (("A", "X", 7), ("B", "X", 2), ("A", "Y", 3), ("B", "Y", 8))])))
+    (N, a), (_, b) = T.table(f, 0), T.table(f, 1)
+    M, S = T.apart(a, b)
+    assert N == ["A", "B"] and a.shape == (2, 4) and round(M[0, 1]) == 50 and round(S[0, 1]) == 50
