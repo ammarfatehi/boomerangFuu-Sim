@@ -11,13 +11,12 @@ main2 = { box = "slash many close wall", win = 49, sum = "6b0f27a54766773e" }
 PC_s55 = { win = 50, sum = "8235a0796665234f", note = "the old best; all boxes are measured against it" }
 ALW_1 = { sum = "18a3b68249e962e4", note = "has trained against the tournament bots" }
 EM_1 = { sum = "1b3c9b7989e9da32", note = "the new main bot: PC_s55 + 4M with the hazard inputs (D264)" }
+flag1 = { note = "flagship 1, goes on from PC_s55, 40M, 54 against the three outside bots (D288)", sum = "61375df911ef96dc" }
+flag_new = { note = "the flagship from scratch, 40M, 74 against the three outside bots (D288)", sum = "2959cd914aa2f487" }
 
 [meta]
 RW_4 = { gen = 0, box = "bounce many far open", win = 67, sum = "9f23fd62f2ff7efe" }
 RW_3 = { gen = 0, box = "bounce many far open", win = 65, sum = "5dd55fb804439d0e" }
-RW_26 = { gen = 0, box = "bounce many far open", win = 57, sum = "c09f67f43a9aa1ea" }
-RW_53 = { gen = 0, box = "bounce many far open", win = 51, sum = "c784f3e1791ae210" }
-GP_walk = { gen = 0, box = "direct few close open", win = 80, sum = "6599be871e6b81af" }
 RE_far = { gen = 0, box = "direct few close open", win = 11, sum = "e3b52b9ffb401f25" }
 WT_near = { gen = 0, box = "direct few close wall", win = 88, sum = "004bf7bbf5f60303" }
 CT_many = { gen = 0, box = "direct few close wall", win = 88, sum = "8243d1ddd09e3c9f" }
@@ -30,25 +29,18 @@ GC_far = { gen = 0, box = "direct few far open", win = 86, sum = "d5cf0167e7229d
 SK_118 = { gen = 0, box = "direct few far open", win = 85, sum = "9531a0c463eb5a96" }
 WT_far = { gen = 0, box = "direct few far wall", win = 73, sum = "8486497fe367a616" }
 GA_walk = { gen = 0, box = "direct many far open", win = 82, sum = "3ec0aed1390ed2ab" }
-GA_far = { gen = 0, box = "direct many far open", win = 76, sum = "f75c1a5848fec8f3" }
-RR_3 = { gen = 0, box = "direct many far open", win = 44, sum = "c256687cefd03e99" }
 RW_36 = { gen = 0, box = "direct many far open", win = 42, sum = "1bd44d1882a5aaed" }
 MK_push = { gen = 0, box = "map many close wall", win = 61, sum = "a32678cf7da859f9", note = "Edge bot (D262)" }
 RR_1 = { gen = 0, box = "map many close wall", win = 48, sum = "7935453c3be65928" }
 SB_117 = { gen = 0, box = "map many close wall", win = 41, sum = "8d6642acafc6e8cc" }
 RQ_few = { gen = 0, box = "recall few close open", win = 63, sum = "031057d10299997d" }
-CR_many = { gen = 0, box = "recall many close open", win = 74, sum = "31c19ca8d7bf8481" }
-RW_81 = { gen = 0, box = "recall many far open", win = 72, sum = "8816587215ce22a6" }
 RW_49 = { gen = 0, box = "recall many far open", win = 67, sum = "6070a5555c7b3a9c" }
 RW_7 = { gen = 0, box = "recall many far open", win = 65, sum = "a2af108031321636" }
 RW_29 = { gen = 0, box = "recall many far open", win = 64, sum = "4611795c2a6e205c" }
-RW_68 = { gen = 0, box = "recall many far open", win = 64, sum = "814934f078e4d4d8" }
-RW_52 = { gen = 0, box = "recall many far open", win = 61, sum = "08e2b10fc8d58827" }
 RW_42 = { gen = 0, box = "recall many far open", win = 58, sum = "3fdaecc47c36965f" }
 RW_38 = { gen = 0, box = "recall many far open", win = 56, sum = "ead0bd6ac2a1f2aa" }
 RW_55 = { gen = 0, box = "recall many far open", win = 46, sum = "b50aa92b5d229fb1" }
 TH_s4 = { gen = 0, box = "recall many far open", win = 45, sum = "96ae53964cb3e0f7" }
-SB_119 = { gen = 0, box = "recall many far open", win = 28, sum = "2f3ff7275ff03b4c" }
 SA_118 = { gen = 0, box = "slash few close open", win = 85, sum = "33bdae6b2fcd7128" }
 GA_pat = { gen = 0, box = "slash few close open", win = 69, sum = "84675e2257d84afe" }
 SK_119 = { gen = 0, box = "slash few close open", win = 32, sum = "d108e1ed97e64ac0" }
@@ -76,6 +68,16 @@ SMCO = { gen = 0, box = "slash many close open", win = 87, sum = "3ed61d412fa70e
 BMFO = { gen = 0, box = "bounce many far open", win = 86, sum = "7c0989daa5b3cb65" }
 RMFO = { gen = 0, box = "recall many far open", win = 92, sum = "29bb9e33516f8b25" }
 RFFO = { gen = 0, box = "recall few far open", win = 68, sum = "cb4578ccb37c4c54" }
+G1_CR_many = { gen = 1, box = "recall many close open", win = 68, sum = "4c5a2d83e16adecc" }
+G1_GA_far = { gen = 1, box = "direct many far open", win = 59, sum = "a53c797817700e1f" }
+G1_GP_walk = { gen = 1, box = "direct few close open", win = 60, sum = "c98efff9e18186ba" }
+G1_RR_3 = { gen = 1, box = "direct many far open", win = 47, sum = "a88e9b75fb97cb7b" }
+G1_RW_26 = { gen = 1, box = "bounce many far open", win = 74, sum = "fba070b7f67db59a" }
+G1_RW_52 = { gen = 1, box = "recall many far open", win = 86, sum = "23ea9b5ca949d3c4" }
+G1_RW_53 = { gen = 1, box = "bounce many far open", win = 60, sum = "fba176cd9de5cb11" }
+G1_RW_68 = { gen = 1, box = "recall many far open", win = 78, sum = "8f03568530115b3f" }
+G1_RW_81 = { gen = 1, box = "recall many far open", win = 75, sum = "f91de9d20996b9ee" }
+G1_ST_far = { gen = 1, box = "recall many far open", win = 90, sum = "9d51a84529fd76e3" }
 
 [out]
 PA = "paid by what a study of Ian's bot showed (D206)"
@@ -89,3 +91,13 @@ ST_far = "61 against 53, 55, 48 and 46 over PC_s55, EM_1, ALW_1 (D287), RMFO too
 RE_many = "61 against 53, 55, 48 and 46 over PC_s55, EM_1, ALW_1 (D287), RMFO took its place"
 ST_pat = "61 against 53, 55, 48 and 46 over PC_s55, EM_1, ALW_1 (D287), RMFO took its place"
 SA_117 = "61 against 53, 55, 48 and 46 over PC_s55, EM_1, ALW_1 (D287), RMFO took its place"
+CR_many = "its own child, 65 against 58 over PC_s55, EM_1, ALW_1 (D289), G1_CR_many took its place"
+GA_far = "its own child, 42 against 36 over PC_s55, EM_1, ALW_1 (D289), G1_GA_far took its place"
+GP_walk = "its own child, 44 against 39 over PC_s55, EM_1, ALW_1 (D289), G1_GP_walk took its place"
+RR_3 = "its own child, 35 against 23 over PC_s55, EM_1, ALW_1 (D289), G1_RR_3 took its place"
+RW_26 = "its own child, 58 against 51 over PC_s55, EM_1, ALW_1 (D289), G1_RW_26 took its place"
+RW_52 = "its own child, 62 against 47 over PC_s55, EM_1, ALW_1 (D289), G1_RW_52 took its place"
+RW_53 = "its own child, 50 against 40 over PC_s55, EM_1, ALW_1 (D289), G1_RW_53 took its place"
+RW_68 = "its own child, 55 against 49 over PC_s55, EM_1, ALW_1 (D289), G1_RW_68 took its place"
+RW_81 = "its own child, 64 against 58 over PC_s55, EM_1, ALW_1 (D289), G1_RW_81 took its place"
+SB_119 = "69 against 26, and 64 for RMFO, over PC_s55, EM_1, ALW_1 (D289), G1_ST_far took its place"
