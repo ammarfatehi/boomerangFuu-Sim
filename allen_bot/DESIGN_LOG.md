@@ -6900,7 +6900,7 @@ The flagships share the first: the 4x flagship recalled once in 30 throws agains
 - A plan that pays for recall without `--hold` is refused: such a net would never earn it.
 - `--hold` works on a finished net: `widen.py OUT IN hold`, by itself when a plan has `--hold` and its INIT lacks it (`standard.py`). Nothing changes until he holds; a recall that has begun goes on with 95% a decision (.7 s), a charge with 5%, about as rarely as now.
 
-**Test, plan `hold`** (laptop): the 4x flagship (`flag4x`) 5M on against the league without eight judges, with the question (HOLD) and without (DRAW), two seeds each. D168 found .628 against .633 from nothing, with a fixed handful of practice opponents, and two bugs since repaired (a dash threw a charged disc away, D170; a recall after a dash did not start, D180).
+**Test, plan `holdrec`** (laptop): the 4x flagship (`flag4x`) 5M on against the league without eight judges, with the question (HOLD) and without (DRAW), two seeds each. D168 found .628 against .633 from nothing, with a fixed handful of practice opponents, and two bugs since repaired (a dash threw a charged disc away, D170; a recall after a dash did not start, D180).
 **Marks, before the runs:**
 1. **Does it learn to recall?** Against the judges (`playstyle.py`): HOLD recalls in at least 10% of the time its boomerang is out, both seeds, and DRAW in under 3%. Missed: the question is not enough, and the recipe stays.
 2. **Does it win more?** Mean over the eight judges, 240 rounds a pair, `bfu judge`. Better: `--hold` goes into the recipe (the net that is handed in, and every bot paid for recalls). Worse: out. Cannot tell: mark 3 decides whether more seeds are worth it.

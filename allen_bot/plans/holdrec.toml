@@ -1,4 +1,4 @@
-name  = "hold"
+name  = "holdrec"
 where = "laptop"
 title = "Keep holding recall, or stop?"
 about = "Our bots tap recall for 1/30 s, and nothing moves before 0.2 s. Does a flagship that is asked 'keep holding, or stop?' get its boomerang back and win more?"
