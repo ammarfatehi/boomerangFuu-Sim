@@ -9,7 +9,7 @@ from allen_bot.recall import DASH_W, GOAL_W, REC_W, split_rec
 from allen_bot.test_menu import _env
 
 
-@pytest.fixture(scope="module", params=[False, True], ids=["", "body"])  # body: D272, steps as wide as he is
+@pytest.fixture(params=[False, True], ids=["", "body"])  # body: D272, steps as wide as he is. A new one for each test: env.reset restarts nothing, and `bfu test` splits this file in other parts from day to day
 def env(request):
     import os
     os.environ["ALLEN_ARENAS"] = "rooms,maze,enclosed,square,temple,pinball"
