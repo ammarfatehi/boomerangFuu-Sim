@@ -1,0 +1,62 @@
+name  = "unfreeze"
+where = "pc"
+title = "Three bots that froze, with more randomness"
+about = "Three Gen 1 bots stopped trying anything and got much worse. Once more, with as many random moves as then and with more."
+why   = "D290: N3, RW_3 and N1 fell 52, 44 and 10 points in Gen 1 while the randomness of their moves went to 0. Once more with --ent .003, as then, and with .01. Both with the share for the practice bots that Gen 1 lacked (D218)"
+idea  = 145
+steps = 5_000_000
+trial = 40_000
+cut   = false
+score = false                       # bfu style unfreeze
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--pool-live --pool-keep 7 0.5 --dash-right"
+drop = ["--foresee"]
+
+[arms.N3_E3]
+title = "N3, as many random moves as in Gen 1"
+seeds = [2]
+ENT = 0.003
+INIT = "laptop:~/.bfu/league/N3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.N3_E10]
+title = "N3, more random moves"
+seeds = [2]
+ENT = 0.01
+INIT = "laptop:~/.bfu/league/N3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.RW_3_E3]
+title = "RW_3, as many random moves as in Gen 1"
+seeds = [2]
+ENT = 0.003
+INIT = "laptop:~/.bfu/league/RW_3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.RW_3_E10]
+title = "RW_3, more random moves"
+seeds = [2]
+ENT = 0.01
+INIT = "laptop:~/.bfu/league/RW_3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.N1_E3]
+title = "N1, as many random moves as in Gen 1"
+seeds = [2]
+ENT = 0.003
+INIT = "laptop:~/.bfu/league/N1.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.N1_E10]
+title = "N1, more random moves"
+seeds = [2]
+ENT = 0.01
+INIT = "laptop:~/.bfu/league/N1.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
