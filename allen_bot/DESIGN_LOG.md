@@ -6524,6 +6524,18 @@ Checked on the way: `+right` in a name changes nothing for our own nets (SMALL_1
 
 The flagship is in the strong group (33% bounced and recalled). Seen here too: the two weak ones kill mostly with slashes. These four foes are in its training (PC_s55, ALW_1, SA_118, GP_far), so its wins here say nothing about strangers.
 
+**At 20M of 40M (16:26; mean of 18, 19 and 20M, 480 rounds a pair, seed 9900000, `bfu-flag_new/out/half.json`): 71.9.**
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| **flagship from scratch, 20M** | **84.0** | **71.7** | **60.2** | **71.9** |
+| flagship 1, 20M (144 rounds a pair) / 40M | 53 / 57 | 42 / 51 | 58 / 54 | 51.2 / 53.7 |
+| the same recipe without a league (RC_1, RC_2) | | | | 67.9 |
+| PC_s55, where flagship 1 began (picked by this exam) | 90.6 | 69.4 | 54.8 | 71.6 |
+
+- Above the 65.5 that was the mark for "clearly better than flagship 1". The mark is for 40M, so the verdict waits for the end. One run.
+- It has never met the three outside bots, and 77 of our own did not pull it down. Which of the three changes did it (start from nothing, half of the time for practice bots, navigator) this run cannot say.
+- **Slashes** (asked by the main session): its own are 2.5% of its rounds (36 of 1,440), and 4% of its kills against the four foes of `boxes.py` (0% at 6M), so it has begun to use them. It dies by a slash in 8.3% of its rounds (119 of 1,440; Ammar 66, Chiraag 53, Self-play A 0); flagship 1 in 11.8% (170), its start net in 4.6% (20 of 432). Bounced and recalled: 36% of the kills.
+
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
 1. `goals.kept` now keeps both kinds. The name of the file is a sum over the map and every file that takes part (with body: routes, nav, ways, livemap, zonenav, mapgrid, physics), so changed code never reads old tables.
