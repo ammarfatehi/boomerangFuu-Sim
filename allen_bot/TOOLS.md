@@ -26,6 +26,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | get a new speedup into the trainings that already wait in line | `bfu speedup` (`bfu start` does it by itself) |
 | test what you changed | `bfu test` (all tests that use it), or `bfu test edges env.py`; `--all` for every test file. Never pytest on this PC |
 | run a measuring script of yours | `bfu run SCRIPT.py ARGS`: on the laptop, with your folder as it is |
+| know why robot programs on the PC have only 4 threads | while bots train there, calculations of the robot sessions stay on 4 of the 16 (Allen's yes): 300M steps would take 20 h otherwise. Nothing to do, the board's process does it; `bfu limit` says how many, `bfu limit off` and `on` switch it |
 | write a section into DESIGN_LOG.md | `bfu log "TITLE"` gives you the heading with a number nobody else gets |
 | all options of one of them | `bfu help start` |
 
@@ -53,7 +54,7 @@ args = "--gae-lambda 0.85"
 **2 seeds an arm first, more only if it is close** (Allen, 2026-12-31). `bfu start` refuses a new test with more. If the judge says CAN'T TELL and the answer changes what we do, add seeds to the same plan (5 an arm at most) with `more = "what the judge said, and why it matters"`, commit, start it again: finished runs stay, the new ones train on the same code, all are scored together.
 **A flagship from scratch: start 3, keep the best at 3M** (Allen, 2026-12-31), 4x the size: `--arch 768 64 128 2 --lstm 384` (`--lstm 384` alone is only 2x and is refused): `seeds = [1, 2, 3]` and `keep_best_at = 3_000_000`. The best is the one with the most wins and bounce or recall kills together (D284); it goes on where it stopped. `bfu start` refuses a single one. One flagship a generation, `where = "pc"` (4x costs 58 minutes there against 55 for 2x, alone), the rest of the compute is for meta bots (Allen, D291). Never for comparing recipes: dropping weak nets hides what a recipe does.
 Start from a trained net where the question allows it: equal trainings then end about 4 points apart, from scratch 5 to 10 (D284).
-**Every net gets the same inputs, always** (`standard.py`: where the map ends, true dash clocks, who moves first, where a clash throws, where each dash lands, an enemy arrow that never leads into a corner), and a start net that lacks one is taught it first. A new input that proves itself goes into that list, nowhere else. A control without them says why: `OLD_INPUTS = "..."`.
+**Every net gets the same inputs, always** (`standard.py`: where the map ends, true dash clocks, who moves first, where a clash throws, where each dash lands, an enemy arrow that never leads into a corner, the navigator, which map it is), and a start net that lacks one is taught it first. A new input that proves itself goes into that list, nowhere else. A control without them says why: `OLD_INPUTS = "..."`.
 Everything not said is the main bot's recipe, the same on both machines. Keep plans in `allen_bot/plans/` and commit them: they are the record of the run. `bfu start` then
 1. refuses a plan with a typo, with two equal arms, or with a difference that is not the test;
 2. makes the folder with exactly your last commit, copies the nets that are on the other machine, asks `xs.sh` for the final arguments and shows what differs;

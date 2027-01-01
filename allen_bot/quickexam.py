@@ -49,7 +49,7 @@ def numbers_on(maps: str, n: int) -> list[int]:
 
 
 UNIT = int(os.environ.get("ALLEN_EXAM_UNIT", "8"))  # Mac: rows from which on the nets' dense layers use Apple's matrix unit, where it gives the same bits; 0: never
-PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "style_gate.weight")]
+PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "map_input", "style_gate.weight")]
 F32 = np.float32
 
 
@@ -246,6 +246,7 @@ class Seats:
         self.free = list(range(n))[::-1]
         self.style = None  # D255: (n, STYLE_W), what each seat is told about its enemy
         self.nav = None  # D286, when a net asks
+        self.index = None  # D308, when a net asks
         self.places: dict = {}  # Speed 15: the places of the seats whose nets choose where to walk (goals.Goals), with and without D272's body
 
     def ways(self, net: Net):
@@ -306,7 +307,7 @@ class Seats:
         if self.fresh.any() and not self.old:
             self.rec.reset(self.fresh)
         a = full(ai)
-        map_truth, dash_clock, disc_way, seat_input, push_input, edge_input, shield_input, body_route, nav_input, style_gate, dash, goes = self.has[:, r]
+        map_truth, dash_clock, disc_way, seat_input, push_input, edge_input, shield_input, body_route, nav_input, map_input, style_gate, dash, goes = self.has[:, r]
         mapped = map_truth  # D243
         if mapped.any():
             from allen_bot.maptruth import RAYS, MapTruth, put_edge
@@ -338,6 +339,11 @@ class Seats:
             from allen_bot.pushes import free_border
             q = r[told]
             feat[q] = put_edges(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
+        told = map_input
+        if told.any():
+            from allen_bot.mapindex import INDEX_AT, INDEX_W, index_rows
+            self.index = index_rows(W.info) if self.index is None else self.index
+            feat[r[told], INDEX_AT:INDEX_AT + INDEX_W] = self.index[ai[told]]
         told = shield_input
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])

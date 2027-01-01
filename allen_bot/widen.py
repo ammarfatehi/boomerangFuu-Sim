@@ -87,22 +87,40 @@ def add_push(sd: dict) -> dict:
     return out
 
 
+def _room(w: torch.Tensor, n: int, sd: dict, enc: str, later: dict) -> torch.Tensor:
+    """n new inputs of the trunk, with weights of 0, in front of those that come later in ObsV2Encoder.forward (name of the input -> how many) if the net has them already"""
+    at = w.shape[1] - sum(k for name, k in later.items() if enc + name in sd)
+    return torch.cat([w[:, :at], torch.zeros(w.shape[0], n), w[:, at:]], 1)
+
+
 def add_edge(sd: dict) -> dict:
     """D264: the same net, told where each dash lands. The weights of the new inputs start at 0: move for move as before."""
     from allen_bot.edges import EDGE_W
+    from allen_bot.mapindex import INDEX_W
+    from allen_bot.navigator import NAV_W
     if "actor_enc.edge_input" in sd: raise ValueError("it is told already")
     out = {k: v.clone() for k, v in sd.items()}
     for e in ["actor_enc."] + ["actor_enc.router.enc."] * ("actor_enc.router.head.weight" in sd):  # the auto router's net reads the same inputs
-        t = e + "trunk.0.weight"; out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], EDGE_W)], 1); out[e + "edge_input"] = torch.tensor(1.0)
+        t = e + "trunk.0.weight"; out[t] = _room(sd[t], EDGE_W, sd, e, {"nav_input": NAV_W, "map_input": INDEX_W}); out[e + "edge_input"] = torch.tensor(1.0)
     return out
 
 
 def add_nav(sd: dict) -> dict:
     """D286: the same net, told which way the navigator leads. The weights of the new inputs start at 0: move for move as before."""
+    from allen_bot.mapindex import INDEX_W
     from allen_bot.navigator import NAV_W
     if "actor_enc.nav_input" in sd or "actor_enc.goals" in sd: raise ValueError("it is told already, or it has places of its own (--goals)")
     out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"
-    out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], NAV_W)], 1); out["actor_enc.nav_input"] = torch.tensor(1.0)
+    out[t] = _room(sd[t], NAV_W, sd, "actor_enc.", {"map_input": INDEX_W}); out["actor_enc.nav_input"] = torch.tensor(1.0)
+    return out
+
+
+def add_index(sd: dict) -> dict:
+    """D308: the same net, told which map this is. The weights of the new inputs start at 0: move for move as before."""
+    from allen_bot.mapindex import INDEX_W
+    if "actor_enc.map_input" in sd: raise ValueError("it is told already")
+    out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"
+    out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], INDEX_W)], 1); out["actor_enc.map_input"] = torch.tensor(1.0)
     return out
 
 
@@ -138,6 +156,8 @@ if __name__ == "__main__":
         torch.save(add_hold(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("asked whether it keeps holding:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "style":  # OUT.pt IN.pt style HEADS
         torch.save(add_style(torch.load(sys.argv[2], map_location="cpu", weights_only=True), int(sys.argv[4])), sys.argv[1]); print("told how the enemy plays:", sys.argv[1]); sys.exit()
+    if sys.argv[3] == "index":  # OUT.pt IN.pt index
+        torch.save(add_index(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told which map this is:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "nav":  # OUT.pt IN.pt nav
         torch.save(add_nav(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told which way the navigator leads:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "edge":  # OUT.pt IN.pt edge

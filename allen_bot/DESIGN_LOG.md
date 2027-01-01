@@ -7242,6 +7242,18 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 3. Not picked by the outside bots alone: they stay a test.
 4. Added 12:20, before the results (D302): does STRONG forget the 62 league bots it has not met since 20M? Loss against SAME on them, `lg2`; forgetting = 4.4 or more under.
 
+**Result of the 40M runs (15:06).** Blended 38, 39 and 40M, 480 rounds a pair, six maps; in brackets the main three maps alone.
+| | outside bots, 25M | 40M | four strangers, 25M | 40M | league, 62 not met by STRONG, 40M |
+|---|---|---|---|---|---|
+| SAME_11 | 73.8 | 74.7 (74.4) | 52.0 | 56.6 (57.6) | 73.1 |
+| SAME_12 | 75.1 | 74.2 (73.9) | 51.7 | 56.9 (56.7) | 75.5 |
+| STRONG_11 | 72.8 | 70.9 (69.9) | 55.2 | 59.3 (59.2) | 73.9 |
+| STRONG_12 | 73.2 | 75.6 (75.7) | 55.3 | 61.4 (63.4) | 72.5 |
+
+- **Mark 1, longer helps: yes, flagships train 40M.** Mean of both looks +2.6 (2.2 asked). But all of it is at the strangers, +5.0 and up in all four; at the outside bots +.1, two up and two down. ANALYSIS, medium: the strangers are big nets made by our own recipe, so part of it may be learning that family.
+- **Mark 2, STRONG: out, the half stays.** Strangers +3.6, outside bots -1.2, mean +1.2 (under 2). On the main three +4.2 and -1.4, mean +1.4: the same.
+- **Mark 4, forgetting: no.** After 20M steps without them STRONG is 1.1 +- .9 under SAME on the 62 bots (4.4 asked).
+
 
 ## Speed 38 (2027-01-01): flagships on the PC: the opponents' nets run side by side on the card, and two flagships with small batches train at once
 **What took the time:** flagships with the 4x net. Alone on the PC one makes 7,800 steps/s now (two measurements, settings of F4X_3, the first 300,000 steps), on the laptop 4,400 (F3G_2 alone there), so a flagship of 20M is 43 minutes on the PC and 76 on the laptop. More workers on the PC bring nothing (6: 7,826 and 7,735, 8: 8,099, 12: 7,910): the card is the limit, two thirds of a round of play are its answers. An answer was eight small jobs one after the other: our net .5 ms, the router .7, six kinds of opponents 4.5 together, each too small to fill the card.
@@ -7348,7 +7360,7 @@ For FWR_2 the two beside it are taken from the plans' logs: RS_2's first try was
 | 4 | bots we are getting worse against 10%, the time goes to the strong ones if there are none | below |
 | 5 | inside a group the ones we lose to most | (1 - win rate) squared, at least .05, as before |
 | 6 | new bots do not push the other groups down | the shares are fixed, whatever the league's size |
-| 7 | the numbers are set after the 40M runs, then it trains against today's recipe | open |
+| 7 | the numbers are set after the 40M runs, then it trains against today's recipe | 35, 40, 15, 10: D305 |
 
 **Row 4, the rule.** Slipping = our best win rate ever against this bot (running over 200 games) minus the one over the last 50 games, minus .05. The 10% are used in full from a sum of .3 over all bots, below that in proportion, and shared by how far each one slipped, on top of what its group gives it; what is left goes to the strong ones. Any bot can slip, of any group.
 Why these numbers, simulated with the 88 opponents and the games of flagship 3 (`slipsim.py`, scratch): an easy bot is met about 200 times in 20M, so a drop of 20 points is hard to tell from luck. The first rule (best minus last 50, minus .15) saw next to nothing. This one: with nobody slipping 29% of the 10% goes to 4 bots by luck, which costs little; with ten easy bots down 20 points 75% is used and they get three times their games; one alone is called slipping 28% of the time and gets about twice its games.
@@ -7378,6 +7390,7 @@ Tests: 555 pass on the laptop; the one that fails (`test_status_and_page_say_the
 3. One look up and the other more than 2 but less than 4.4 under, mean above: cannot tell. Then two more copies of both, not a decision.
 4. Shown, decides nothing: the 72 of the league, the worst five opponents, what the slipping group found and whether those bots came back, and the shares as played.
 The outside bots are a test, so the shares are not tuned with them afterwards.
+**The shares: 35% practice, 40% strong, 15% the rest, 10% slipping.** Allen's table with 5 moved from the rest to the strong ones. Why (D300): a bot that never met the rest for 20M steps was no worse against them (-1.1 +- .9), so the rest can do with less; more time on the strong bots gave +3.6 at the strangers, the clearest gain of that test. Practice stays at Allen's 35: with 25% the outside bots came out 1.2 lower, within luck. Known to me when I chose: these results, outside bots included.
 **Changed before the start (14:30): the main three maps.** Allen: "are we training on all the maps or just the main 3? It should just be the main 3 right now." All flagships trained on six, the tournament has rooms, maze and enclosed (found by the Quality session). So both arms train on those three, and the control is made anew: SAME3, two copies, from the same state. Judged on the three maps, same marks with SAME3 for SAME.
 **Do the old results hold on the three?** Yes: every test game was saved with its map (`bymap.py`). Outside bots / strangers on the main three: SAME 73.6, 75.0 / 51.8, 52.9 at 25M and 74.4, 73.9 / 57.6, 56.7 at 40M; STRONG 71.9, 72.8 / 54.0, 55.8 at 25M and 69.9 / 59.2 at 40M (one copy so far); F3G_2 71.4 / 50.2. The other three maps are within 2.4 of these, and the order is the same.
 `--shaping-anneal 0.05`: the critic's input stays at .1, as in the control (D306).
@@ -7401,9 +7414,10 @@ PC only. The laptop has had the same kind of program since Speed 31 and 8; of th
 | whole training | before | now |
 |---|---|---|
 | SQ_2 (minibatches of 256) beside SQ_3: decisions/s, learning in an update, its peak on the card | 2,613, .176 s, 2.9 GB | 2,724, .136 s, 1.9 GB |
-| two flagships with minibatches of 1,024 at once: decisions/s, peak of the whole card | had to take turns: 8,000 in all (SAME_12 alone) | 10,300 in all: 4,826 with this code, 5,480 SAME_12 with the code before it; 9.6 GB, with two of this code 2.4 less (ANALYSIS) |
+| two flagships with minibatches of 1,024 at once: decisions/s, peak of the whole card | had to take turns: 8,000 in all (SAME_12 alone) | 10,300 in all: 4,826 with this code, 5,480 SAME_12 with the code before it; 9.6 GB |
+| the same, both with this code (L300_12, main 3 maps, and a copy of it, 90 s) | | 12,500 in all: 6,400 and 6,110; 7.4 GB. L300_12 alone 9,600 |
 
-The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 each (bfu_move.RATE).
+These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone and 6,200 each (bfu_move.RATE).
 **The same?** Point 2: to the bit. 26 updates on 18 recorded rollouts of SQ_2, the card in its repeatable mode: old code (twice) and new code with cuDNN all end in the weights 34c205bd817803f3. The same again without `--foresee` (fdbe9fb41fcae06c). Point 1: the same sums in another order, so other last digits, and closer to the true ones: cuDNN is off by 7e-4 of the largest number (torch lets it use the card's 10-bit products), ours by 1e-6, against 64-bit sums on the processor (`test_metal_lstm.py`). At the start of every run the programs are held against such sums; if they are off by more than 1e-5, or do not compile, cuDNN goes on and the log says so. `ALLEN_CUDA_LSTM=0`: cuDNN. The net after those 26 updates (it moved 3.37 from its start): .096 from the old code's. Two runs of the old code whose starting weights differ by 1e-7: .01 to .23.
 **Tried, slower:** each thread a gate for 8 or 16 sequences (18 and 28 ms for 16 seats: it reads 9 numbers for 8 products), the same with the weights in bursts and the sum in four parts (6.1). The big products in the card's short format would give another .8 of 9.7 ms and the old error back: left.
 **Where the time is now:** actor step of a flagship 16.6 ms: memory 10.7 (ticks 5.8, big products 3.4), map pictures 4.7; the critic 2.3.
@@ -7442,9 +7456,62 @@ The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 e
 **3. Only the main 3 maps.** Allen said so on December 19 ("for future training sessions, let's only train on those 3 maps"), and docs/TOURNAMENT.md has said rooms, maze and enclosed since. D83 wrote "the six event maps", D93 "real runs need all six", and every plan took six from then on: **our mistake, for 11 days.** The reason given then, that three maps cost a lot on the other three, does not count where those are not played.
 - `bfu start` and xs.sh take the three by themselves. A plan is scored on the maps it trains on (`quickexam --maps`): the same rounds as in the exam on six, the others left out, so old score files can be read for the three.
 - **What did it cost?** Not known, no net of today's recipe trained on three. The old results stand nearly as they are: against the three outside bots F4X_1 wins 76.1 on the main three and 76.4 on all six, F2_2 73.1 and 73.3, F2G_1 71.0 and 72.4, F3G_2 71.4 and 71.3.
-- Still on six: `boxes.py` (the labels of the league), `field_eval.py` and what uses its list.
+- `field_eval.py --maps` does the same as `quickexam --maps`; without it both play all six, in the old order, so old numbers can be made again. Still on six: `boxes.py` (the labels of the league) and the scripts that use the exam's list.
 
 **4. Does he know where he is?** His place on the map is an input (x and y, from the middle, in half map sizes). The number of the map is not (D173): he can read it off walls and water, a linear fit finds it in 64 to 84% of the looks. Row 219.
+
+## D308 (2027-01-01): The map's number is an input of every bot
+**Allen** (row 219): "do we give the bot the absolute location of where it is on the map, as well as the map index? Like, I'm concerned the bot might not be learning map-specific hacks, and it could be useful to learn." A test of it, with and without, was offered: "yes", then "just add it anyways it cannot hurt". So it goes in without one.
+- `--map-input` (`mapindex.py`): six numbers, a 1 at the place of this map (rooms, maze, enclosed, square, temple, pinball; any other map: all 0). In `standard.py`, so every training has it by itself. A start net without it is taught it first and plays move for move as before until it learns.
+- The same in training, for the pool's nets, in the gate, the quick exam and the match bot (`test_mapindex.py`: the right map at every look, also after the map changed; quick exam and match move for move the same). For the actor only, like the dash edges and the navigator.
+- **A run that goes on (RESUME) keeps the inputs it began with**, here and for every later input: its saved optimizer is as wide as the net was. So `long300` and `split` stay without the map's number, on purpose, and so do the bots of plan `comeback`, which started before.
+- Found on the way: `widen.py` put the weights of a new input at the end, also if the net had a later one already, and then that one's weights would have read the wrong numbers. No net is wrong because of it: of the 1,172 nets on the laptop none has the navigator without the dash edges. Now the order is kept.
+- **Nobody knows yet what it is worth.** The watch of a training writes down at 1M how many walks change if the number is blanked; a net that does without is not stopped.
+
+## D309 (2027-01-01): What slows the 300M run is the rest of the PC, three times over
+**Seen:** L300_12 (D306, alone on the PC) makes 9,300 to 9,700 steps/s while the PC is quiet and 2,200 to 3,700 while other programs calculate. At 9,700 it is done in 7 hours, at 3,300 in 20.
+| 2027-01-01 | programs on the Windows side | L300_12, steps/s |
+|---|---|---|
+| 15:00:20 | little | 9,320 |
+| 14:58:19 | 8.2 threads: two strength calculations with 3 each, one more with 1.4 | 3,115 |
+| 15:05:01 | 7 to 8: Bambu Studio 4.5 and 1.8, five programs in Python | 2,829 |
+| 15:05:11 | down to 1.7 | 5,381 |
+| 15:05:31 | 10.3: Bambu Studio 9.3 | 3,751 |
+
+**Mine too:** my build with 4 processes at once (14:49 to 14:54) and a look inside a worker (14:55 to 14:58 and 15:01 to 15:04) ran beside it. With both stopped it stayed at 2,800 to 3,600 while the others calculated. Builds and looks beside a training are tied to one or two threads from now on.
+**Why a third and not half:** the six workers wait for the slowest of them 32 times in an update, and the card's answers wait for the trainer's thread.
+**What is known about a cure** ("Where the time of 30 December went"): low priority does not help (the two calculations above ran "below normal"), tying such programs to 4 of the 16 threads does: 34 ms against 32 alone and 50 free. They belong to other projects, so whether to do it is Allen's call: asked today.
+**Where the time of L300_12 goes on a quiet PC** (py-spy, 20 s): the trainer waits for the workers 43%, the card answers 23%, learning 19%. A worker: 58% of the time at work, 26% waits while the card learns, 15% for answers. Of its work about half is our Rust (goals 11%, tick 10, inputs 8, flights 6, map pictures 5, edges 5, pay 4, routes 4), the rest many small steps of Python. Memory is not handed back and fetched again (4 page faults a second).
+
+
+## D310 (2027-01-01): The robot sessions' calculations stay on 4 threads while bots train
+**Asked:** "Tie robot programs to 4 of the PC's 16 threads while bots train?" **Allen:** "Yes, limit them". Reason: D309.
+**What it does** (bfu_limit.py, in the board's process, a look every 3 s): while `bfu status` shows a training that runs on the PC, every Python, Bambu Studio, ccx or gmsh that takes half a thread or more and was started by a Claude session of the humanoid project is tied to threads 12 to 15. All of them share those four. With the last training each gets the threads back that it had. Nothing is stopped; Allen's own programs, windows of Bambu Studio opened by hand and our own programs are never touched.
+**How it knows them:** every program that a Claude session starts carries the session's number, and the folder that holds the session's notes names the project.
+**Measured on L300_12, the robot jobs going on all the time:**
+| 2027-01-01 | steps/s |
+|---|---|
+| 15:11:29 to 15:12:49, without the limit | 3,160 to 3,620 |
+| 15:12:59 to 15:13:39, with it | 5,390 to 6,280 |
+| quiet PC (D309) | 9,300 to 9,700 |
+
+**What is still missing to 9,700** (ANALYSIS): Linux uses those four threads too, and a program runs freely for its first 3 s, which a slicer that runs 20 s feels.
+**Price:** slicing and strength calculations take longer while bots train; how much was not measured.
+**Off and on:** `bfu limit off`, `bfu limit on`.
+
+## D311 (2027-01-01): Moves that change nothing: what is left of them
+**Allen** (row 220), about Nexto, the Rocket League bot after Necto: "what they did there was limit choices, invalid choices that weren't really useful [...] if we know that [...] doing a certain action isn't going to change anything for us, then we just make it invalid."
+**Nexto:** the Lucy-SKG paper (arXiv 2305.15801) names "explicit rules that prohibit certain invalid action combinations" as a main difference to Necto (search result, the code was not read). RLGym's table does the same: 90 whole moves instead of 1,944 combinations.
+**We have both halves.** Whole moves instead of buttons (D140): 42% against 16% of the rounds won against bots it never met, the biggest step of any change to the net's outputs. Blocking what cannot work now (D140, D179): cooldown, stun, no disc, dead stick. Alone it was worth 38 to 42%, two seeds that lie far apart: not shown (D141).
+**What is left** (`probes/deadpicks.py`: a moment is played again with every open move, 3,700 moments a net against PC_s55):
+| | flag4x | flag_new |
+|---|---|---|
+| moves open, of 53 | 22 | 28 |
+| the pick changed nothing | .3% | .5% |
+| the pick did the same as another direction | 1.1% | .8% |
+- The second row is almost all slashes: they come right after a dash, when he cannot turn. Closing that is `--aim-lock` (D197): three seeds, no gain (.665 against .671).
+- New: all 13 dead dashes of flag_new were made while he was falling. He is lost then whatever he does, so the menu stays as every net learned it.
+- **No new test:** about 1 pick in 100 is left.
 
 ## D312 (2027-01-01): Paid for playing like nobody else (`--unlike`)
 **Allen** (row 221), on "Policy Space Diversity for Non-Transitive Games" (PSD-PSRO, arXiv 2306.16884): "Let's try this paper out. This is an interesting concept."

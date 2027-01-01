@@ -170,7 +170,7 @@ def move(a, B) -> int:
 # steps/s of one training: alone on the machine, and beside another one. Whole league, code of Speed 37 and 38, 2027-01-01. Each number says where it is from; a guess is called one.
 # 1x: our usual net; 4x: the flagships' net; 4x512 and 4x256: that one with minibatches of 512 and 256.
 RATE = {"pc": {"1x": (6400, 6500),  # real runs, middle of 5-minute pieces; alone no faster than beside another
-               "4x": (8000, 5100),  # a real run; two at once: one of Speed 40 (4,826) beside one from before it (5,400), 90 s. Beside a 1x 4,200
+               "4x": (9500, 6200),  # L300_12 with Speed 40 on the main 3 maps; with a copy of itself beside it 6,400 and 6,110, 90 s
                "4x512": (5300, 4200),  # a guess between its neighbours; real runs, two at once
                "4x256": (3300, 2700)},  # real runs
         "laptop": {"1x": (6700, 5800),  # real runs

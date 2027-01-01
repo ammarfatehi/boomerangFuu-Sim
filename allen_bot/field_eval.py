@@ -7,7 +7,8 @@ Usage: python -m allen_bot.field_eval AGENT [--field DIR] [--rounds 240] [--proc
   --field: folder of submission folders (each with bot.json), e.g. a copy of the release branch's
            submissions/. Default: $ALLEN_FIELD or ~/bfu-field. Our own Mick and Juker are always added.
 Every pairing plays `rounds` single rounds through `tournament.backends.SimBackend` (1.2 s disc delay,
-1.5 spawn offsets, 5400-tick cap), seats alternating, on the six event duel maps. Prints one JSON line
+1.5 spawn offsets, 5400-tick cap), seats alternating, on six duel maps (--maps rooms,maze,enclosed: the tournament's
+three, the same rounds as in the exam on six, the others left out; row 218). Prints one JSON line
 per opponent and a summary line with the mean round win rate.
 """
 from __future__ import annotations
@@ -109,6 +110,7 @@ def main() -> int:
     ap.add_argument("--procs", type=int, default=8)
     ap.add_argument("--mode", choices=("sampled", "greedy", "both"), default="both")
     ap.add_argument("--opps", default="", help="comma list of opponent names to keep (default: all)")
+    ap.add_argument("--maps", default="", help="comma list of maps; empty: all six, as every score before 2027-01-01")
     ap.add_argument("--seed", type=int, default=20261221)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
@@ -136,26 +138,27 @@ def main() -> int:
         opps = {n: s for n, s in opps.items() if any(k in n.lower() for k in keep)}
     modes = ["scripted"] if a.agent.split(":")[0] in ("mick", "juker") else ["sampled", "greedy"] if a.mode == "both" else [a.mode]
     out: dict = {}
-    a.rounds = max(12, round(a.rounds / 12) * 12)  # both seats on all six maps equally often
-    from allen_bot.quickexam import available, exam
+    a.rounds = max(12, round(a.rounds / 12) * 12)  # both seats on all maps equally often
+    from allen_bot.quickexam import available, exam, numbers_on
+    numbers = numbers_on(a.maps, a.rounds)
     quick = me.endswith(".npz") and "+" not in me and os.environ.get("ALLEN_OLD_EXAM") != "1" and available()  # the same rounds, side by side: a fifth of the time
     if quick:
         got: dict = {}
         for (m, o, k, _), w, why, t in exam({**{m: ("net", me, m == "greedy") for m in modes}, **{o: ("bot", spec) for o, spec in opps.items()}},
-                                            [(m, o, k, a.seed + 7 * k) for m in modes for k in range(a.rounds) for o in opps], a.procs, 8):
+                                            [(m, o, k, a.seed + 7 * k) for m in modes for k in numbers for o in opps], a.procs, 8):
             got.setdefault((m, o), []).append((float(w == k % 2), float(w is None), t, EVENT_DUEL_MAPS[(k // 2) % len(EVENT_DUEL_MAPS)], k % 2, w is None and why == [None, None]))
     with contextlib.nullcontext() if quick else get_context("spawn").Pool(a.procs) as pool:
         for mode in modes:
             res = {}
             for name, spec in opps.items():
-                R = got[mode, name] if quick else pool.map(_round, [(me, spec, k, a.seed + 7 * k, mode == "greedy") for k in range(a.rounds)], chunksize=4)
+                R = got[mode, name] if quick else pool.map(_round, [(me, spec, k, a.seed + 7 * k, mode == "greedy") for k in numbers], chunksize=4)
                 n = len(R)
                 w = sum(r[0] for r in R) / n
                 row = dict(opp=name, mode=mode, rounds=n, win=round(w, 3), ci95=round(_ci(w, n), 3),
                            draw=round(sum(r[1] for r in R) / n, 3), timeouts=sum(r[5] for r in R),
                            seat0=round(sum(r[0] for r in R if r[4] == 0) / max(1, sum(r[4] == 0 for r in R)), 3),
                            seat1=round(sum(r[0] for r in R if r[4] == 1) / max(1, sum(r[4] == 1 for r in R)), 3),
-                           maps={m: round(sum(r[0] for r in R if r[3] == m) / max(1, sum(r[3] == m for r in R)), 2) for m in EVENT_DUEL_MAPS})
+                           maps={m: round(sum(r[0] for r in R if r[3] == m) / max(1, sum(r[3] == m for r in R)), 2) for m in EVENT_DUEL_MAPS if any(r[3] == m for r in R)})
                 res[name] = row
                 print(json.dumps(row), flush=True)
             out[mode] = dict(mean_win=round(sum(r["win"] for r in res.values()) / max(1, len(res)), 3),

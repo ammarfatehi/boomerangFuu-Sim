@@ -30,6 +30,29 @@ def test_an_exam_on_some_maps_plays_the_same_rounds():
         Q.numbers_on("rooms,volcano", 12)
 
 
+def test_the_old_exam_on_some_maps_too(monkeypatch, tmp_path):
+    """Row 218: field_eval --maps plays those rounds of the six-map exam, with their own seeds; without it nothing changed"""
+    from allen_bot import field_eval as F
+    asked = []
+
+    class Pool:
+        __enter__ = lambda s: s
+        __exit__ = lambda s, *a: None
+
+        def map(s, f, jobs, chunksize):
+            asked.extend(jobs)
+            return [(float(k % 3 == 0), 0.0, 9, F.EVENT_DUEL_MAPS[(k // 2) % 6], k % 2, False) for _, _, k, _, _ in jobs]
+    monkeypatch.setattr(F, "get_context", lambda how: type("C", (), dict(Pool=lambda s, n: Pool()))())
+
+    def run(*more):
+        asked.clear(); monkeypatch.setattr("sys.argv", ["field_eval", "mick", "--field", str(tmp_path / "none"), "--opps", "juker", "--seed", "5", "--out", str(tmp_path / "o.json"), *more])
+        assert F.main() == 0
+        return list(asked), json.loads((tmp_path / "o.json").read_text())["modes"]["scripted"]["rows"]["Juker (ours)"]
+    six, a = run("--rounds", "48"); three, b = run("--rounds", "24", "--maps", "rooms,maze,enclosed")
+    assert [x[2] for x in six] == list(range(48)) and all(x[3] == 5 + 7 * x[2] for x in six + three) and set(three) < set(six) and list(a["maps"]) == F.EVENT_DUEL_MAPS
+    assert len(three) == 24 and b["maps"] == {m: a["maps"][m] for m in ("rooms", "maze", "enclosed")}
+
+
 def save(folder, name: str, seed: int, **kw) -> str:
     """A net that has learned nothing, but with a memory that counts and clear wishes, so that its rounds are not all alike."""
     torch.manual_seed(seed)

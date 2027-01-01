@@ -83,6 +83,14 @@ def test_every_meta_bot_is_a_job_of_its_own():
     assert {k: (j["title"], j["state"]) for k, j in J.items()} == {"g/A": ("Meta bot: slash", "done"), "g/B": ("Meta bot: throw", "running")} and J["g/A"]["about"] == "Fills a box?"
 
 
+def test_a_result_for_the_whole_plan_reaches_its_bots():
+    """45 bots stood there as "not judged yet" after their plans had been judged (Allen, 2027-01-01)"""
+    W = {"g": dict(metas=True, title="Gen", about="Some bots", verdict="good", answer="Two of three go in", arms={}), "g/B": dict(verdict="bad", answer="Lost its style")}
+    J = A.finished(A.jobs({"pc": rep([plan("g", {"A_1": "done", "B_1": "done", "C_1": "in line"})])}, W, {}, NOW), W)
+    assert (J["g/A"]["verdict"], J["g/A"]["answer"]) == ("info", "Judged together with its group: Two of three go in")
+    assert (J["g/B"]["verdict"], J["g/B"]["answer"]) == ("bad", "Lost its style") and not J["g/C"]["verdict"]
+
+
 def test_trained_is_not_done():
     """a bot whose group still trains has no result yet: it stands apart and says why. With its answer it moves to the done ones"""
     W = dict(g=dict(title="Grid", about="Fills a box?", metas=True))

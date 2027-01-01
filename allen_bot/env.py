@@ -32,6 +32,7 @@ from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.maptruth import RAYS, MapTruth, floor_infos, put_edge
 from allen_bot.pushes import free_border, put_push
 from allen_bot.edges import put_edges
+from allen_bot.mapindex import index_of, index_rows
 from allen_bot.navigator import Navigator
 from allen_bot.bodyroute import put_route
 from allen_bot.discway import put_way
@@ -148,6 +149,7 @@ class AllenVecEnv:
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
         body_route: bool = False,  # D272: the arrow to the enemy and the navigator only lead where his body fits (bodyroute.py, routes.py)
         disc_way: bool = False,  # D270: the direction to my own disc is the way to walk there (discway.py)
+        map_input: bool = False,  # D308: which map this is (mapindex.py)
         nav_input: bool = False,  # D286: which way the navigator leads, to the place the auto router names (navigator.py)
         edge_input: bool = False,  # D264: where each dash lands and how near a drop it comes (edges.py)
         push_input: bool = False,  # D262: who is thrown into water or over the border if we clash (pushes.py)
@@ -345,6 +347,10 @@ class AllenVecEnv:
             from allen_bot.recall import GOAL_W
             self.goals = places.Goals(self.arena_infos, self.num_agents, body=bool(body_route))
             self.obs_dim += GOAL_W
+        self.index_rows = index_rows(self.arena_infos)  # the pool's nets may ask, too
+        self.map_input = bool(map_input)
+        if map_input and (not (true_inputs and menu) or self.active_players > 4):
+            raise ValueError("map_input needs true_inputs and the menu, and sits in an enemy slot that is empty up to 4 players")
         self.navigator, self.pick_later = None, False  # pick_later: the graphics card picks the places (cardplay.py, Speed 37)
         if nav_input:
             if not (true_inputs and menu and oob_feats and path_feats and grid_feats) or self.goals is not None or self.active_players > 4 or mid_starts > 0 or reverse > 0:
@@ -620,6 +626,8 @@ class AllenVecEnv:
             put_push(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
         if self.edge_input:
             put_edges(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
+        if self.map_input:
+            index_of(self._feat_obs)[:] = self.index_rows[ai_rep]
         if self.shield_input:
             put_shield(self._feat_obs, raw, np.repeat(self.vec.get_shields(), self.L, axis=0), self.alive.reshape(-1))
         if self.map_truth:

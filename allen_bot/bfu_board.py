@@ -179,8 +179,13 @@ def tick(bfu) -> str:
 
 def loop(bfu) -> int:
     beat, me = home() / "beat.json", os.getpid()
-    code = {f: f.stat().st_mtime for f in (Path(__file__).with_name(n) for n in ("bfu.py", "bfu_board.py", "bfu_jobs.py", "bfu_there.py", "trainq.py", "bfu_meta.py", "bfu_league.py"))}
+    code = {f: f.stat().st_mtime for f in (Path(__file__).with_name(n) for n in ("bfu.py", "bfu_board.py", "bfu_jobs.py", "bfu_there.py", "trainq.py", "bfu_meta.py", "bfu_league.py", "bfu_limit.py"))}
     save(beat, dict(pid=me, at=time.time()))
+    if os.name == "nt" and not os.environ.get("BFU_RUNS"):  # the robot sessions' calculations, D310; ends with this process
+        import threading
+
+        import bfu_limit
+        bfu_limit.start(threading.Event())
     while load(beat).get("pid") == me:  # another one took over: this one goes
         t = time.time()
         try:
