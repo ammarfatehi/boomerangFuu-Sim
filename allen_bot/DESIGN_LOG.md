@@ -6548,6 +6548,24 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - **20M against 40M: 1.9 apart, less than 3.6, so the second half is not needed** for the exam (one run). What it did bring: its own slash kills went from 36 to 268 of 1,440 rounds, and it is slashed less, 84 times instead of 119 (5.8%; flagship 1 11.8%).
 - **Not known:** which of the three changes did it (start from nothing, half of the time for practice bots, navigator), and how much is this one run; runs from nothing scatter by 5.5.
 
+## D290 (2026-12-31): Do the bots that froze in Gen 1 stay alive with more randomness?
+**First, plan `again_ent` (D275, mark 2), scored:** practice, first and second exam, 240 rounds a pair, seed 9900000, all twelve nets on the PC with one code, draws half. RIGHT has six seeds now.
+| arm | practice | first exam | second exam | mean of practice and first exam |
+|---|---|---|---|---|
+| ENT10 (.01) | 92.1 | 65.1 | 47.3 | **78.6** (78.3 78.2 79.3) |
+| RIGHT (.003) | 90.5 | 61.7 | 45.6 | **76.1** (75.7 77.4 73.4 77.2 77.1 75.9) |
+| ENT1 (.001) | 90.0 | 56.1 | 41.3 | **73.0** (76.4 73.7 69.0) |
+
++2.5 and -3.1, the mark was 3.6: **cannot tell**, .003 stays. The order is the one to expect if more randomness helps, and all three of ENT10 lie above all six of RIGHT, so it is worth two more seeds when a machine is free.
+
+**Found while planning this: Gen 1 was trained without `--pool-keep 7 0.5`** (D218), like flagship 1. The plan was older than the check in `bfu start`. It hit all 55 alike; the Gen 1 bots may be weaker than they could be. Gen 2 has to have it.
+
+**Test, plan `unfreeze`** (PC, 5M, one seed each): N3, RW_3 and N1 trained again from the same start nets with `--ent` .003 (E3) and .01 (E10). Both have the practice share and the league of today, so E3 is not an exact repeat of Gen 1.
+**Marks, before the runs.** Frozen = mean entropy of the last 80 updates under .02. Wins from `bfu style unfreeze`, mean of the last three saves against the parent, as in D289.
+1. E3 freezes in two or three of three and E10 in none: more randomness is the remedy, Gen 2 gets .01 for starts under .25.
+2. E3 freezes in none: the missing practice share or luck did it. No change of `--ent`, Gen 2 gets the share.
+3. Else: cannot tell. Three bots, one seed each: this finds a big effect only.
+
 ## D289 (2026-12-31): Gen 1 goes into the league, and flagship 2
 **Gen 1** (plan gen1, D287): 55 bots of the league, each 5M more against the whole league, paid for its own style. All 55 trained, GATE PASS for all (G1_RR_3 on a second look with 1,500 rounds: .848 against .840). `bfu style gen1`: every save against four foes.
 **Who is looked at again:** of each bot the save that kept the style and beat the parent (`PICK`), and the last save or the mean of the last three, whichever won more, when it was not more than 3 points under its parent: 57 nets of 43 bots. For the other 12 the parent stays (C2, CT_many, DMCO, DMFW, GC_walk, GO_far, N1, N3, RW_3, SA_119, WS_pat, WT_near).
@@ -6567,7 +6585,7 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 
 **Flagship 2, plan `flag2`** (Allen, 17:29: "yes"): the recipe of the flagship from scratch (D288), 20M, now with Gen 1 and both flagships in the league, 3 start and the best at 3M goes on. Exam as before, 480 rounds a pair.
 **Marks, before the run:** 65.5 or more: healthy. 56.5 or less: not. Against the 71.9 that the flagship from scratch had at 20M: one run each, scatter 5.5, so only a gap of 15 would show; whether Gen 1 in the league helps, this run cannot say.
-**Started 18:07 PC time** on the laptop, a9c8e3a, 79 opponents with the seven practice bots.
+**Started 18:07 PC time** on the laptop, a9c8e3a, 79 opponents with the seven practice bots. **The pick at 3M**: F2_1 39.5% wins and 31% bounce and recall kills, F2_2 66.9 and 64, F2_3 67.4 and 64. F2_2 goes on ("resume: continuing ... from step 3004416"). One of three starts came out bad: one start alone would have been a gamble.
 
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.

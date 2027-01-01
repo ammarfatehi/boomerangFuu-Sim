@@ -4,6 +4,7 @@ title = "Three bots that froze, with more randomness"
 about = "Three Gen 1 bots stopped trying anything and got much worse. Once more, with as many random moves as then and with more."
 why   = "D290: N3, RW_3 and N1 fell 52, 44 and 10 points in Gen 1 while the randomness of their moves went to 0. Once more with --ent .003, as then, and with .01. Both with the share for the practice bots that Gen 1 lacked (D218)"
 idea  = 145
+test  = ["--ent", "--init", "--reward"]   # each bot has its own start; the test is E3 against E10 of the same bot
 steps = 5_000_000
 trial = 40_000
 cut   = false
