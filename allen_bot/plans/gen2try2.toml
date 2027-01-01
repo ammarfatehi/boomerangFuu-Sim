@@ -1,0 +1,43 @@
+name  = "gen2try2"
+where = "laptop"
+title = "Gen 2 trial, second copies of three"
+about = "The same trial once more for three of the six bots, so that one lucky run does not decide how Gen 2 is trained."
+metas = true
+why   = "D298: after 5M against the whole league 1 of 15 copies was 5 or more better against the flagships. Gen 0 had one opponent and beat it 80 to 90%. Same starts, pay and steps as gen1b, only the opponents differ: gen1b is the control"
+idea  = 211
+steps = 5_000_000
+test  = ["--bias", "--init", "--start-recalls"]
+trial = 40_000
+cut   = false
+score = false                       # fl.sh and lg2.sh (D298)
+
+[pool]                              # equal time each
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --dash-right --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.T_SMCO]                       # slash many close open
+title = "SMCO: slasher, many dashes, up close"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/SMCO.pt"
+args = "--bias box_slash_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.T_CR_many]                       # recall few close open
+title = "CR_many: recaller, few dashes, up close"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/G1_CR_many.pt"
+args = "--bias box_recall_close_open=0.9 pace_few=1 pace_now=0.4 --start-recalls"
+
+[arms.T_WT_near]                       # direct few close wall
+title = "WT_near: straight thrower, few dashes, up close, at walls"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/WT_near.pt"
+args = "--bias box_direct_close_wall=0.9 pace_few=1 pace_now=0.4"
