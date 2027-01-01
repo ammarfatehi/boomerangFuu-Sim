@@ -146,6 +146,8 @@ def finished(J: dict, W: dict) -> dict:
         j["title"] = w.get("title") or a.get("title") or (f"{up.get('title') or plan}: {arm}" if arm else k.replace("run ", ""))
         j["about"] = w.get("about") or a.get("about") or up.get("about") or j["why"] or "Started by hand, without a description"
         j["says"], j["verdict"], j["answer"] = w.get("arms") or {}, w.get("verdict"), w.get("answer", "")
+        if arm and not j["verdict"] and j["state"] == "done" and up.get("verdict"):  # told for the whole plan only: 45 bots stood there as "not judged yet" (Allen, 2027-01-01)
+            j["verdict"], j["answer"] = "info", "Judged together with its group: " + up.get("answer", "")
         if w.get("told"):
             j["at"] = min(j["at"] or w["told"], w["told"])
         j["S"] = w.get("S") or j.get("S")

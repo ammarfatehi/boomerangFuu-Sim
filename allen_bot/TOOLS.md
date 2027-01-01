@@ -26,6 +26,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | get a new speedup into the trainings that already wait in line | `bfu speedup` (`bfu start` does it by itself) |
 | test what you changed | `bfu test` (all tests that use it), or `bfu test edges env.py`; `--all` for every test file. Never pytest on this PC |
 | run a measuring script of yours | `bfu run SCRIPT.py ARGS`: on the laptop, with your folder as it is |
+| know why robot programs on the PC have only 4 threads | while bots train there, calculations of the robot sessions stay on 4 of the 16 (Allen's yes): 300M steps would take 20 h otherwise. Nothing to do, the board's process does it; `bfu limit` says how many, `bfu limit off` and `on` switch it |
 | write a section into DESIGN_LOG.md | `bfu log "TITLE"` gives you the heading with a number nobody else gets |
 | all options of one of them | `bfu help start` |
 

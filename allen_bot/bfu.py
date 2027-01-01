@@ -158,6 +158,7 @@ run: the script goes along by itself; it runs in that folder with allen_bot impo
 The answer of a job, on the page Allen looks at. JOB: the plan's name, or PLAN/ARM when each arm is a bot of its own (metas = true). Write it as soon as you know it, for somebody who has not read the log:
 what came out, and what it means. good: it worked. bad: it did not. unclear: can't tell. info: nothing to win, only done. --score: files of quickexam, shown as a table (a plan's own scores are there by themselves).
 A second time replaces the first. A test that never was a plan gets on the page with --title and --about.""",
+    "limit": """bfu limit [on|off]   calculations of the robot sessions stay on 4 of this PC's 16 threads while bots train on it (Allen, D310); off: they have all of them again""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
 
@@ -670,6 +671,9 @@ def status(a) -> int:
     if isinstance(r.get("laptop"), dict):
         import bfu_play
         print("\n" + bfu_play.behind(sys.modules[__name__])[1])
+    import bfu_limit
+    if x := os.name == "nt" and bfu_limit.says(time.time()):
+        print("\n" + x)
     return 0
 
 
@@ -962,6 +966,8 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("board")
     p.add_argument("--open", action="store_true")
     p.add_argument("--loop", action="store_true", help=argparse.SUPPRESS)
+    p = sub.add_parser("limit")
+    p.add_argument("what", nargs="?", choices=("on", "off"))
     p = sub.add_parser("result")
     p.add_argument("job")
     p.add_argument("verdict", choices=("good", "bad", "unclear", "info"))
@@ -973,6 +979,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("title")
     a = ap.parse_args(argv)
     try:
+        if a.do == "limit":
+            sys.path.insert(0, str(HERE))
+            import bfu_limit
+            return bfu_limit.limit(a, sys.modules[__name__])
         if a.do in ("board", "result"):
             return (_board().board if a.do == "board" else _jobs().result)(a, sys.modules[__name__])
         try:
