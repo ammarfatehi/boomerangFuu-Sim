@@ -15,7 +15,7 @@ without = ["flag3g"]                # the 88 of SAME
 [all]
 RESUME = 1                          # F3G_2 at 20M, from bfu-flag3g, its win rates and round lengths put into the new order (putsplit.py)
 NAV  = 0                            # the navigator pays for the way
-args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-split 0.4 0.35 0.15 0.1 --dash-right --nav-pay 0.25"
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-split 0.4 0.35 0.15 0.1 --dash-right --nav-pay 0.25 --shaping-anneal 0.05"   # the last: the critic sees this scale, it stays at .1 as in SAME
 
 [arms.SPLIT]
 seeds = [11, 12]
