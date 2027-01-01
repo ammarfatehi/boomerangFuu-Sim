@@ -1,0 +1,123 @@
+"""bfu move: a plan goes to the other machine with all it has, and if that breaks it goes on where it was. Two home folders play the two machines."""
+import json
+import os
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import bfu
+import bfu_move as M
+import bfu_speedup
+
+unix = pytest.mark.skipif(os.name == "nt", reason="bash and tar of the training machines")
+
+
+def plan(**env):
+    return dict(name="x", where="pc", steps=20, runs={f"A_{i}": dict(arm="A", seed=i, pool={"mickbot": 2, "~/.bfu/league/L.pt": 1}, env=dict(ENVS=384, **env), args=[]) for i in (1, 2, 3)})
+
+
+@pytest.fixture
+def two(tmp_path, monkeypatch):
+    """PC: A_1 is done, A_2 trains and has saved, A_3 waits"""
+    home = {m: tmp_path / m for m in bfu.MACHINES}
+    for h in home.values():
+        (h / ".bfu_runs").mkdir(parents=True), (h / ".bfu/league").mkdir(parents=True), (h / "src").mkdir()
+    d = home["pc"] / "src/bfu-x"
+    for f, b in {"runs/xs/A_1/final.pt": b"one", "runs/xs/A_1/resume.pt": b"r1", "runs/xs/A_2/resume.pt": os.urandom(300_000), "runs/xs/A_2/metrics.jsonl": b"{}", "runs/xs/A_2/preflight_net.pt": b"no", "out/pick.json": b"{}",
+                 "n/S_1.pt": b"start", "allen_bot/COMMIT": b"abc1234+37", "plan.json": json.dumps(plan()).encode()}.items():
+        (d / f).parent.mkdir(parents=True, exist_ok=True), (d / f).write_bytes(b)
+    (home["pc"] / ".bfu/league/L.pt").write_bytes(b"league")
+    (home["pc"] / ".bfu_runs/x.json").write_text(json.dumps(dict(name="x", state="runs", say="3 runs", runs={"A_2": {}})))
+    did = []
+
+    def on(m, script, data=None, t=60):
+        return subprocess.run(["bash", "-s"] if data is None else ["bash", "-c", script], input=script.encode() if data is None else data, capture_output=True, env={**os.environ, "HOME": str(home[m])}, timeout=t)
+
+    def there(m, what, *a, t=60):
+        f = home[m] / ".bfu_runs/x.json"
+        p = json.loads(f.read_text()) if f.exists() else None
+        if what == "stop":
+            did.append(f"stop {m}")
+            if p:
+                f.write_text(json.dumps({**p, "state": "failed", "say": "stopped by hand"}))
+            return "stopped x"
+        p = [] if p is None else [{**p, "alive": p["state"] == "runs", "look": []}]
+        return dict(plans=p, runs=[dict(name="A_2", folder="bfu-x", state="trains")] if p and p[0]["alive"] and m == "pc" else [], empty=False, battery=None, look=[])
+
+    def runner(m, folder, B):
+        did.append(f"run {m}")
+        if m not in broken:
+            (home[m] / ".bfu_runs/x.json").write_text(json.dumps(dict(name="x", state="runs", say="goes on", runs={})))
+    broken = set()
+    for k, v in dict(on=on, there=there, ask_all=lambda *a: {m: there(m, *a) for m in bfu.MACHINES}, until_trains=lambda p, m, t, say: did.append(f"trains {m}") or 0, _league=lambda: types.SimpleNamespace(sync=lambda *a: None)).items():
+        monkeypatch.setattr(bfu, k, v)
+    monkeypatch.setattr(M, "argv", lambda m, cmd: ["env", f"HOME={home[m]}", "bash", "-c", cmd])
+    monkeypatch.setattr(M, "runner", runner)
+    monkeypatch.setattr(M, "code_to", lambda to, name, code, B: (home[to] / f"src/bfu-{name}/allen_bot").mkdir(parents=True))
+    monkeypatch.setattr(M.time, "sleep", lambda s: (d / "runs/xs/A_2/resume.pt").write_bytes(b"saved later") if not any(x.startswith("stop") for x in did) else None)  # it saves while the move waits for it
+    monkeypatch.setattr(bfu_speedup, "speedups", lambda root: {37: "c37", 38: "c38"})
+    monkeypatch.setattr(bfu_speedup, "with_speedups", lambda root, base, cs: f"{base}:{cs}")
+    monkeypatch.setattr(bfu_speedup, "bring", lambda m, r, B, say: did.append(f"speedups {m} {[p['name'] for p in r['plans']]}") or [])
+    return types.SimpleNamespace(home=home, did=did, broken=broken, go=lambda **k: M.move(types.SimpleNamespace(**{**dict(plan="x", to=None, check=False, minutes=1), **k}), bfu))
+
+
+@unix
+def test_a_plan_goes_to_the_other_machine_with_all_it_has(two):
+    old, new = (two.home[m] / "src/bfu-x" for m in bfu.MACHINES)
+    assert two.go(check=True) == 0 and two.did == [] and not new.exists()
+    assert two.go() == 0 and two.did == ["speedups laptop ['x']", "stop pc", "run laptop", "trains laptop"]
+    for f in ("runs/xs/A_1/final.pt", "runs/xs/A_2/resume.pt", "runs/xs/A_2/metrics.jsonl", "out/pick.json", "n/S_1.pt"):
+        assert (new / f).read_bytes() == (old / f).read_bytes(), f
+    assert (new / "runs/xs/A_2/resume.pt").read_bytes() == b"saved later" and not (new / "runs/xs/A_2/preflight_net.pt").exists()
+    assert (two.home["laptop"] / ".bfu/league/L.pt").read_bytes() == b"league" and (new / "allen_bot/COMMIT").read_bytes() == b"abc1234+37"
+    p = json.loads((new / "plan.json").read_text())
+    assert p["where"] == "laptop" and [r["env"].get("RESUME") for r in p["runs"].values()] == [None, 1, None]  # done, goes on, begins
+    assert "went to the laptop by hand (bfu move)" in (two.home["pc"] / ".bfu_runs/x.json").read_text() and bfu.find_plan("x")[0] == "laptop"
+    with pytest.raises(bfu.Bad, match="it is on the laptop already"):
+        two.go(to="laptop")
+    two.did.clear(), (new / "runs/xs/A_2/resume.pt").write_bytes(b"further")
+    assert two.go(to="pc") == 0 and two.did[1:] == ["stop laptop", "run pc", "trains pc"]  # and back: the old copy there is put aside, not mixed in
+    assert (old / "runs/xs/A_2/resume.pt").read_bytes() == b"further" and len(list((two.home["pc"] / "src").glob("bfu-x.old*"))) == 1
+
+
+@unix
+def test_if_it_breaks_it_goes_on_where_it_was(two):
+    two.broken.add("laptop")
+    with pytest.raises(bfu.Bad, match="it goes on where it was, on the pc"):
+        two.go()
+    assert two.did[-3:] == ["run laptop", "stop laptop", "run pc"] and bfu.find_plan("x")[0] == "pc"
+    assert json.loads((two.home["pc"] / "src/bfu-x/plan.json").read_text())["runs"]["A_2"]["env"]["RESUME"] == 1  # not from nothing
+    two.broken.clear(), two.did.clear()
+    assert two.go() == 0 and two.did[-1] == "trains laptop"  # the half copy of the first try is not in the way
+
+
+@unix
+def test_folders_of_others_are_left_alone(two):
+    (two.home["laptop"] / "src/bfu-x/runs").mkdir(parents=True)
+    with pytest.raises(bfu.Bad, match="exists on the laptop already"):
+        two.go()
+    assert two.did == []
+
+
+def test_what_does_not_move():
+    p = dict(state="runs", say="", alive=True)
+    assert M.why_not(p, plan(), "pc", "laptop") == "" and "already" in M.why_not(p, plan(), "pc", "pc") and "done" in M.why_not({**p, "state": "done"}, plan(), "pc", "laptop")
+    assert "in some minutes" in M.why_not({**p, "state": "scores"}, plan(), "pc", "laptop") and M.why_not({**p, "state": "failed", "alive": False}, plan(), "pc", "laptop") == ""
+    big = plan()
+    big["runs"]["A_2"]["env"]["ENVS"] = 1536
+    assert "too many for the PC" in M.why_not(p, big, "laptop", "pc") and M.why_not(p, big, "pc", "laptop") == ""
+
+
+def test_status_says_when_a_machine_stands_still(monkeypatch):
+    run = lambda f, s, **k: dict(name=f, folder=f"bfu-{f}", state=s, since=0, **k)
+    pl = lambda *n: [dict(name=x, alive=True, state="runs") for x in n]
+    free, full = dict(empty=False, runs=[], plans=[]), dict(empty=False, runs=[run("a", "trains"), run("b", "waits")], plans=pl("a", "b"))
+    assert "the laptop has nothing to do, and b waits on the pc: bfu move b" in M.hint(dict(pc=full, laptop=free), bfu) and "the pc has nothing" in M.hint(dict(pc=free, laptop=full), bfu)
+    assert M.hint(dict(pc=full, laptop={**free, "empty": True}), bfu) == M.hint(dict(pc=full, laptop={**free, "game": 1}), bfu) == M.hint(dict(pc=full, laptop="asleep"), bfu) == ""
+    assert M.hint(dict(pc=full, laptop={**free, "runs": [run("c", "waits")]}), bfu) == "" and M.hint(dict(pc=full, laptop={**free, "runs": [run("old", "trains", halted=True)]}), bfu)  # halted for days
+    one = dict(empty=False, runs=[run("a", "trains"), run("a", "waits")], plans=pl("a"))
+    assert M.hint(dict(pc=one, laptop=free), bfu) == ""  # the whole plan would go, and the PC would stand still instead

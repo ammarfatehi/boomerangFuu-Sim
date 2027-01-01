@@ -4,6 +4,7 @@
   bfu start PLAN.toml       starts trainings, and says "started" only when they really train        (bfu help start)
   bfu wait PLAN             comes back when the plan is done, or as soon as something is wrong
   bfu stop PLAN             ends a plan and everything it started
+  bfu move PLAN             a plan that waits on one machine goes on at the other one, with all it has; `bfu status` says when that is worth it     (bfu help move)
   bfu judge PLAN            better, worse or can't tell, with the error margin                      (bfu help judge)
   bfu play NET              Allen plays against this net on the laptop (or --on pc)                 (bfu help play)
   bfu add BOT [BOT ...]     puts bots into the list Allen picks from: our nets, or ian, chiraag, ammar      (bfu help add)
@@ -138,6 +139,11 @@ Only the runs whose training is done and that were not looked at yet: call it ag
 Every folder in which a training will still start gets the speedups that came after it was made. Its recipe stays the one it was made with; what trains already goes on as it is.
 A folder that was changed by hand, or on which a speedup does not fit, is left alone and named; it still gets the newest rules of the line (trainq.py). --check: only says what fits.
 For this to work a speedup is ONE commit on policy/allen/rl that leaves the results as they are, with LEVEL = N in speedups.py, "## Speed N" in DESIGN_LOG.md and as its last line: Speedup: N""",
+    "move": """bfu move PLAN [pc|laptop] [--check]
+
+For a plan that waits while the other machine has nothing to do. Its code, nets, runs and scores go along, and each run goes on from its last saved state. The old machine keeps working on it until all is
+copied; if something breaks on the way, it goes on where it was. Takes 2 to 4 minutes. The whole plan moves, so a comparison stays on one machine.
+Afterwards start `bfu wait PLAN` again: the one that ran says the plan was stopped. --check: only says whether it can move.""",
     "test": """bfu test [NAME ...] [-k EXPR] [--all] [--full] [--on laptop|pc]
 bfu run SCRIPT.py [ARG ...] [--on laptop|pc]
 
@@ -463,6 +469,8 @@ def start(a) -> int:
     if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo '{q}'" for q in sorted(paths)))).split()):
         raise Bad(f"not on the {m}: {', '.join(gone)}. A net of the other machine gets its name in front: {MACHINES[m == 'pc']}:{gone[0]}")
     old = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
+    if old and "(bfu move)" in (old.get("say") or ""):
+        raise Bad(f"{plan['name']} {old['say']}: it goes on there. To start it again there, write where = \"{MACHINES[m == 'pc']}\" into the plan")
     if old and old["alive"]:
         raise Bad(f"the plan {plan['name']} is running there already: {old['state']}, {old['say']}")
     few_seeds(plan, (old.get("runs") or {}) if old else None)
@@ -627,8 +635,11 @@ def status(a) -> int:
         print(json.dumps(r, indent=1))
         return 0
     print(time.strftime("%H:%M"), "\n" + "\n\n".join(show(m, x, a.hours) if isinstance(x, dict) else f"{m.upper():7s} {x}" for m, x in r.items()))
+    sys.path.insert(0, str(HERE))
+    import bfu_move
+    if x := bfu_move.hint(r, sys.modules[__name__]):
+        print(f"\nIDLE: {x}")
     if isinstance(r.get("laptop"), dict):
-        sys.path.insert(0, str(HERE))
         import bfu_play
         print("\n" + bfu_play.behind(sys.modules[__name__])[1])
     return 0
@@ -870,6 +881,11 @@ def main(argv: list[str]) -> int:
     p.add_argument("--minutes", type=float, default=600)
     p = sub.add_parser("stop")
     p.add_argument("plan")
+    p = sub.add_parser("move")
+    p.add_argument("plan")
+    p.add_argument("to", nargs="?", choices=MACHINES)
+    p.add_argument("--check", action="store_true")
+    p.add_argument("--minutes", type=float, default=10)
     p = sub.add_parser("judge")
     p.add_argument("plan", nargs="?")
     p.add_argument("--score", action="append", default=[])
@@ -953,6 +969,10 @@ def main(argv: list[str]) -> int:
             sys.path.insert(0, str(HERE))
             import bfu_speedup
             return bfu_speedup.main(a, sys.modules[__name__])
+        if a.do == "move":
+            sys.path.insert(0, str(HERE))
+            import bfu_move
+            return bfu_move.move(a, sys.modules[__name__])
         if a.do in ("test", "run"):
             sys.path.insert(0, str(HERE))
             import bfu_test
