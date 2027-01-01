@@ -171,3 +171,14 @@ def test_only_folders_with_trainings_to_come():
     from allen_bot import bfu_speedup as U
     r = dict(runs=[dict(folder="bfu-a", state="trains"), dict(folder="bfu-b", state="waits"), dict(folder="bfu-c", state="is checked"), dict(folder="bfu-test-x", state="waits")], plans=[dict(name="d", alive=True), dict(name="e", alive=False)])
     assert U.waiting(r) == ["bfu-b", "bfu-c", "bfu-d"]
+
+
+def test_a_machine_where_nothing_waits_learns_the_level_too(monkeypatch):
+    """Its staging folder is still the old one then, and said the old level: older code could go on starting there"""
+    from types import SimpleNamespace as N
+    from allen_bot import bfu_speedup as S
+    asked = []
+    monkeypatch.setattr(S, "waiting", lambda r: {}); monkeypatch.setattr(S, "level", lambda root, commit: 77 if commit == "origin/policy/allen/rl" else 1)
+    B = N(git=lambda *a: "0", Bad=ValueError, MACHINES=["pc", "laptop"], VENV={"pc": "v", "laptop": "v"}, ROOT=None, there=lambda *a: {}, on=lambda m, script, t: asked.append((m, script)), text=lambda r: "")
+    assert S.main(N(on=None, folder=None, check=False), B) == 0 and [m for m, _ in asked] == ["pc", "laptop"] and all("max(S.LEVEL, 77)" in x for _, x in asked)
+    asked.clear(); S.main(N(on=None, folder=None, check=True), B); assert not asked  # only a look
