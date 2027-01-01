@@ -1,4 +1,7 @@
 """Row 152: the comparison finds an advantage that is there and none that is not; the net learns from who won, sees no future and keeps rounds apart."""
+import itertools
+import types
+
 import numpy as np
 import torch
 
@@ -32,7 +35,7 @@ def test_the_comparison_finds_what_is_there_and_nothing_else():
     assert o["both new"]["gain"]["W"][1] > .03 and abs(o["both known"]["gain"]["W"][0]) < .03  # too hopeful only against strangers
 
 
-def test_rounds_are_cut_right_and_saved_play_teaches(tmp_path):
+def test_rounds_are_cut_right_and_saved_play_teaches(tmp_path, monkeypatch):
     g = np.random.default_rng(0)
     play = tmp_path / "play"
     play.mkdir()
@@ -58,11 +61,14 @@ def test_rounds_are_cut_right_and_saved_play_teaches(tmp_path):
     assert "RW_60" not in {runs[i] for i in d["rounds"][:, 3]} and len(X) == d["rounds"][:, 1].sum() == len(d["live"])
     for s, n, won, _ in d["rounds"][:50]:
         assert X[s + n - 1, 5] == (1 if won else -1) and X[s, 5] == 0  # its own last look, and its own first
-    C.fit(str(tmp_path / "d"), str(tmp_path / "w.pt"), 12, "gru", threads=1, batch=16)
+    now = itertools.count(step=.05)  # seconds that pass as he asks for the time, 2 or 3 times in 16 steps: as much training on a busy machine as on a free one (it failed every second time)
+    monkeypatch.setattr(C, "time", types.SimpleNamespace(time=lambda: next(now)))
+    C.fit(str(tmp_path / "d"), str(tmp_path / "w.pt"), 1, "gru", threads=1, batch=16)
     w = torch.load(tmp_path / "w.pt", weights_only=True)
     m = C.W("gru")
     m.load_state_dict(w["net"])
     m.eval()
+    torch.manual_seed(0)
     x = torch.randn(30, 4, C.D)
     x[..., 5] = 0
     x[10:, 0, 5], x[10:, 1, 5] = 1, -1
