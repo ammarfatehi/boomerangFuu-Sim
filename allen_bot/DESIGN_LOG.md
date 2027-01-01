@@ -6612,6 +6612,13 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - E10 kept two of three alive, and both play better than with .003. But N3 froze with .01 as well and ended worst of all. So .01 is not a remedy to rely on.
 - ANALYSIS, medium: all three start close to frozen (.13, .12, .21 in Gen 1), and a fixed bonus may be too weak to lead a net out of that once it is there. A bonus that grows when the entropy falls under a floor would fit better; not built, not tested.
 
+**Looked again (Allen: "U sure this is the right form of the fix?"): probably not. The learning rate ran away first.**
+- `adapt_lr_for_kl` raises the rate by 1.5 whenever an update changes the net by less than half of `--target-kl`. A net that is nearly sure of its moves shows a small KL even for big steps, so its rate goes up, the steps make it surer still, and so on, up to `--lr-max` .003, ten times the start.
+- All 55 Gen 1 bots, mean rate in updates 10 to 40: N3 .0024, C2 .0023, N1 .0021; the other 52 .0004 to .0014. Those three changed by -52, -12 and -10 points, the others by +7 on average. The lower the entropy at the start, the higher that rate (rank correlation -.75). Between rate and change over all 55 there is none (.17): it shows only for the three that ran away.
+- RW_3 is another order: .0014 early, entropy and wins fell first, the rate went to .003 afterwards. So the rate does not explain it alone.
+- Freezing alone does not explain the fall: SK_117 and N2 were frozen from the start, kept a rate of .0011 to .0013 and gained 6 each. The broken ones stop throwing (N3_E10: 2 throws a round at first, .006 at the end) and do not get back.
+- ANALYSIS, medium; seen in logs, not tested. The test that fits: the same three with `--lr-max .001` and `--ent .003`, seed 2, against E3. Nothing has to be built, and the healthy bots were mostly under that rate anyway. The growing bonus only if that is not enough.
+
 ## D289 (2026-12-31): Gen 1 goes into the league, and flagship 2
 **Gen 1** (plan gen1, D287): 55 bots of the league, each 5M more against the whole league, paid for its own style. All 55 trained, GATE PASS for all (G1_RR_3 on a second look with 1,500 rounds: .848 against .840). `bfu style gen1`: every save against four foes.
 **Who is looked at again:** of each bot the save that kept the style and beat the parent (`PICK`), and the last save or the mean of the last three, whichever won more, when it was not more than 3 points under its parent: 57 nets of 43 bots. For the other 12 the parent stays (C2, CT_many, DMCO, DMFW, GC_walk, GO_far, N1, N3, RW_3, SA_119, WS_pat, WT_near).
