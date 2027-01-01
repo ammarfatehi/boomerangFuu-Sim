@@ -6872,3 +6872,13 @@ Allen's words are row 207. Built: two tabs on the page, "Bot jobs" and "Meta bot
 - The process of the page starts the game's server on the laptop if it is down. A click does not halt trainings there, as `bfu play` does.
 - **Checked:** every link names a bot the laptop's game knows (75 of 75); clicks, generations and a reload in a real browser; the same net comes out the same by both ways (EM_1, 6 of 8 rounds each); the viewer's own check of the menu: nothing wrong.
 - **Redone the same night** (Allen: "ui looks ugly. and where are my colors for red / green and stuff"): the colours of his map of D246 are back. A box is green if a bot of it wins 45% or more against PC_s55, yellow if only weaker ones are in it, red if nobody is, grey where it cannot be; that is for the generation chosen. A box shows its four best, the rest on a click. Flagships are tiles, green from 65.
+
+## D296 (2027-01-01): Do bots that play alike also get the same results? Everybody against everybody (row 209)
+Allen's words are row 209. Until now "alike" meant habits counted from recordings (16 counts of `stylerec.py`, among them throws, dashes, slashes, distance). Here the results decide: `twins.py` lets all 75 of the league play each other, 2,775 pairs on the six maps, in two runs with different seeds.
+**How far apart two bots are** = the root of the mean square difference of their win rates over the 73 others, in points, a draw half. Luck alone would make two copies of one bot differ, so the differences of run 1 and run 2 are multiplied; luck averages out (test_twins.py: two copies within 4 points of 0 at 120 rounds a pair, without that trick 7 or more). Next to it the same without the difference in strength: who beats whom, not how much one beats everybody.
+**Marks, before any game** (one line for "the same", because two trainings with the same recipe end about 4 apart by luck alone, D249 and later):
+1. **The same bot for us:** 5 points or less. **Different:** 10 or more. Between: near.
+2. **The boundary:** the largest difference in habits under which 9 of 10 pairs are within 5 points. If not even the most alike pairs (under .2) manage that, habits cannot say who is the same, and only results count.
+3. **Are the habits a good marker?** Order of all pairs by habits against their order by results: .7 or more good, under .4 poor.
+4. The eight throwers of the box "few dashes, from afar": each pair by mark 1.
+**Limits known now:** the same results do not prove the same play: two bots that are merely as strong as each other can look alike, so the share of pairs within 5 points that have unlike habits is shown too. And what a bot teaches as an opponent is not measured here; only training against one and playing the other would.
