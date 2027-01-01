@@ -97,7 +97,7 @@ def newer_queue(root: Path, base: str, there: dict[str, str], commits: list[str]
     x, has = text("HEAD"), there.get(QUEUE)
     if has in (None, total(x)) or subprocess.run(["git", "merge-base", "--is-ancestor", base, "HEAD"], cwd=root, capture_output=True).returncode:
         return None
-    ours = lambda: (total(text(c)) for c in git(root, "log", "--format=%H", "--diff-filter=d", "HEAD", "--", QUEUE).decode().split())
+    ours = lambda: (total(text(c)) for c in git(root, "log", "--format=%H", "--diff-filter=AMRT", "HEAD", "--", QUEUE).decode().split())
     if has != total(text(with_speedups(root, base, commits, (QUEUE,)))) and has not in ours():
         raise ValueError(f"changed by hand, so it is left alone: {QUEUE}")
     return x
