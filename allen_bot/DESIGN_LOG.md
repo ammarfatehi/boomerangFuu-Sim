@@ -7339,3 +7339,15 @@ For FWR_2 the two beside it are taken from the plans' logs: RS_2's first try was
 Why these numbers, simulated with the 88 opponents and the games of flagship 3 (`slipsim.py`, scratch): an easy bot is met about 200 times in 20M, so a drop of 20 points is hard to tell from luck. The first rule (best minus last 50, minus .15) saw next to nothing. This one: with nobody slipping 29% of the 10% goes to 4 bots by luck, which costs little; with ten easy bots down 20 points 75% is used and they get three times their games; one alone is called slipping 28% of the time and gets about twice its games.
 **Limit:** it sees what shows in the games we play. A bot hardly met slips unseen for a while.
 **Use:** `args = "--pool-live --pool-split 0.35 0.35 0.2 0.1"` instead of `--pool-keep 7 0.5`; `bfu` sorts the opponents and counts the groups. In train.log: `pool/share` (with the extra time), `pool/slip`.
+
+**Tried for real** (`plans/splittry.toml`, 1M steps on the laptop from flag3g, all 89 opponents: 7 practice, 27 strong, 55 others):
+| share of the time, % | practice | strong | rest |
+|---|---|---|---|
+| asked at the end | 34.9 | 44.8 | 19.8 |
+| played, last 3,000 rounds | 30.1 | 49.4 | 20.7 |
+| simulated, 1M steps | 29.8 | 49.8 | 20.4 |
+| simulated, 6M / 20M steps | 34.1 / 34.8 | 46.5 / 44.9 | 19.4 / 20.3 |
+
+The gap is the start, and not new: each of the 6 workers learns by itself how long a round against each bot takes, and begins at 600 ticks (practice bots take 339, strong ones 695). `--pool-keep 7 0.5` has it too. Over 20M it is gone, so nothing was changed. **Short runs do not have the shares they ask for.**
+Slipping named 0 to 2 bots and used at most 3.1 of the 10%. That it finds a real drop is shown in the test and the simulation only, not yet in a training.
+Tests: 555 pass on the laptop; the one that fails (`test_status_and_page_say_the_same`) fails without this change too.
