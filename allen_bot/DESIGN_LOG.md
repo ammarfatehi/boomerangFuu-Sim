@@ -7225,6 +7225,7 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 1. Longer helps: the mean of all four over both looks 2.2 or more above their own 25M: flagships train 40M. Under 1: 25M is enough. Between: 40M only for the net that is handed in (D245, as now).
 2. STRONG against SAME, mean of both looks: 4.4 or more, and neither look more than 2 under: in. Less than 2 either way: out, the half stays as the simpler recipe. Between: the one that is ahead, as "more likely good than bad".
 3. Not picked by the outside bots alone: they stay a test.
+4. Added 12:20, before the results (D302): does STRONG forget the 62 league bots it has not met since 20M? Loss against SAME on them, `lg2`; forgetting = 4.4 or more under.
 
 
 ## Speed 38 (2027-01-01): flagships on the PC: the opponents' nets run side by side on the card, and two flagships with small batches train at once
@@ -7264,3 +7265,25 @@ In the last line only one of the two had the lanes.
 
 **What it costs:** the two save at different times. SH_1 was at 9,830,400 when it was stopped and did 829,440 steps again, 3.5 minutes of its training; SH_3 9,216. A run that saves when it is asked to would lose nothing: next.
 **What it gains here:** at 11:36 the laptop has SH_1 and SH_3 at 2,575 steps/s each (done about 12:44), the PC SQ_2 and SQ_3 at 2,680 (done about 13:19). Without the move SQ would have begun at about 12:15 and, at the same speed, ended at about 14:00: some 40 minutes later (ANALYSIS: from the speeds, the runs are not through yet).
+
+## D302 (2027-01-01): How often does a flagship meet each bot, and does it forget the ones it rarely meets?
+**Allen:** row 214: with more bots in the league each gets less time; do the easy ones slip, and does each bot, or do certain bots, need a minimum?
+**Counted** from `pool/games` and `opp/time_share` in train.log (`cnt.py`, `forg.py` in laptop:~/src/d298). Flagship 3, 20M, 88 opponents; games over the whole run, steps from 3M on:
+| opponent | bots | games each | steps each |
+|---|---|---|---|
+| practice bots | 7 | 4,758 to 11,792 | about 1.1M |
+| league, won under 40 to 50% at the end | 11 | about 740 | about 180,000 |
+| won 50 to 60% | 21 | 397 | 130,000 |
+| won 60 to 70% | 32 | 332 | 96,000 |
+| won 70 to 80% | 17 | 221 | 43,000 |
+
+Fewest: MK_push 76, RR_1 104, MMCO 109. Most in the league: flag4x 943. Flagship of D291 (79 opponents): the 63 bots both met had 109,000 steps each there and 94,000 here (median), 14% less.
+**Do rarely met bots slip? No, so far.**
+- Inside a run: from 12-16M to 18-20M every group went up by 2.6 to 4.3 points, the easy ones too; no bot of three flagships lost 3 or more (`pool/p_win`, 79, 83 and 88 opponents).
+- Harder test, by accident: STRONG (D300) met 62 of the league **not once** in 5M. Against them: 70.3 at the start, 73.1 after; SAME, which went on meeting them, 72.6. STRONG minus SAME +0.5 ± 0.9. The ones it beat most often (8 bots, 75% and up): +2.2 ± 1.7.
+- What does slip: bots that play unlike the league. With half the time for the practice bots STRONG wins against Juker 83 and 85 (SAME 92 and 91), d73 77 and 80 (83 and 81); MickBot holds, 94 and 93 (93 and 95). And Ammar, whom nobody trained on, 82 against 87.
+- That MickBot holds speaks against what D300 says about Ammar (that he is lost because he plays like MickBot). It may be the practice bots together; open.
+- Older: without any practice half nets that went on from a finished one forgot the strangers (D218); a net forgets whom it does not meet (D233, four bots).
+**What we have already:** a small minimum, `live_floor` .05: below 78% won a bot's weight falls with the square of our losses, above it does not fall further. And the practice half is a big minimum for seven bots.
+**Papers (read):** AlphaStar, Nature 2019: 35% of a main agent's games against itself, 50% by win rates against all past players, 15% against the ones it "can no longer beat" and old exploiters; if there are none, that time goes back to self-play. OpenAI Five: 20% of the games against old versions, more often against those that still win, expressly against forgetting. Prioritized Level Replay adds a share for what was not played for long. None sets a fixed number of games for each opponent.
+**So:** no fixed minimum for each bot (ANALYSIS, medium: most league bots are near enough to each other that training on some keeps the others). A minimum belongs to bots that play differently. `long40` shows whether 20M without them changes this (mark 4 there). If bots slip: a share for those whose win rate fell from its own best, as in AlphaStar, instead of a fixed count.
