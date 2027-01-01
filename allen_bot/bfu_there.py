@@ -309,7 +309,7 @@ def report(hours: float = 24) -> dict:
         p = load(f)
         if p and now - f.stat().st_mtime < 7 * DAY:
             here = p.get("pid") in ps and abs(ps[p["pid"]][1] - p.get("born", 0)) < 120
-            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "keep_best", "score")}, "alive": here, "at": f.stat().st_mtime})
+            out["plans"].append({**{k: p.get(k) for k in ("name", "why", "state", "say", "runs", "scores", "commit", "arms", "differs", "steps", "stop_at", "keep_best_at", "keep_best", "score")}, "alive": here, "at": f.stat().st_mtime, **(size_of(load(SRC / f"bfu-{p['name']}" / "plan.json")) if here else {})})
     forecast(q, out, now)
     jobs = HOME / ".bgjobs"
     for f in jobs.glob("*.pid") if jobs.is_dir() else []:
@@ -447,6 +447,17 @@ def _num(x) -> float | None:
 
 def apart(a: dict, b: dict) -> list[str]:
     return sorted(k for k in {*a, *b} - APART if a.get(k) != b.get(k))
+
+
+def size_of(plan: dict) -> dict:
+    """What its speed hangs on (bfu_move.RATE): the size of its net, with its minibatches if they are small, and its games"""
+    r = next(iter((plan.get("runs") or {}).values()), None)
+    if not r:
+        return {}
+    e, f = r["env"], flags(r["args"])
+    mb = int(e.get("MB", 1024))
+    big = f.get("--arch", "").split()[:1] == ["768"]
+    return dict(kind="1x" if not big else "4x" if mb > 512 else "4x512" if mb > 256 else "4x256", envs=int(e.get("ENVS", 384)))
 
 
 def same_kind(r: dict) -> str:

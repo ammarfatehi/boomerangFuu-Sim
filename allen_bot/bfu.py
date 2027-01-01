@@ -142,7 +142,7 @@ For this to work a speedup is ONE commit on policy/allen/rl that leaves the resu
     "move": """bfu move PLAN [pc|laptop] [--check]
 
 For a plan that waits while the other machine has nothing to do. Its code, nets, runs and scores go along, and each run goes on from its last saved state. The old machine keeps working on it until all is
-copied; if something breaks on the way, it goes on where it was. Takes 2 to 4 minutes. The whole plan moves, so a comparison stays on one machine.
+copied; if something breaks on the way, it goes on where it was. Takes 2 to 6 minutes, and a run that trains may do up to a million steps again (it goes on from what it saved last). The whole plan moves, so a comparison stays on one machine.
 Afterwards start `bfu wait PLAN` again: the one that ran says the plan was stopped. --check: only says whether it can move.""",
     "test": """bfu test [NAME ...] [-k EXPR] [--all] [--full] [--on laptop|pc]
 bfu run SCRIPT.py [ARG ...] [--on laptop|pc]
@@ -457,7 +457,14 @@ def start(a) -> int:
             say(f"note: your code is {n} commits behind policy/allen/rl")
     except Bad:
         pass
-    r = there(m, "report")
+    R = ask_all("report")
+    r = R[m]
+    if not isinstance(r, dict):
+        raise Bad(r)
+    sys.path.insert(0, str(HERE))
+    import bfu_move
+    if x := bfu_move.sooner({**plan, **_there().size_of(plan)}, R, sys.modules[__name__]):
+        say(f"note: {x} (where = \"{MACHINES[m == 'pc']}\" in the plan, or `bfu move {plan['name']}` later)")
     if r["empty"]:
         raise Bad(f"the laptop is without its charger, at {r['battery']}%: it trains only above 50%")
     if r["battery"] is not None:
@@ -469,7 +476,8 @@ def start(a) -> int:
     if paths and (gone := text(on(m, "\n".join(f"test -e {q} || echo '{q}'" for q in sorted(paths)))).split()):
         raise Bad(f"not on the {m}: {', '.join(gone)}. A net of the other machine gets its name in front: {MACHINES[m == 'pc']}:{gone[0]}")
     old = next((p for p in r["plans"] if p["name"] == plan["name"]), None)
-    if old and "(bfu move)" in (old.get("say") or ""):
+    far = R[MACHINES[m == "pc"]]  # a machine that does not answer may have it running
+    if old and "(bfu move)" in (old.get("say") or "") and (not isinstance(far, dict) or any(p["name"] == plan["name"] and p["alive"] for p in far["plans"])):
         raise Bad(f"{plan['name']} {old['say']}: it goes on there. To start it again there, write where = \"{MACHINES[m == 'pc']}\" into the plan")
     if old and old["alive"]:
         raise Bad(f"the plan {plan['name']} is running there already: {old['state']}, {old['say']}")
@@ -638,7 +646,7 @@ def status(a) -> int:
     sys.path.insert(0, str(HERE))
     import bfu_move
     if x := bfu_move.hint(r, sys.modules[__name__]):
-        print(f"\nIDLE: {x}")
+        print(f"\nROOM: {x}")
     if isinstance(r.get("laptop"), dict):
         import bfu_play
         print("\n" + bfu_play.behind(sys.modules[__name__])[1])

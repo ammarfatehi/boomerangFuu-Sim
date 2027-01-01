@@ -112,12 +112,61 @@ def test_what_does_not_move():
     assert "too many for the PC" in M.why_not(p, big, "laptop", "pc") and M.why_not(p, big, "pc", "laptop") == ""
 
 
-def test_status_says_when_a_machine_stands_still(monkeypatch):
-    run = lambda f, s, **k: dict(name=f, folder=f"bfu-{f}", state=s, since=0, **k)
-    pl = lambda *n: [dict(name=x, alive=True, state="runs") for x in n]
-    free, full = dict(empty=False, runs=[], plans=[]), dict(empty=False, runs=[run("a", "trains"), run("b", "waits")], plans=pl("a", "b"))
-    assert "the laptop has nothing to do, and b waits on the pc: bfu move b" in M.hint(dict(pc=full, laptop=free), bfu) and "the pc has nothing" in M.hint(dict(pc=free, laptop=full), bfu)
-    assert M.hint(dict(pc=full, laptop={**free, "empty": True}), bfu) == M.hint(dict(pc=full, laptop={**free, "game": 1}), bfu) == M.hint(dict(pc=full, laptop="asleep"), bfu) == ""
-    assert M.hint(dict(pc=full, laptop={**free, "runs": [run("c", "waits")]}), bfu) == "" and M.hint(dict(pc=full, laptop={**free, "runs": [run("old", "trains", halted=True)]}), bfu)  # halted for days
-    one = dict(empty=False, runs=[run("a", "trains"), run("a", "waits")], plans=pl("a"))
-    assert M.hint(dict(pc=one, laptop=free), bfu) == ""  # the whole plan would go, and the PC would stand still instead
+def report(*plans, runs=(), **k):
+    return dict(empty=False, plans=list(plans), runs=list(runs), **k)
+
+
+def waiting(name, kind, *todo, trains=False, **k):
+    """A plan as bfu_there.report gives it, with so many million steps left for each of its runs"""
+    now = {f"{name}{i}": dict(size=20_000_000, step=20_000_000 - int(n * 1e6), state="trains" if trains else "waits") for i, n in enumerate(todo)}
+    return {**dict(name=name, kind=kind, envs=384, alive=True, state="runs", steps=20_000_000, size=20_000_000, stop_at=None, keep_best_at=None, keep_best=None, now=now, runs={x: {} for x in now}), **k}
+
+
+def test_how_long_the_rest_takes():
+    r = M.RATE["pc"]["1x"]
+    assert M.takes("pc", []) == 0 and M.takes("pc", [(6e6, "1x")]) == pytest.approx(6e6 / r[0]) and M.takes("pc", [(6e6, "1x")] * 2) == pytest.approx(6e6 / r[1])
+    assert M.takes("pc", [(6e6, "1x")] * 3) == pytest.approx(6e6 / r[1] + 6e6 / r[0])
+    assert M.takes("pc", [(6e6, "4x")] * 2) == pytest.approx(2 * 6e6 / M.RATE["pc"]["4x"][0])  # one after the other on the PC's card
+    assert M.takes("laptop", [(6e6, "4x")] * 2) == pytest.approx(6e6 / M.RATE["laptop"]["4x"][1])
+    assert M.takes("pc", [(6e6, "4x"), (6e6, "4x"), (6e6, "1x")]) < M.takes("pc", [(6e6, "4x")] * 2) + 6e6 / r[0]  # the small one goes beside a big one
+
+
+def test_what_a_plan_has_still_to_train():
+    """The case of 2027-01-01: after the pick the rest of the chosen ones was counted twice"""
+    p = waiting("SQ", "4x256", 17, 17, keep_best_at=3_000_000, keep_best=2)
+    p["now"]["cut"], p["runs"]["cut"] = dict(size=3_000_000, step=3_000_000, state="cut"), dict(size=3_000_000)
+    assert M.left(p) == [(17_000_000, "4x256")] * 2
+    before = {**p, "now": {x: dict(size=3_000_000, step=0, state="waits") for x in "abc"}, "runs": {x: dict(size=3_000_000) for x in "abc"}}
+    assert M.left(before) == [(3_000_000, "4x256")] * 3 + [(17_000_000, "4x256")] * 2
+    assert M.left({**before, "now": None}) == M.left(before)  # as `bfu start` asks, before anything runs
+
+
+def test_status_says_which_plan_goes_over():
+    sh, sq = waiting("smallbatch2", "4x512", 11.1, 11.9, trains=True), waiting("smallbatch4", "4x256", 17, 17)
+    full, free = report(sh, sq), report()
+    assert "the laptop has room" in (x := M.hint(dict(pc=full, laptop=free), bfu)) and "bfu move smallbatch2 " in x  # not the one that waits: the PC is the faster one for it
+    for r in ({**free, "empty": True}, {**free, "game": ["Allen"]}, "asleep", report(waiting("c", "1x", 20, 20, trains=True))):
+        assert M.hint(dict(pc=full, laptop=r), bfu) == ""
+    assert M.hint(dict(pc=report(sh), laptop=free), bfu) == ""  # both of it train: nothing waits
+    assert M.hint(dict(pc=report({**sh, "state": "scores"}, {**sq, "state": "trial"}), laptop=free), bfu) == ""  # what cannot move now
+    assert M.hint(dict(pc=report(waiting("a", "1x", 1, 1, trains=True), waiting("b", "1x", 1)), laptop=free), bfu) == ""  # minutes only
+    big = waiting("b", "4x", 20, 20, envs=1536)
+    assert M.hint(dict(pc=free, laptop=report(waiting("a", "4x", 20, 20, trains=True, envs=1536), big)), bfu) == ""  # too many games for the PC
+    assert "bfu move" in M.hint(dict(pc=free, laptop=report(waiting("a", "4x", 20, 20, trains=True), {**big, "envs": 384})), bfu)
+    old = dict(name="old", folder="bfu-dq", state="trains", step=1, total=20_000_000, halted=True)
+    assert M.hint(dict(pc=full, laptop=report(runs=[old])), bfu)  # halted by hand: that place is free
+
+
+def test_start_says_when_the_other_machine_is_sooner():
+    new = dict(where="pc", steps=20_000_000, stop_at=None, keep_best_at=None, keep_best=None, kind="1x", envs=384, runs={"a": {}, "b": {}})
+    full, free = report(waiting("x", "1x", 20, 20, trains=True)), report()
+    assert "on the laptop" in M.sooner(new, dict(pc=full, laptop=free), bfu) and M.sooner(new, dict(pc=free, laptop=full), bfu) == M.sooner(new, dict(pc=free, laptop=free), bfu) == M.sooner(new, dict(pc=full, laptop="asleep"), bfu) == ""
+    assert M.sooner({**new, "where": "laptop", "envs": 1536}, dict(pc=free, laptop=full), bfu) == ""
+
+
+def test_the_kind_of_a_plan_comes_from_its_settings():
+    import bfu_there
+    k = lambda args=(), **env: bfu_there.size_of(dict(runs=dict(a=dict(env=env, args=list(args)))))
+    big = ["--arch", "768", "64", "128", "2"]
+    assert k() == dict(kind="1x", envs=384) and k(big) == dict(kind="4x", envs=384) and k(big, MB=512, ENVS=192) == dict(kind="4x512", envs=192) and k(big, MB="256", ENVS="96") == dict(kind="4x256", envs=96)
+    assert bfu_there.size_of({}) == {} and k(MB=256)["kind"] == "1x"

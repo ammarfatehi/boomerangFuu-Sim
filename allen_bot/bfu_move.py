@@ -1,5 +1,5 @@
 """`bfu move PLAN [pc|laptop]`: a plan that waits on a full machine goes on at the other one. Between Dec 31 and Jan 1 one of the two machines had nothing to do for 7 of 24 hours, while plans waited at
-the other (Speed 39).
+the other (D301).
 
 The code stays that of the plan, with the newest speedups; its runs, what was picked and its scores go along, and every unfinished run goes on from its last saved state (resume.pt, every million steps).
 As long as possible the old machine keeps working: first the other one gets the code and the nets, and the files that exist. Only then the plan stops here, what changed since is copied, and it goes on
@@ -133,7 +133,7 @@ def move(a, B) -> int:
     if bad := S.bring(to, far, B, say):
         raise B.Bad(f"{bad[0]} could not get the newest speedups there, nothing was stopped")
     live = [x["name"] for x in B.there(m, "report")["runs"] if x["folder"] == f"bfu-{a.plan}" and x["state"] == "trains" and x["name"] in plan["runs"]]
-    if live:  # a run saves its state every million steps: right after that nothing is lost
+    if live:  # a run saves its state every million steps. Two do it at different times: what the first does until the second has saved, it does again (829,440 steps of SH_1 in the first real move)
         say(f"waits until {' and '.join(live)} saved {'its' if len(live) == 1 else 'their'} state, 5 minutes at most")
         was, end, left = sums(m, folder, B), time.time() + 300, {f"runs/xs/{n}/resume.pt" for n in live}
         while left and time.time() < end:
@@ -166,16 +166,89 @@ def move(a, B) -> int:
     return B.until_trains(new, to, a.minutes, say)
 
 
+# steps/s of one training: alone on the machine, and beside another one. Whole league, code of Speed 37 and 38, 2027-01-01. Each number says where it is from; a guess is called one.
+# 1x: our usual net; 4x: the flagships' net; 4x512 and 4x256: that one with minibatches of 512 and 256. Two usual 4x never train at once on the PC (trainq.wide): there the second number is beside a 1x.
+RATE = {"pc": {"1x": (6400, 6500),  # real runs, middle of 5-minute pieces; alone no faster than beside another
+               "4x": (7800, 4200),  # short test; real runs beside a 1x
+               "4x512": (5300, 4200),  # a guess between its neighbours; real runs, two at once
+               "4x256": (3300, 2700)},  # real runs
+        "laptop": {"1x": (6700, 5800),  # real runs
+                   "4x": (5400, 4000),  # real runs
+                   "4x512": (3360, 2570),  # short test; real runs
+                   "4x256": (2250, 1700)}}  # short tests
+MOVING = 240  # s: what a move costs
+WORTH = 15  # min that it has to gain
+
+
+def takes(m: str, runs: list[tuple[float, str]]) -> float:
+    """s until these runs, (steps left, kind), are through on machine m, two at a time in this order"""
+    t, now, wait = 0.0, [], list(runs)
+    while now or wait:
+        while wait and len(now) < 2:
+            beside = lambda k: not (m == "pc" and now and k[:2] == now[0][1][:2] == "4x" and "4x" in (k, now[0][1]))
+            i = next((i for i, (_, k) in enumerate(wait) if beside(k)), None)
+            if i is None:
+                break
+            now.append(wait.pop(i))
+        v = [RATE[m][k][len(now) - 1] for _, k in now]
+        dt = min(n / x for (n, _), x in zip(now, v))
+        t += dt
+        now = [(n - x * dt, k) for (n, k), x in zip(now, v) if n - x * dt > 1]
+    return t
+
+
+def left(p: dict) -> list[tuple[float, str]]:
+    """What a plan of a report (or a new one) has still to train, in its order"""
+    kind, runs = p.get("kind") or "1x", p.get("now")
+    if runs is None:
+        size, out = p.get("stop_at") or p["steps"], []
+        todo = [p.get("keep_best_at") or size] * len(p["runs"])
+    else:
+        go = sorted((x for x in runs.values() if x["state"] in ("trains", "waits")), key=lambda x: x["state"] != "trains")
+        todo, size = [max(0, x["size"] - x["step"]) for x in go], p["size"]
+    if (at := p.get("keep_best_at")) and (runs is None or all(r.get("size") for r in p["runs"].values())):  # the best of them still have the rest of their way before them
+        todo += [max(0, size - at)] * (p.get("keep_best") or 1)
+    return [(n, kind) for n in todo if n > 0]
+
+
+def line_of(r: dict) -> list[tuple[float, str]]:
+    """All that one machine has still to train: what trains first"""
+    plans = [left(p) for p in r["plans"] if p["alive"]]
+    ours = {f"bfu-{p['name']}" for p in r["plans"] if p["alive"]}
+    alone = [(max(0, x["total"] - x["step"]), "1x") for x in r["runs"] if x["folder"] not in ours and not x.get("halted") and x["total"] > x["step"]]
+    return alone + [x for p in plans for x in p]
+
+
+def ready(r) -> bool:
+    return isinstance(r, dict) and not r["empty"] and not r.get("game")
+
+
 def hint(R: dict, B) -> str:
-    """For `bfu status`: does a machine stand still while a plan waits at the other?"""
-    for m, o in ((m, o) for m in B.MACHINES for o in B.MACHINES if m != o):
+    """For `bfu status`: does a machine have room while plans wait at the other, and which of them should go over?"""
+    best = (0.0, "")
+    for m in B.MACHINES:
+        o = B.MACHINES[m == "pc"]
         r, x = R.get(m), R.get(o)
-        busy = lambda r: [y for y in r["runs"] if not (y.get("halted") and time.time() - y["since"] > 86400)]  # halted for days: on purpose
-        if not isinstance(r, dict) or not isinstance(x, dict) or r["empty"] or r.get("game") or busy(r) or any(p["alive"] for p in r["plans"]):
+        if not ready(r) or not isinstance(x, dict):
             continue
-        full = {y["folder"] for y in x["runs"] if y["state"] == "trains"}
-        wait = {y["folder"] for y in x["runs"] if y["state"] != "trains"}
-        for p in sorted((p for p in x["plans"] if p["alive"] and p["state"] == "runs" and f"bfu-{p['name']}" in wait), key=lambda p: f"bfu-{p['name']}" in full):
-            if len(full | {f"bfu-{p['name']}"}) > 1:  # the other keeps something to do
-                return f"the {m} has nothing to do, and {p['name']} waits on the {o}: bfu move {p['name']}"
-    return ""
+        here, there = line_of(r), line_of(x)
+        if len(here) > 1 or len(there) < 3:  # both places taken, or nobody waits
+            continue
+        now = max(takes(m, here), takes(o, there))
+        for p in x["plans"]:
+            if not p["alive"] or p["state"] != "runs" or not left(p) or m == "pc" and p.get("envs", 0) > 768:
+                continue
+            rest = line_of({**x, "plans": [y for y in x["plans"] if y is not p], "runs": [y for y in x["runs"] if y["folder"] != f"bfu-{p['name']}"]})
+            then = max(takes(m, here + left(p)) + MOVING, takes(o, rest))
+            best = max(best, (now - then, f"the {m} has room, the {o} has more than it can train: with  bfu move {p['name']}  all would be trained in about {then / 60:.0f} min instead of {now / 60:.0f}"))
+    return best[1] if best[0] > WORTH * 60 else ""
+
+
+def sooner(plan: dict, R: dict, B) -> str:
+    """For `bfu start`: would this plan be through much earlier on the other machine?"""
+    m = plan["where"]
+    o = B.MACHINES[m == "pc"]
+    if not ready(R.get(o)) or not ready(R.get(m)) or o == "pc" and plan.get("envs", 0) > 768:
+        return ""
+    here, there = (takes(x, line_of(R[x]) + left({**plan, "now": None})) for x in (m, o))
+    return f"on the {o} this plan would be trained in about {there / 60:.0f} min, here in {here / 60:.0f}" if here - there > WORTH * 60 else ""

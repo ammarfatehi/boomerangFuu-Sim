@@ -7224,5 +7224,25 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 | SQ_1 alone, and two of them together | 3,300 to 3,900 | 5,260 |
 
 In the last line only one of the two had the lanes.
+**In real runs, at 10:34 after the delivery:** SQ_2 2,453 and SH_1 3,571, 6,024 steps/s together with a check beside them (SQ_2 alone 3,837 just before); card 6.6 of 10 GB, 2.0 GB of memory free. SH_1 and SH_3 together later: 8,300 to 8,400.
+**Corrected:** the 4,400 steps/s of a flagship alone on the laptop was too low. F3G_2 made 5,412 there (its last 400 updates, alone), so 20M are about 62 minutes, not 76.
 **The same?** `test_cardplay.py::test_side_by_side_says_the_same`: 200 decisions of twelve nets of five kinds, with lanes and without: all numbers and all memories are the same bits, also when a recording is made anew.
 **Looked at, nothing to gain:** building the Rust code with a recorded profile (PGO): same bits, 4 to 9% less time for league play on the laptop, nothing on the PC. One pool of memory for both groups' recordings: .04 GB.
+
+
+## D301 (2027-01-01): bfu move: a plan that waits goes on at the other machine, and bfu status says when that is worth it
+**What took the time:** waiting at the wrong machine. In the 24 hours before, the PC trained nothing for 7.1 and the laptop for 4.6, and both had two trainings at once for only 7.8. A plan was nailed to the machine it was started on: at 11:25 two flagships waited on the PC for an hour while the laptop had nothing left to train.
+**Now:**
+1. `bfu move PLAN [pc|laptop]`: the other machine gets the plan's code with the newest speedups, the nets and all files while the old one still trains. Then it waits until every run that trains saved its state (every million steps, 5 minutes at most), stops the plan, copies what changed, compares all files by their sums, and the runs go on from `resume.pt`. If anything breaks after the stop, it goes on where it was.
+2. `bfu status` says ROOM when a machine has a place free and the other more than it can train, which plan should go over and the minutes saved; `bfu start` says when the other machine would be done sooner. Worked out from a table of speeds (`bfu_move.RATE`, each number with its source, guesses are called so), only from 15 minutes on.
+**It is the whole plan that moves,** so the arms of a comparison stay on one machine.
+**Does a run go on properly on the other kind of chip?** SH_2 (4x net, trained on the PC's card to 3.0M, not one of the picked) went on for 90,000 steps on the laptop: wins .71 -> .67, KL .012 -> .011, entropy .31 -> .29, explained variance .95 -> .91, learning rate the same. Short, and one run: it shows that nothing breaks, not that the end is equally strong.
+**Tried for real:** a plan with two tiny runs PC -> laptop in the line (trained there after 59 s) and laptop -> PC in the middle of training (136 s). The way back showed a mistake: it waited for the first run that saved, not for both, and the second would have begun anew. Fixed.
+**The first real one:** AURORA moved smallbatch2 (SH_1, SH_3) PC -> laptop at about 11:31, both in the middle of training, and smallbatch4 began on the PC at once. Both went on from 9,000,960 steps. Means of the .6M steps before on the PC, and of what came after on the laptop until 9.8M:
+| | wins in training | KL | entropy | explained variance |
+|---|---|---|---|---|
+| SH_1 | .748 -> .733 | .0103 -> .0109 | .242 -> .223 | .958 -> .953 |
+| SH_3 | .750 -> .771 | .0119 -> .0108 | .253 -> .258 | .950 -> .953 |
+
+**What it costs:** the two save at different times. SH_1 was at 9,830,400 when it was stopped and did 829,440 steps again, 3.5 minutes of its training; SH_3 9,216. A run that saves when it is asked to would lose nothing: next.
+**What it gains here:** at 11:36 the laptop has SH_1 and SH_3 at 2,575 steps/s each (done about 12:44), the PC SQ_2 and SQ_3 at 2,680 (done about 13:19). Without the move SQ would have begun at about 12:15 and, at the same speed, ended at about 14:00: some 40 minutes later (ANALYSIS: from the speeds, the runs are not through yet).

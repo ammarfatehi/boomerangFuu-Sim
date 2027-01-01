@@ -10,6 +10,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | train something, or compare two settings | write a plan (below), `bfu start plans/NAME.toml` |
 | hear when it is done or broken | `bfu wait NAME` in the background |
 | end it early | `bfu stop NAME` |
+| let a plan that waits go on at the other machine | `bfu move NAME`, when `bfu status` says ROOM: it works out which plan to move and the time saved. `--check` only looks. Code, nets, runs and saved states go along; start `bfu wait NAME` again afterwards |
 | end obviously bad runs early | nothing: `bfu start` watches every run and cuts them, `bfu status` says why. `cut = false` in the plan turns it off; `python -m allen_bot.curvewatch RUN_DIR` asks about one run |
 | know whether it is better | `bfu judge NAME` |
 | tell Allen what came out | `bfu result NAME good\|bad\|unclear "one or two plain sentences"`: on the page he looks at. Every finished job needs it; NAME/ARM for a meta bot (`metas = true` in the plan) |
