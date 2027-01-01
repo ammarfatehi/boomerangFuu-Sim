@@ -263,6 +263,7 @@ def report(hours: float = 24) -> dict:
             r["total"] = min(total or 10**12, int(stop.group(1)) if stop else 10**12) % 10**12
             if r["quiet"] > STUCK:
                 r["sps"] = 0
+            r["hung"] = re.findall(r"^\S+ (\d+:\d+):\d+ HUNG", "\n".join(x for x in tail(d / "hung.txt", 20000).splitlines()), re.M)  # awake.py started it again at these times
             if tree := below(pid, ps):
                 r["gb"] = 0 if MAC else round(q.taken(pid, ps), 1)
             r["halted"] = any(ps[p][2].startswith(q.PAUSED) for p in (pid, *tree) if p in ps and "train_ppo" in ps[p][2])

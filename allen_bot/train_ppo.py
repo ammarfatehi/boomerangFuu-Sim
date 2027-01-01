@@ -25,7 +25,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from allen_bot import speedups
+from allen_bot import awake, speedups
 from allen_bot.cardplay import foes_too, plays as card_plays
 from allen_bot.graphed import Later, Steps, Taped, fused, set_lr, wanted
 from allen_bot.env import ACTION_NVEC, OBS_DIM_V2, PACE, PACE_SLOTS, AllenVecEnv
@@ -1262,6 +1262,8 @@ def main() -> None:
     resume_path = out / "resume.pt"
     next_resume = args.resume_every_steps if args.resume_every_steps > 0 else float("inf")
 
+    watch = awake.Watch(out)
+
     def _save_resume() -> None:
         tmp = resume_path.with_suffix(".pt.tmp")
         torch.save({"policy": policy.state_dict(), "actor_opt": actor_opt.state_dict(),
@@ -1275,6 +1277,7 @@ def main() -> None:
                     "pool_ticks": (list(pool.avg_ticks), list(pool.n_timed)) if pool is not None else None,
                     "recent": (recent, recent_opp, recent_mid, mid_ticks, all_ticks)}, tmp)
         tmp.replace(resume_path)  # atomic: a crash mid-write never corrupts the last good resume point
+        watch.was_saved(global_step)
 
     if not args.no_resume and resume_path.exists():
         rs = torch.load(resume_path, map_location=device, weights_only=False)
@@ -1296,6 +1299,7 @@ def main() -> None:
             pool.carry_slip(rs.get("pool_slip"))
             if hasattr(env, "sync_pool"):
                 env.sync_pool()
+        watch.was_saved(global_step)
         print(f"resume: continuing {out} from step {global_step} (update {update})", flush=True)
         if (out / "metrics.jsonl").exists():  # what was played after the last resume point is played again: its lines would count twice
             lines = (out / "metrics.jsonl").read_text().splitlines(keepends=True)
@@ -1344,6 +1348,7 @@ def main() -> None:
     with open(out / "metrics.jsonl", "a" if global_step > 0 else "w") as log_f:  # a fresh run never appends to an old one
         while global_step < min(args.total, args.stop_at or args.total):
             update += 1
+            watch.beat(global_step)
             frac = global_step / max(args.total, 1)
             if args.press_min > 0 and frac >= args.press_min_until and policy.press_c > 0:  # D170
                 policy.set_options(press_min=0.0)
@@ -1580,7 +1585,8 @@ def main() -> None:
                 rated=(rated, args.rewind_coef) if rated is not None else None,
             )
             after = upd_stats.pop("later", None)
-            if after is not None and (global_step >= min(args.total, args.stop_at or args.total, next_save, next_resume) or evals_on and global_step >= next_eval):
+            save_now = watch.asked()
+            if after is not None and (save_now or global_step >= min(args.total, args.stop_at or args.total, next_save, next_resume) or evals_on and global_step >= next_eval):
                 upd_stats.update(after.finish())  # the critic is saved or used now
                 after = None
             upd_stats["teach_coef"] = teach_coef
@@ -1654,6 +1660,7 @@ def main() -> None:
                 policy.eval()
                 for opp in ("aimbot", "chaser"):
                     for greedy in (False, True):
+                        watch.beat(global_step)
                         ev_res = evaluate_vs(
                             policy, device, opp, envs=args.eval_envs, ticks=args.eval_ticks,
                             frame_skip=args.frame_skip, greedy=greedy
@@ -1686,8 +1693,11 @@ def main() -> None:
 
             if global_step >= next_resume:
                 next_resume += args.resume_every_steps
+                save_now = True
+            if save_now:
                 _save_resume()
 
+    watch.rest()
     if saver is not None:
         saver.close()
     torch.save(_policy_sd(), out / "final.pt")

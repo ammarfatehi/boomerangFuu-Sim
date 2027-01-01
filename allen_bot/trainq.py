@@ -43,6 +43,7 @@ SPARE = 0.5  # GB of memory that a check leaves
 BUSY = 7  # processes of a training: 6 workers and the trainer
 OVER = 1.0  # GB of memory and swap that have to stay free
 CARD, WIDE, ROW = 8.0, 2.2, 0.0033  # GB of the desktop's card for all 4x nets (10, less Windows and a margin), what one takes, and each row of its minibatches: 1,024 of them 5.6 GB, 256 3.0 (2027-01-01)
+SMALL, FULL = 2.2, 9.0  # GB of that card: one training with a smaller net (1.96 to 2.5 seen), and all that is on it, trials too. Above it the card loses a job now and then, and who waits for that one hangs (D304)
 GAMES, GAME = 384, 0.0005  # GB a game beyond these: 1,536 of them took .5 GB more in the trainer (TRY_BIG_1, which the kernel killed on 2026-12-31)
 SHARES = 0.19  # GB a worker holds by itself where all are copies of one process (cores.crew): 6 workers and 14 bots 3.2 GB in all instead of 4.4 (Speed 12)
 TRAINER, WORKER, NET, GONE = 1.85, 0.38, 0.0103, 0.0007  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers); a net whose weights were let go
@@ -128,6 +129,15 @@ def on_card(t: dict, ps: dict) -> float:
     """What the net of a ticket takes there. The tickets of older copies of this file only say that it is a 4x one: their command says the rest"""
     w = t.get("wide") or 0
     return max((wide(c.split()) for c in cmds(t["pid"], ps) if "--minibatch-size" in c), default=0) or round(WIDE + ROW * 1024, 1) if w is True else w
+
+
+def has_room(me: dict, run: list[dict], ps: dict) -> bool:
+    """Is there room for it on the desktop's card beside these? A trial takes as much as its training: of 6 trials that made it too full, two ended with a job that the card lost; of 130 others none (D304)"""
+    if sys.platform != "linux" or not run:
+        return True
+    gb = lambda t: on_card(t, ps) or SMALL
+    big = [gb(t) for t in run if t.get("wide")]
+    return gb(me) + sum(map(gb, run)) <= FULL and not (me.get("wide") and big and gb(me) + sum(big) > CARD)
 
 
 def own_args() -> list[str]:
@@ -255,12 +265,9 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
         return 0, "running: " + ", ".join([t["name"] for t in run] + [x[2] for x in other])
     if not trial and (big := [t["name"] for t in run if t["total"] > TRIAL and (me.get("whole") or t.get("whole"))] + [x[2] for x in other if me.get("whole")]):
         return 0, f"running: {', '.join(big)}, and one of the two needs the machine for itself"
-    if not trial and (big := [t["name"] for t in run if t["total"] > TRIAL and t.get("wide")]):
-        full = sum(on_card(t, ps) for t in run if t["total"] > TRIAL)
-        fits = lambda t: not t.get("wide") or full + on_card(t, ps) <= CARD
-        if not fits(me):
-            return 0, f"running: {', '.join(big)}, and two nets of this size do not fit on the card"
-        wait = [t for t in wait if t["total"] <= TRIAL or fits(t)]  # a smaller one goes past them
+    if not has_room(me, run, ps):
+        return 0, f"running: {', '.join(t['name'] for t in run)}, and beside them it does not fit on the card"
+    wait = [t for t in wait if has_room(t, run, ps)]  # a smaller one goes past them
     first = min(wait, key=lambda t: (t["total"] > TRIAL, not t["first"], sum(r["folder"] == t["folder"] for r in run), t["t"]))
     if first["pid"] != me["pid"]:
         return 0, f"{first['name']} is next"

@@ -143,7 +143,7 @@ For this to work a speedup is ONE commit on policy/allen/rl that leaves the resu
     "move": """bfu move PLAN [pc|laptop] [--check]
 
 For a plan that waits while the other machine has nothing to do. Its code, nets, runs and scores go along, and each run goes on from its last saved state. The old machine keeps working on it until all is
-copied; if something breaks on the way, it goes on where it was. Takes 2 to 6 minutes, and a run that trains may do up to a million steps again (it goes on from what it saved last). The whole plan moves, so a comparison stays on one machine.
+copied; if something breaks on the way, it goes on where it was. Takes 2 to 6 minutes, and a run that trains is asked to save first (one that began before Speed 39 does up to a million steps again). The whole plan moves, so a comparison stays on one machine.
 Afterwards start `bfu wait PLAN` again: the one that ran says the plan was stopped. --check: only says whether it can move.""",
     "test": """bfu test [NAME ...] [-k EXPR] [--all] [--full] [--on laptop|pc]
 bfu run SCRIPT.py [ARG ...] [--on laptop|pc]
@@ -613,7 +613,8 @@ def line(x: dict) -> str:
     s = f"{x['name']} {x['state']}"
     if x["state"] == "trains":
         s = f"{x['name']} " + ("is HALTED" if x.get("halted") else "trains") + (f", {x['step'] / 1e6:.2f} of {x['total'] / 1e6:g}M, {x['sps']:,}/s" if x["step"] else ", loading")
-    return s + (f", done {clock(x['ends'])}" if x.get("ends") and x["total"] else "") + (f" ({x['why']})" if x.get("why") else "")
+    hung = f", hung and went on by itself at {', '.join(x['hung'])}" if x.get("hung") else ""
+    return s + (f", done {clock(x['ends'])}" if x.get("ends") and x["total"] else "") + hung + (f" ({x['why']})" if x.get("why") else "")
 
 
 def show(m: str, r: dict, hours: float) -> str:

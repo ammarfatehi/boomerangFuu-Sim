@@ -12,7 +12,7 @@ import re
 import subprocess
 import time
 
-SKIP = "! -name 'preflight*' ! -name 'watch.log' ! -name '.going'"  # what nobody needs again
+SKIP = "! -name 'preflight*' ! -name 'watch.log' ! -name '.going' ! -name save_now"  # what nobody needs again
 LEFT = "LEFT"  # a folder with this file in it is an old or a half copy: the plan lives elsewhere
 
 
@@ -23,7 +23,7 @@ def argv(m: str, cmd: str) -> list[str]:
 def sums(m: str, folder: str, B) -> dict[str, tuple[int, str]]:
     """file -> its size and time of the last change, of all that goes along"""
     o = B.text(B.on(m, f"cd {folder} && for d in runs/xs out n nets; do [ -d $d ] && find $d -type f {SKIP}; done | tr '\\n' '\\0' | "
-                       "if stat -c %s . > /dev/null 2>&1; then xargs -0 stat -c '%s %Y %n'; else xargs -0 stat -f '%z %m %N'; fi", t=60))
+                       "if stat -c %s . > /dev/null 2>&1; then xargs -0 stat -c '%s %.9Y %n'; else xargs -0 stat -f '%z %Fm %N'; fi", t=60))
     return {x[2]: (int(x[0]), x[1]) for x in (l.split(" ", 2) for l in o.splitlines()) if len(x) == 3}
 
 
@@ -133,11 +133,12 @@ def move(a, B) -> int:
     if bad := S.bring(to, far, B, say):
         raise B.Bad(f"{bad[0]} could not get the newest speedups there, nothing was stopped")
     live = [x["name"] for x in B.there(m, "report")["runs"] if x["folder"] == f"bfu-{a.plan}" and x["state"] == "trains" and x["name"] in plan["runs"]]
-    if live:  # a run saves its state every million steps. Two do it at different times: what the first does until the second has saved, it does again (829,440 steps of SH_1 in the first real move)
-        say(f"waits until {' and '.join(live)} saved {'its' if len(live) == 1 else 'their'} state, 5 minutes at most")
+    if live:  # what a run did since it saved, it does again on the other side: 829,440 steps of SH_1 in the first real move, when it was only waited for the save of every million steps
+        say(f"asks {' and '.join(live)} to save {'its' if len(live) == 1 else 'their'} state now; one that began before Speed 39 does not hear it and saves every million steps: 5 minutes at most")
         was, end, left = sums(m, folder, B), time.time() + 300, {f"runs/xs/{n}/resume.pt" for n in live}
+        B.on(m, f"cd {folder} && touch {' '.join(f'runs/xs/{n}/save_now' for n in live)}")
         while left and time.time() < end:
-            time.sleep(5)
+            time.sleep(1)
             now = sums(m, folder, B)
             left = {f for f in left if now.get(f) == was.get(f)}
     say(B.there(m, "stop", a.plan))
@@ -220,7 +221,7 @@ def line_of(r: dict) -> list[tuple[float, str]]:
 
 
 def ready(r) -> bool:
-    return isinstance(r, dict) and not r["empty"] and not r.get("game")
+    return isinstance(r, dict) and not r.get("empty") and not r.get("game")
 
 
 def hint(R: dict, B) -> str:

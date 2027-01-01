@@ -59,10 +59,25 @@ def test_two_wide_nets_do_not_share_the_card(monkeypatch):
     monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False)
     monkeypatch.setattr(q.sys, "platform", "linux"); assert q.wide(["--arch", "768", "64", "128", "2"]) and not q.wide(["--arch", "256", "64", "128", "2"]) and not q.wide(["--envs", "384"])
     monkeypatch.setattr(q.sys, "platform", "darwin"); assert not q.wide(["--arch", "768", "64", "128", "2"])
+    monkeypatch.setattr(q.sys, "platform", "linux")
     w = lambda *a, **k: {**ticket(*a, **k), "wide": True}
     assert nexts([w(9, "run"), w(1)]) == [] and "fit on the card" in q.turn(w(1), [w(9, "run"), w(1)], {}, 1000.0, (9.0, 3.0))[1]
     assert nexts([w(9, "run"), w(1, t=1), ticket(2, t=2)]) == [2] and nexts([ticket(9, "run"), w(1, t=1), ticket(2, t=2)]) == [1]
-    assert nexts([w(9, "run"), w(4, total=150_000)]) == [4] and nexts([w(4, "run", total=150_000), w(1)]) == [1]  # a trial is short
+    assert nexts([w(9, "run"), w(4, total=150_000)]) == [] == nexts([w(4, "run", total=150_000), w(1)])  # a trial is short, but it takes as much of the card (D304)
+
+
+def test_a_trial_needs_room_on_the_card_too(monkeypatch):
+    """D304: TRY_SAME_12 (minibatches of 1,024) went beside two flagships with 256, 11.6 GB on a card of 10; the card lost a job of SQ_3 as it ended"""
+    monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False); monkeypatch.setattr(q.sys, "platform", "linux")
+    w = lambda gb, *a, **k: {**ticket(*a, **k), "wide": gb}
+    two, tr = [w(3.0, 8, "run"), w(3.0, 9, "run")], dict(total=150_000)
+    assert nexts([*two, w(5.6, 4, **tr)]) == [] and "does not fit on the card" in q.turn(w(5.6, 4, **tr), [*two, w(5.6, 4, **tr)], {}, 1000.0, (9.0, 3.0))[1]
+    assert nexts([*two, ticket(4, **tr)]) == [4]  # one of a small net fits beside them
+    assert nexts([two[0], w(5.6, 4, **tr)]) == [] and nexts([w(5.6, 9, "run"), ticket(8, "run"), ticket(4, **tr)]) == []
+    assert nexts([ticket(9, "run"), w(5.6, 4, **tr), ticket(1, t=1)]) == [4]  # as soon as it fits it is the first
+    assert nexts([w(5.6, 9, "run"), w(5.6, 4, **tr), ticket(1, t=1)]) == [1]  # until then it keeps nobody waiting who does
+    assert nexts([ticket(8, "run"), ticket(9, "run"), ticket(4, **tr)]) == [4] and nexts([w(q.CARD, 4, **tr)]) == [4]
+    monkeypatch.setattr(q.sys, "platform", "darwin"); assert nexts([ticket(8, "run"), ticket(9, "run"), ticket(4, **tr)]) == [4]
 
 
 def test_two_wide_nets_with_small_batches_share_the_card(monkeypatch):

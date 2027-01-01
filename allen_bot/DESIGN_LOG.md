@@ -7288,6 +7288,41 @@ Fewest: MK_push 76, RR_1 104, MMCO 109. Most in the league: flag4x 943. Flagship
 **Papers (read):** AlphaStar, Nature 2019: 35% of a main agent's games against itself, 50% by win rates against all past players, 15% against the ones it "can no longer beat" and old exploiters; if there are none, that time goes back to self-play. OpenAI Five: 20% of the games against old versions, more often against those that still win, expressly against forgetting. Prioritized Level Replay adds a share for what was not played for long. None sets a fixed number of games for each opponent.
 **So:** no fixed minimum for each bot (ANALYSIS, medium: most league bots are near enough to each other that training on some keeps the others). A minimum belongs to bots that play differently. `long40` shows whether 20M without them changes this (mark 4 there). If bots slip: a share for those whose win rate fell from its own best, as in AlphaStar, instead of a fixed count.
 
+
+## Speed 39 (2027-01-01): a training whose card never answers goes on by itself, and one that is asked saves at once
+**What took the time:** trainings that stand still and look busy. SQ_3 stood at 7.29M from 11:58:34: the main thread at full load in `torch.cuda.synchronize` (`cardplay.Card.answer`), six workers waiting for it, two flagships in the line behind it. The driver had written event 153, "Error occurred on GPUID: 700", into the Windows log at 11:58:35. The same event stands there at 00:43:49 of the same night (RS_2, D294: it hung, was stopped by hand and began again from nothing at 00:52) and on December 31 at 07:20 (whom that one hit, if anybody, was not looked for): three in 29 hours, and no other since December 27, where that log begins. CUDA does not tell the program; it waits for ever. The run beside it goes on. Two of the three came before Speed 38, so its lanes are not the reason.
+**Why the card loses a job: not known.** Linux on the PC was short of memory (swap full, the kernel found no 512 KB in one piece several times that night), and the card is reached over the same channel, but no such message stands right before the night's event. ANALYSIS, low.
+**Now:** `awake.py`.
+1. A second thread counts seconds since the last update. After 150 it writes where the training stands into `hung.txt` and `train.log`, ends the workers and starts the training anew in the same process (exec), from its last saved state. Its number, its place in the line and everybody who waits for it stay as they are; `bfu status` says "hung and went on by itself at 11:58". Nothing saved yet: from nothing. Three times at the same saved state without getting further: it ends with code 70.
+2. It counts its own naps, not the clock: a training that was halted (Allen's game, the battery) or slept did not hang. Of 295,132 updates on the PC in 72 hours two took longer than 77 s: 508 (all of Linux hung) and 232.
+3. Who puts a file `save_now` into the folder of a run gets its state saved after the update under way. `bfu move` asks like that instead of waiting for the next million: in the first real move it waited 4 minutes, and SH_1 did 829,440 steps again.
+4. `preflight watch` reads the numbers anew when their file got shorter; before, it stopped over half a line.
+**What it saves:** a hang costs 150 s, 40 s of loading and what was done since the last save (half a million steps on average), if somebody looks or not. Before: until a session saw it (`bfu wait` speaks up after 5 minutes), and all that time it kept a place for itself. `ALLEN_HANG_S=0`: as before.
+**Proof** (settings of T_SMCO_1 and of a run of gen2try2, 34 updates, a save every 12; the answer of the card made to stand still in update 20):
+| | desktop's card | laptop |
+|---|---|---|
+| hung: notices it, goes on from update 12, ends with 0, every update in the numbers once | yes | yes |
+| memory on the card: hung, after the new start, at the end | 2,161, 15, 2,177 MB | |
+| asked to save in update 20: the finished net against one that was not asked | cannot tell, see below | the same bits |
+| seconds for a run that does not hang, with the thread | 57 | 56 |
+
+On the desktop two runs with nothing changed differ already (largest gap of a weight .10; asked against not asked .07). `test_awake.py` does all of it with tiny trainings on the processor, the same bits included.
+**Not shown:** a card that really lost a job; here the program was made to wait. That ending such a process frees the card was seen on RS_2 and SQ_3 by hand.
+
+
+## D304 (2027-01-01): the PC's card loses jobs when a trial overfills it: trials count on the card
+**Found by the main session:** when SQ_3 hung (Speed 39), the short trial of SAME_12 (4x net, minibatches of 1,024) was running beside the two flagships. It ended at 11:58:38; the driver's error is from 11:58:35.
+**Checked:** all 136 trials of the last 45 hours on the PC, with what trained beside them and what each takes on the card (4x net 2.2 GB and .0033 for each row of its minibatches, smaller net 2.2; the card has 10 GB, Windows uses some of it).
+| trials | how many | a driver error while they ended |
+|---|---|---|
+| all on the card together 9.3 GB or more | 6 | 2: SAME_12 (11.7 GB, SQ_3 hung), FWR_2 in the night (about 10 GB, error 25 s before its end, RS_2 hung) |
+| less | 130 | 0 |
+
+For FWR_2 the two beside it are taken from the plans' logs: RS_2's first try was overwritten when it began again. Two hits by luck among 6 of 136: about 1 in 500.
+**ANALYSIS, medium:** a card that is too full makes Windows move memory in and out, and as the trial lets go of its own, a job of a neighbour gets lost. Not proven, and not tried out on purpose: trainings were running. The third error (December 31, 07:20) had two small nets beside each other, 4.4 GB, no trial: another reason exists, and nobody was seen to hang from it.
+**The mistake was in the rule of Speed 38:** it counted what full trainings take on the card and let every trial pass.
+**Now (`trainq.has_room`):** everything counts, trials and small nets too, up to 9 GB; two 4x nets as before up to 8. A trial that does not fit waits for the first of the two to end and is then the first in the line; until then it keeps nobody waiting who fits. Its own runs could not have begun earlier either: they need the same room. So it costs the minutes of the trial, now after the wait and not during it.
+
 ## D303 (2027-01-01): Fixed shares of the time for four groups of opponents (`--pool-split`)
 **Allen** (row 215): "So should we have some training divide separation thing like we want 15% of it to be this, 30% to be this, something like that." Then, to the table below: "yeah build the four-way split now".
 | # | agreed in the chat | built |
