@@ -1,0 +1,51 @@
+name  = "strong"
+where = "laptop"
+title = "Flagship 3, more time on the strong bots"
+about = "Flagship 3 hardly played the new bots. Does it get stronger if it spends three quarters of its time on the strong ones?"
+why   = "D300: 6% of flagship 3's games were against Gen 2, and it beats them no better than flag2g, which never met them. F3G_2 goes on from 20M, whole state"
+idea  = 211
+steps = 25_000_000
+test  = ["--pool", "--pool-keep"]
+cut   = false
+score = false                       # D300: strangers, outside bots, league
+
+[pool]
+practice = 1
+
+[all]
+QUEUE_FIRST = 1
+RESUME = 1                          # F3G_2 at 20M, from bfu-flag3g
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --dash-right --nav-pay 0.25"
+
+[arms.SAME]
+title = "As before"
+seeds = [11, 12]
+args = "--pool-keep 7 0.5"
+[arms.SAME.pool]
+league = 1
+without = ["flag3g"]
+
+[arms.STRONG]
+title = "Three quarters of the time on strong bots"
+seeds = [11, 12]
+args = "--pool-keep 7 0.25"
+[arms.STRONG.pool]
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+"past:laptop:~/.bfu/league/flag2g.pt" = 1
+"past:laptop:~/.bfu/league/G2_BMFO.pt" = 1
+"past:laptop:~/.bfu/league/G2_CR_many.pt" = 1
+"past:laptop:~/.bfu/league/G2_DMCO.pt" = 1
+"past:laptop:~/.bfu/league/G2_DMFW.pt" = 1
+"past:laptop:~/.bfu/league/G2_GA_far.pt" = 1
+"past:laptop:~/.bfu/league/G2_MFCO.pt" = 1
+"past:laptop:~/.bfu/league/G2_SA_118.pt" = 1
+"past:laptop:~/.bfu/league/G2_SA_119.pt" = 1
+"past:laptop:~/.bfu/league/G2_SMCO.pt" = 1
+"past:laptop:~/.bfu/league/G2_ST_far.pt" = 1
+"past:laptop:~/.bfu/league/G2_WS_pat.pt" = 1
+"past:laptop:~/.bfu/league/G2_WT_far.pt" = 1
+"past:laptop:~/.bfu/league/G2_WT_near.pt" = 1

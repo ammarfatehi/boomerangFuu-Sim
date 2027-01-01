@@ -7183,3 +7183,27 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 3. Shown to be better or worse: 11 points at the strangers. Less is within the luck of two against two.
 4. The curve over the four sizes is shown; it says something only if the order is the same in both looks.
 **The quarter goes first:** if there is an effect, it is the biggest there. If it is out by 11 or more, the half still runs, as that is what was asked.
+
+## D300 (2027-01-01): More time on the strong bots: does that help flagship 3?
+**Flagship 3 first (`flag3g`, F3G_2, judged by the marks in D298): healthy, no stronger.** Wins in %, 480 rounds a pair at the three outside bots; the league column is the 72 of `lg2`, a draw half; both the mean of 18, 19 and 20M. The last column is the 13 Gen 2 bots, 48 rounds each, last net.
+| flagship | trained against | Ammar | Chiraag | Self-play A | mean | league of 72 | Gen 2 |
+|---|---|---|---|---|---|---|---|
+| F4X_1 | Gen 0 and part of Gen 1 | 85 | 77 | 67 | 76.4 | 74.2 | 58.9 |
+| F4X_3 | the same | 86 | 72 | 63 | 73.8 | 71.4 | 52.4 |
+| flag2g | + the rest of Gen 1 | 85 | 68 | 64 | 72.4 | 70.1 | 59.6 |
+| **F3G_2** | **+ Gen 2** | 85 | 66 | 63 | **71.3** | **70.6** | **61.9** |
+
+- Marks: 77 at the strangers missed (71.3), 55 straight against `flag2g` missed (52.8 over 480 rounds). Healthy (65.5). Against flag4x 39.3, against flag4xb 47.0. So no second copy. One run's luck is 5.5: this does not show that Gen 2 makes a flagship worse.
+- **It hardly learned the bots it trained with:** 61.9 against Gen 2, and `flag2g`, which never met them, 59.6.
+- **Why, counted in its train.log:** 82,080 games in 20M, 5,071 of them (6%) against Gen 2, about 390 a bot. By time: practice bots 50% (won 86%), the other 57 meta bots 30%, flagships 10%, Gen 2 10%. A Gen 2 bot itself had 5M against four nets. It was still gaining on them at the end (win rate 43, 47, 50, 53, 55 over the run).
+- ANALYSIS, medium: the league grows, the time does not. Every new bot takes its share from the other half, so adding 13 strong bots changes little of what the flagship sees. FWR (no half) put more time there, gained 2.7 on the league and lost 5.5 at strangers, both within luck.
+
+**Test, plan `strong`** (laptop): F3G_2 goes on from its whole saved state (net, optimisers, critic) from 20M to 25M, two copies each. Not with INIT: that start cost the control of `holdrec` 11 points (76.4 to 64.9, D297).
+- `SAME`: as before, the same 88 opponents, half of the time for the practice bots.
+- `STRONG`: a quarter for the practice bots, the rest for 18: the 13 of Gen 2 and the five big nets from nothing (flag_new, flag2, flag4x, flag4xb, flag2g), by win rates. Two things change together (share and list), on purpose: the idea is time on strong bots, from 20% to 75%.
+
+**Marks, before the runs.** Means of the last three saves. Luck from a trained net 2.2 a run, so 4.4 for two against two.
+1. Judges nobody here has met: FWR_2, FWR_3, RS_1, RS_3, and the three outside bots. Mean of the two looks: STRONG 4.4 or more above SAME, and neither look more than 2 under: **in**, a flagship ends with 5M against the strong ones. 
+2. STRONG above SAME in both looks, by less: "more likely good than bad", in (Allen takes small gains), and two more seeds.
+3. Under in the mean: out. Then time is not the reason, and the next question is whether these bots teach anything new (AURORA, D296: the flagships are nearly one opponent).
+4. Shown: Gen 2 (trained on, so no proof), the league of 72 (has SAME's own opponents), and both against F3G_2 at 20M.
