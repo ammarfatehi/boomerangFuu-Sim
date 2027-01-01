@@ -3,6 +3,7 @@ grouped bots. [...] if the win rates are different, then we should assume they'r
 
   bfu run allen_bot/twins.py play OUT.json SEED,SEED PROCS MATCHES                  everybody against everybody, each pair once (the rounds count for both), in two runs
   bfu run allen_bot/twins.py play OUT.json SEED,SEED PROCS MATCHES A,B,C X,Y,Z      only A, B and C, each against X, Y and Z
+                                        If OUT.json is there already it goes on from it, with the bots that it names, whatever the league has become
   python allen_bot/twins.py tell OUT.json STYLES.npz                                what comes out
 
 How far apart two bots are = the root of the mean square difference of their win rates (points, a draw half) over all the others. Luck alone would make that large, so the difference in run A is
@@ -29,6 +30,12 @@ def foes(n: int, i: int) -> list[int]:
     return [(i + k) % n for k in range(1, (n - 1) // 2 + 1)] + ([i + n // 2] if n % 2 == 0 and i < n // 2 else [])
 
 
+def left(jobs: list, run: dict, rows: list) -> list:
+    """The jobs whose games are not in rows yet"""
+    have = {(r["run"], r["a"]) for r in rows}
+    return [j for j in jobs if (run[j[3]], Path(j[0]).stem) not in have]
+
+
 def play(out: str, seeds: str, procs: int, matches: int = 8, bots: str = "", panel: str = "", steps: int = 1200) -> None:
     for k, v in dict(ALLEN_KEPT="1", ALLEN_RUST_BOTS="1", ALLEN_MENU_OPEN="0", OMP_NUM_THREADS="1").items():
         os.environ.setdefault(k, v)
@@ -36,11 +43,15 @@ def play(out: str, seeds: str, procs: int, matches: int = 8, bots: str = "", pan
     from allen_bot import boxes as B
     os.environ.setdefault("ALLEN_ARENAS", B.MAPS)
     from allen_bot.cores import CHECKS, crew
-    at, N, t = Path.home() / ".bfu/league", league(), time.time()
+    out = os.path.expanduser(out)
+    old = json.loads(Path(out).read_text()) if Path(out).exists() else dict(names=[], rows=[])
+    at, N, t, rows = Path.home() / ".bfu/league", old["names"] or league(), time.time(), old["rows"]
     who = {a: [x for x in panel.split(",") if x != a] for a in bots.split(",")} if bots else {n: [N[j] for j in foes(len(N), i)] for i, n in enumerate(N)}
     jobs = [(str(at / f"{a}.pt"), [f"past:{at}/{x}.pt" for x in f], int(s) + i, int(steps), matches) for s in seeds.split(",") for i, (a, f) in enumerate(who.items())]
     jobs, run = [(a, f, st, s, m) for a, f, s, st, m in jobs], {int(s) + i: k for k, s in enumerate(seeds.split(",")) for i in range(len(who))}
-    rows, out = [], os.path.expanduser(out)
+    assert not rows or old["names"] == list(who), f"{out} is about other bots"
+    jobs = left(jobs, run, rows)
+    print(f"{len(jobs)} parts to play, {sum(r['rounds'] for r in rows):,} rounds are there", flush=True)
     with crew(*CHECKS).Pool(procs) as p:
         for k, rs in enumerate(p.imap_unordered(B.play, jobs, chunksize=1), 1):
             rows += [dict(run=run[r["seed"]], a=Path(r["net"]).stem, b=Path(r["foe"]).stem, rounds=r["rounds"], won=r["won"], drawn=r["drawn"]) for r in rs]

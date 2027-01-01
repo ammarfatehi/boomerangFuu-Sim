@@ -37,3 +37,8 @@ def test_a_few_against_a_panel(tmp_path):
     (N, a), (_, b) = T.table(f, 0), T.table(f, 1)
     M, S = T.apart(a, b)
     assert N == ["A", "B"] and a.shape == (2, 4) and round(M[0, 1]) == 50 and round(S[0, 1]) == 50
+
+
+def test_goes_on():
+    jobs, run = [(f"/x/{a}.pt", [], 1200, s + i, 8) for s in (100, 200) for i, a in enumerate("AB")], {100: 0, 101: 0, 200: 1, 201: 1}
+    assert [j[3] for j in T.left(jobs, run, [dict(run=0, a="B"), dict(run=1, a="A")])] == [100, 201]
