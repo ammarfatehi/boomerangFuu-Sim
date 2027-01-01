@@ -1,0 +1,26 @@
+name  = "flag4xb"
+where = "pc"
+title = "4x flagship, its third copy trained on too"
+about = "The pick at 3M was close. The copy with the most wins trains on as well, so that bad luck with one copy is not taken for the size."
+why   = "D291: does size help? The rule took the copy with the fewest wins of three (56, 57, 61) for its 77% bounce and recall kills. F4X_3 goes on too, whatever F4X_1 scores"
+idea  = 200
+steps = 20_000_000
+more  = "one seed on purpose: F4X_3 of flag4x goes on from its resume.pt at 3M, so that the size is not judged by one copy"
+cut   = false
+
+[pool]
+league = 1
+without = ["flag2"]                 # the same 79 opponents as flag4x
+
+[all]
+QUEUE_FIRST = 1
+RESUME = 1                          # runs/xs/F4X_3 comes from the laptop, as it was at 3M
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.F4X]
+seeds = [3]
