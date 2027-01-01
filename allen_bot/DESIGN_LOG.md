@@ -6922,10 +6922,21 @@ The flagships share the first: the 4x flagship recalled once in 30 throws agains
 |---|---|---|
 | S_slash | slash few close open | box_slash_close_open .9, pace_few 1, pace_now .4 |
 | S_direct | direct few far open | box_direct_far_open .9, pace_few 1, pace_now .4 |
-| S_recall | recall few far open (the weapon and distance Gen 1 drifted to, but without its dashes) | box_recall_far_open .9, pace_few 1, pace_now .4 |
+| S_recall | recall few far open (the weapon and distance Gen 1 drifted to, but without its dashes) | box_recall_far_open .9, pace_few 1, pace_now .4, dash -.03 (see below) |
 | S_map | map many close open | box_map_close_open .9, pace_many 1, pace_now .4 |
 Kill .1, death -.15 as in Gen 1; usual size; the whole league; 20M; one start each. None of the four boxes has a Gen 1 bot. The pay for walking to the enemy (.25, without it a net from nothing does not meet him) fades over the first 30%, or it would pull the two "from afar" in close.
 "open" pays wherever he stands: that is how the count calls a kill without a useful wall, so walls are shown and not judged.
+**Does the pay tell the styles apart? Counted before the runs** (`paycount.py`, new: all of the pay a round, four foes, 190 to 720 rounds a net):
+| pay | the holder of the box | the best of the others |
+|---|---|---|
+| slash few | SA_118 +.260 | SA_119 +.237 (.218 of style; dashes little, slashes often); recallers .04 to .05 |
+| direct few | SA_119 +.215 | BMFO +.093 |
+| map many | MK_push +.163 | G1_RW_52 +.102 |
+| recall few, as first written | RFFO +.070 | **RMFO +.125, G1_RW_52 +.099: wrong way round** |
+| recall few, with -.03 a dash | RFFO -.020 | SA_119 -.041, RMFO -.078, G1_RW_52 -.188 |
+So three pays ask for what is meant. The recall pay would have made one more recaller that dashes a lot, as in Gen 1: a round of theirs brings more recall kills than the share takes away. Only that bot has the price, so it is not a pure comparison with the other three.
+A net from nothing gets little of any style pay at 1M (direct .003, recall .004, map .008, slash .021 a round): the kills hardly happen yet. If one never finds its kill, this is the first place to look.
+**Started at once, with the half for the practice bots** (known healthy), behind what waits on the laptop, so that it has no idle hour; `flagwr` decides for the next ones.
 **Marks:** mean of 18, 19 and 20M (averaged net), fresh seeds, against PC_s55 alone as in league.toml. A bot passes with its weapon first, its dashes (under or from 25 a minute) and its distance (half of its kills within 4.5) on the asked side, and 45% or more won.
 - 3 or 4 pass: this recipe makes the rest of Gen 1 and Gen 2. 2 pass: only for the kinds that passed, and the cause for the others first. 0 or 1: not from scratch.
 **Looked at 3M and 8M:** a bot that wins under 10% against the league at 8M, or has no kill of its kind in 100, is stopped and its cause looked for.
