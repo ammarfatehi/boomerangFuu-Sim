@@ -2,7 +2,7 @@ name  = "long300"
 where = "pc"
 title = "One flagship, 300M steps"
 about = "Do we just need far more training? Flagship 3 goes on to 300M steps, seven times our longest run, against the same opponents."
-why   = "D306, row 216: SAME_12 goes on from 40M, whole state, same recipe and same 88 opponents. Only the length is new"
+why   = "D306, row 216: SAME_12 goes on from 40M, whole state, same recipe and same 88 opponents. Only the length is new, and the maps: the main three"
 idea  = 216
 steps = 300_000_000
 more  = "it goes on from a finished one, whole state (RESUME)"
@@ -15,6 +15,7 @@ without = ["flag3g"]                # the 88 of SAME
 
 [all]
 RESUME = 1                          # SAME_12 at 40M, from bfu-long40b
+ARENAS = "rooms,maze,enclosed"       # the tournament's three (Allen, Jan 1: "It should just be the main 3 right now")
 NAV  = 0                            # the navigator pays for the way
 args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25 --shaping-anneal 0.05"   # the last: the critic sees this scale, and 300M would put it from .1 back to .78
 

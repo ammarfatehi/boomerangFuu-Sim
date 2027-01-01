@@ -7378,6 +7378,8 @@ Tests: 555 pass on the laptop; the one that fails (`test_status_and_page_say_the
 3. One look up and the other more than 2 but less than 4.4 under, mean above: cannot tell. Then two more copies of both, not a decision.
 4. Shown, decides nothing: the 72 of the league, the worst five opponents, what the slipping group found and whether those bots came back, and the shares as played.
 The outside bots are a test, so the shares are not tuned with them afterwards.
+**Changed before the start (14:30): the main three maps.** Allen: "are we training on all the maps or just the main 3? It should just be the main 3 right now." All flagships trained on six, the tournament has rooms, maze and enclosed (found by the Quality session). So both arms train on those three, and the control is made anew: SAME3, two copies, from the same state. Judged on the three maps, same marks with SAME3 for SAME.
+**Do the old results hold on the three?** Yes: every test game was saved with its map (`bymap.py`). Outside bots / strangers on the main three: SAME 73.6, 75.0 / 51.8, 52.9 at 25M and 74.4, 73.9 / 57.6, 56.7 at 40M; STRONG 71.9, 72.8 / 54.0, 55.8 at 25M and 69.9 / 59.2 at 40M (one copy so far); F3G_2 71.4 / 50.2. The other three maps are within 2.4 of these, and the order is the same.
 `--shaping-anneal 0.05`: the critic's input stays at .1, as in the control (D306).
 
 
@@ -7411,6 +7413,7 @@ The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 e
 **Titan, by search results** (the team's post could not be opened, so unchecked): PPO with self-play, 4.5 trillion steps, up to about 700 graphics cards at once; 29 million hours and 350 million matches fit that number. Our 40M steps are 370 hours. Nobody here ever trained one flagship past 40M.
 **Run, plan `long300`** (PC, alone): SAME_12 goes on from its whole saved state at 40M to 300M. Today's recipe, the same 88 opponents: only the length is new. SAME_12 and not SAME_11 because its state is on this machine.
 **Found before the start:** `--shaping-anneal` (.6 of the planned length) is no reward any more, all weights it scales are 0, but the critic sees the scale as an input. With 300M planned it would jump from .1 back to .78. `--shaping-anneal 0.05` keeps it at .1. Plan `split` gets the same (it would have started at .17).
+**Changed before the start: the main three maps**, as in D305. So two things are new, length and maps. SAME3 of plan `split` (20M to 40M on the three) shows what the maps alone do. SAME_12 at 40M on the main three: 73.9 and 56.7, mean 65.3: that takes the place of 65.6 below, and all looks count the main three only.
 **Scored on the way**, nets made of three saves, at 60, 80, 100, 150, 200, 250 and 300M, same looks and seeds as D300: outside bots, strangers, the league of 72. SAME_12 at 40M: 74.2, 56.9 (mean 65.6), 75.2.
 **Marks, before the run.** X = mean of the two looks at 250 and 300M together, minus 65.6. Luck of one net is 2.2.
 1. X of 5 or more: length was a real limit. The final bot gets a run this long, and the next question is how the opponents keep up.
