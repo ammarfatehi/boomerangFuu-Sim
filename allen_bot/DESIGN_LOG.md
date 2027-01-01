@@ -6772,3 +6772,27 @@ So 4% for a flagship on the laptop and about 2% on the PC, which is close to the
 **The same?** To the bit: six nets and row counts on both machines, 8,192 decisions of a worker (aaf5665fb70b8b4e; without the matrix unit 21c5ec63cc4ea340), a whole training on the laptop (weights c0c0995f16ae), and the result files of two exams on the PC (392b47ec81, ad80aa2b79).
 **Tried, and not kept:** the same loops in plain Rust (the compiler puts the sums back into memory: three times slower); several strips at once for more than one row (slower: 11 instead of 7 us in the trunk).
 **Where the time is now:** laptop flagship: learning .66 of 1.18 s an update. PC: play .9 of 1.19 s, and there the workers' own Python and the wait for the card, not the nets.
+
+## Speed 31 (2026-12-31): the learning step on the laptop uses Apple's matrix unit, and looks at the map pictures in one job
+Laptop only; the PC's learning step does not run any of this.
+**What took the time:** learning was as long as playing there or longer. Of one step of the actor (memory 128, 25.6 ms) the memory going step by step took 7.7 and the two map pictures 8.8; torch does the pictures in some ten jobs and carries 22 MB out of the memory and back between them.
+**Now:** (1) `metal_lstm.UNIT`: the same loops, with the products of the memory done by the matrix unit (Metal 4). It is held against the programs of before at the first use in every run; if it is off by more than 1e-5, or this Mac has none, those go on and the log says "without the matrix unit, slower". (2) `metal_pictures.py`: both layers of a picture as one job forward and one backward, a few rows a group, nothing in between leaves its own memory.
+Where many nets play in one call (`cardplay.Together`, vmap) the pictures stay with torch, which takes no program of ours there.
+Off: `ALLEN_LSTM_UNIT=0`, `ALLEN_METAL_PICTURES=0`.
+| ms (80 sequences, or 1,536 rows) | before | now |
+|---|---|---|
+| memory 128, forward / backward | 3.36 / 4.47 | 1.55 / 1.52 |
+| memory 384, forward / backward | 24.1 / 17.5 | 10.9 / 11.2 |
+| map pictures, both ways, near + far | 8.0 | 3.3 |
+| scoring and learning of an update, memory 128 | 432, 428 | 307, 308 |
+
+| whole training, decisions/s | before | now |
+|---|---|---|
+| NOEDGE_7 (memory 128) alone | 11,780, 11,722 | 15,102, 15,028 |
+| two of them at once, both together | 16,169, 16,018 | 19,314, 18,972 |
+| F4X_1 (flagship, memory 384) alone | 4,836, 4,762 | 5,360, 5,388 |
+
+So 28% more alone, 19% with two at once, 12% for a flagship.
+**The same?** The memory: to the bit (12 updates end in the same weights). The pictures: the same sums in another order, so other last digits; they are closer to the true numbers than torch's (off by 7e-7 against 1.6e-6 of the largest gradient). After 12 updates that had moved the net by 5.01, the new net was .038 from the old one; starting weights changed by one part in ten million move it by .040. So a laptop run started again with this does not repeat its old weights, as with any rounding.
+**Tried, and not kept:** 2 x 32 threads for the matrix unit (wrong numbers); sixteen sequences side by side (slower); the products of a small memory in registers (1.8 instead of 1.5 ms); four plain threads a cell (2.4 / 2.6 ms).
+**Where the time is now:** flagship, one step of the actor 62 ms: memory step by step 22, inputs times weights and their gradient 17, gradient of the memory's weights 5, pictures 4. Normal net: 16 ms, pictures 4, memory 3; the critic 3 a step.

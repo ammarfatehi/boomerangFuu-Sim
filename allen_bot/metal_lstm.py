@@ -8,10 +8,11 @@ what must go step by step (h -> gates -> h) is a program of its own: one job for
 cells) share a threadgroup, thread i does cell i of all of them, and a group stops when its longest sequence ends. The same sums as nn.LSTM (weights, gate order, gradients), in another order: other last digits.
 
 `run` is for one layer, one direction, batch-second, without dropout. `reference` does the same with plain torch, on any device, slowly: the tests compare both with nn.LSTM.
-ALLEN_METAL_LSTM=0: torch's own."""
+ALLEN_METAL_LSTM=0: torch's own. ALLEN_LSTM_UNIT=0: without the matrix unit (`unit`)."""
 from __future__ import annotations
 
 import os
+import sys
 
 import numpy as np
 import torch
@@ -163,7 +164,155 @@ kernel void lstm_backward(device const float* dh [[buffer(0)]], device const flo
   }
 }
 """
+
+# Speed 31: the same loops with Apple's matrix unit (Metal 4, MetalPerformancePrimitives) for h -> gates and back, always eight sequences in a group. It adds up in the order of the
+# programs above, so the bits are the same. LOCAL: the products of all four gates in the group's own memory (up to 204 cells). Else they stay in the registers of the threads, gate by gate,
+# and only h lies in that memory (up to 1024 cells).
+UNIT = """
+#include <metal_stdlib>
+#include <metal_tensor>
+#include <MetalPerformancePrimitives/MetalPerformancePrimitives.h>
+using namespace metal;
+using namespace mpp::tensor_ops;
+constant constexpr int H = CELLS, S = 8, G = GROUPS, T = 32 * G, MINE = (S * H + T - 1) / T;
+
+// One cell, one step: a = what the cells before say to its four gates. -> h
+static float ahead(float4 a, thread float& c, int row, int i, device const float* z, device float* gates, device float* hs, device float* cs) {
+  device const float* zr = z + row * 4 * H + i;
+  const float in = 1.0f / (1.0f + exp(-(a[0] + zr[0]))), keep = 1.0f / (1.0f + exp(-(a[1] + zr[H]))), what = tanh(clamp(a[2] + zr[2 * H], -30.0f, 30.0f)), out = 1.0f / (1.0f + exp(-(a[3] + zr[3 * H])));
+  c = keep * c + in * what;
+  const float h = out * tanh(clamp(c, -30.0f, 30.0f));
+  device float* gr = gates + row * 4 * H + i;
+  gr[0] = in; gr[H] = keep; gr[2 * H] = what; gr[3 * H] = out;
+  hs[row * H + i] = h; cs[row * H + i] = c;
+  return h;
+}
+
+// The same backwards: y = what comes back to this h from the step after, before = the cell one step earlier. -> the gradient of the four gates
+static float4 back(float y, thread float& dc, float before, int row, int i, device const float* dh, device const float* gates, device const float* cs, device float* dz) {
+  device const float* gr = gates + row * 4 * H + i;
+  const float in = gr[0], keep = gr[H], what = gr[2 * H], out = gr[3 * H], g = dh[row * H + i] + y, tc = tanh(clamp(cs[row * H + i], -30.0f, 30.0f)), all = dc + g * out * (1.0f - tc * tc);
+  const float4 d(all * what * in * (1.0f - in), all * before * keep * (1.0f - keep), all * in * (1.0f - what * what), g * tc * out * (1.0f - out));
+  dc = all * keep;
+  device float* zr = dz + row * 4 * H + i;
+  zr[0] = d[0]; zr[H] = d[1]; zr[2 * H] = d[2]; zr[3 * H] = d[3];
+  return d;
+}
+
+#define WAIT threadgroup_barrier(mem_flags::mem_threadgroup)
+#define HEAD_ const int me = thread_, N = count, first = group.y * S; int2 s[S]; for (int n = 0; n < S; ++n) s[n] = first + n < N ? int2(seq[first + n]) : int2(0);
+#define FORWARD kernel void lstm_forward(device const float* z [[buffer(0)]], device float* w [[buffer(1)]], device const float* h0 [[buffer(2)]], device const float* c0 [[buffer(3)]], \\
+  device const long2* seq [[buffer(4)]], device float* gates [[buffer(5)]], device float* hs [[buffer(6)]], device float* cs [[buffer(7)]], constant long& count [[buffer(8)]], \\
+  uint2 group [[threadgroup_position_in_grid]], uint thread_ [[thread_index_in_threadgroup]])
+#define BACKWARD kernel void lstm_backward(device const float* dh [[buffer(0)]], device float* w [[buffer(1)]], device const float* c0 [[buffer(2)]], device const long2* seq [[buffer(3)]], \\
+  device const float* gates [[buffer(4)]], device const float* cs [[buffer(5)]], device float* dz [[buffer(6)]], constant long& count [[buffer(7)]], \\
+  uint2 group [[threadgroup_position_in_grid]], uint thread_ [[thread_index_in_threadgroup]])
+
+#if LOCAL
+#define EACH for (int j = me, m = 0, n = me / H, i = me % H; j < S * H; j += T, ++m, n = j / H, i = j % H)
+typedef tensor<device float, extents<int, H, 4 * H>, tensor_inline> Weights;
+
+FORWARD {
+  threadgroup float held[S * H], a[S * 4 * H];
+  HEAD_
+  float c[MINE];
+  EACH { c[m] = first + n < N ? c0[(first + n) * H + i] : 0.0f; held[j] = first + n < N ? h0[(first + n) * H + i] : 0.0f; }
+  WAIT;
+  tensor<threadgroup float, extents<int, H, S>, tensor_inline> A(held, extents<int, H, S>());
+  tensor<threadgroup float, extents<int, 4 * H, S>, tensor_inline> R(a, extents<int, 4 * H, S>());
+  Weights W(w, extents<int, H, 4 * H>());
+  constexpr auto how = matmul2d_descriptor(S, 4 * H, H, false, true, false);
+  matmul2d<how, execution_simdgroups<G>> times;
+  for (int t = 0; t < s[0].y; ++t) {  // the longest is first
+    times.run(A, W, R);
+    WAIT;
+    EACH if (t < s[n].y) {
+      threadgroup const float* ar = a + n * 4 * H + i;
+      held[j] = ahead(float4(ar[0], ar[H], ar[2 * H], ar[3 * H]), c[m], s[n].x + t, i, z, gates, hs, cs);
+    }
+    WAIT;
+  }
+}
+
+BACKWARD {
+  threadgroup float y[S * H], d[S * 4 * H];
+  HEAD_
+  float dc[MINE];
+  EACH { dc[m] = y[j] = 0.0f; d[n * 4 * H + i] = d[(n * 4 + 1) * H + i] = d[(n * 4 + 2) * H + i] = d[(n * 4 + 3) * H + i] = 0.0f; }
+  WAIT;
+  tensor<threadgroup float, extents<int, 4 * H, S>, tensor_inline> A(d, extents<int, 4 * H, S>());
+  tensor<threadgroup float, extents<int, H, S>, tensor_inline> R(y, extents<int, H, S>());
+  Weights W(w, extents<int, H, 4 * H>());
+  constexpr auto how = matmul2d_descriptor(S, H, 4 * H, false, false, false);
+  matmul2d<how, execution_simdgroups<G>> times;
+  for (int t = s[0].y - 1; t >= 0; --t) {
+    EACH if (t < s[n].y) {
+      const int row = s[n].x + t;
+      const float4 g = back(y[j], dc[m], t > 0 ? cs[(row - 1) * H + i] : c0[(first + n) * H + i], row, i, dh, gates, cs, dz);
+      threadgroup float* dr = d + n * 4 * H + i;
+      dr[0] = g[0]; dr[H] = g[1]; dr[2 * H] = g[2]; dr[3 * H] = g[3];
+    }
+    WAIT;
+    if (t == 0) break;
+    times.run(A, W, R);
+    WAIT;
+  }
+}
+#else
+typedef tensor<threadgroup float, extents<int, H, S>, tensor_inline> Near;
+typedef tensor<device float, extents<int, H, H>, tensor_inline> Weights;
+#define EACH _Pragma("clang loop unroll(full)") for (ushort k = 0; k < like.get_capacity(); ++k) if (like.is_valid_element(k))
+#define WHO const auto at = like.get_multidimensional_index(k); const int i = at[0], n = at[1];
+#define OWN times.template get_destination_cooperative_tensor<Near, Weights, float>()
+#define GATES Weights W0(w, extents<int, H, H>()), W1(w + H * H, extents<int, H, H>()), W2(w + 2 * H * H, extents<int, H, H>()), W3(w + 3 * H * H, extents<int, H, H>());
+
+FORWARD {
+  threadgroup float held[S * H];
+  HEAD_
+  constexpr auto how = matmul2d_descriptor(S, H, H, false, true, false);
+  matmul2d<how, execution_simdgroups<G>> times;
+  auto like = OWN; auto a0 = OWN; auto a1 = OWN; auto a2 = OWN; auto a3 = OWN; auto cell = OWN;
+  EACH { WHO cell[k] = first + n < N ? c0[(first + n) * H + i] : 0.0f; held[n * H + i] = first + n < N ? h0[(first + n) * H + i] : 0.0f; }
+  WAIT;
+  Near A(held, extents<int, H, S>());
+  GATES
+  for (int t = 0; t < s[0].y; ++t) {
+    times.run(A, W0, a0); times.run(A, W1, a1); times.run(A, W2, a2); times.run(A, W3, a3);
+    WAIT;
+    EACH { WHO if (t < s[n].y) { float c = cell[k]; held[n * H + i] = ahead(float4(a0[k], a1[k], a2[k], a3[k]), c, s[n].x + t, i, z, gates, hs, cs); cell[k] = c; } }
+    WAIT;
+  }
+}
+
+BACKWARD {
+  threadgroup float d[S * H];
+  HEAD_
+  constexpr auto how = matmul2d_descriptor(S, H, H, false, false, false, matmul2d_descriptor::mode::multiply_accumulate);
+  matmul2d<how, execution_simdgroups<G>> times;
+  auto like = OWN; auto g0 = OWN; auto g1 = OWN; auto g2 = OWN; auto g3 = OWN; auto dc = OWN; auto y = OWN;
+  EACH { g0[k] = 0.0f; g1[k] = 0.0f; g2[k] = 0.0f; g3[k] = 0.0f; dc[k] = 0.0f; y[k] = 0.0f; }
+  Near A(d, extents<int, H, S>());
+  GATES
+#define ADD(g, W) WAIT; EACH { WHO d[n * H + i] = g[k]; } WAIT; times.run(A, W, y);
+  for (int t = s[0].y - 1; t >= 0; --t) {
+    EACH {
+      WHO
+      if (t < s[n].y) {
+        const int row = s[n].x + t;
+        float c = dc[k];
+        const float4 g = back(y[k], c, t > 0 ? cs[(row - 1) * H + i] : c0[(first + n) * H + i], row, i, dh, gates, cs, dz);
+        dc[k] = c; g0[k] = g[0]; g1[k] = g[1]; g2[k] = g[2]; g3[k] = g[3];
+      }
+      y[k] = 0.0f;
+    }
+    if (t == 0) break;
+    ADD(g0, W0) ADD(g1, W1) ADD(g2, W2) ADD(g3, W3)
+  }
+}
+#endif
+"""
 _lib: dict = {}  # cells -> the compiled programs
+_units: dict = {}  # cells -> (the programs with the matrix unit, threads of a group), or None
 
 
 def available(device, w: int) -> bool:
@@ -220,22 +369,63 @@ def _metal(H: int):
     return _lib[H]
 
 
-def _forward(z, w, h0, c0, seq):
-    if z.device.type != "mps":
-        return _loop_forward(z, w, h0, c0, seq)
+def unit(H: int):
+    """The programs with the matrix unit, if this chip and system have it and they say the same as those without: one of the sizes tried for them gave wrong numbers (2 x 32 threads, 128 cells),
+    so each is held against the plain programs once before it is used."""
+    if H not in _units:
+        _units[H] = None
+        if H % 16 == 0 and os.environ.get("ALLEN_LSTM_UNIT", "1") != "0":
+            local = 5 * 8 * H * 4 <= 32768
+            groups = 32 if local else 16
+            try:
+                lib = torch.mps.compile_shader(UNIT.replace("CELLS", str(H)).replace("GROUPS", str(groups)).replace("LOCAL", str(int(local))))
+                if min(lib.lstm_forward.max_threads_per_threadgroup, lib.lstm_backward.max_threads_per_threadgroup) < 32 * groups:
+                    raise RuntimeError("too few threads")
+                apart = _apart(H, (lib, 32 * groups))
+                if not apart <= 1e-5:
+                    raise RuntimeError(f"it is off by {apart:.1e}")
+                _units[H] = lib, 32 * groups
+            except (RuntimeError, SyntaxError) as e:
+                print(f"LSTM of {H} without the matrix unit, slower: {str(e).strip().splitlines()[0][:200]}", file=sys.stderr, flush=True)
+    return _units[H]
+
+
+def _apart(H: int, lib) -> float:
+    """How far the programs in `lib` are from the plain ones, as a share of the largest number: sequences of 0 to 40 steps, the last group not full"""
+    g, r = torch.Generator().manual_seed(H), np.random.default_rng(H)
+    ln = np.sort(r.integers(0, 41, 21))[::-1]
+    lay = layout(np.ascontiguousarray(ln), 64)
+    seq, M, N = torch.from_numpy(lay["seq"]).to("mps"), len(lay["who"]), len(ln)
+    rand = lambda *s, k=1.0: (torch.randn(*s, generator=g) * k).to("mps")
+    z, w, h0, c0, dh = rand(M, 4 * H), rand(4 * H, H, k=H ** -0.5), rand(N, H), rand(N, H), rand(M, H)
+    plain, ours = ((a := _steps(p, z, w, h0, c0, seq), _steps_back(p, dh, w, c0, seq, a[0], a[2])) for p in (None, lib))
+    n = lay["used"]  # the rows behind them only fill up: nobody writes their gates
+    return max(float((x[:n] - y[:n]).abs().max() / x[:n].abs().max()) for x, y in zip((*plain[0], plain[1]), (*ours[0], ours[1])))
+
+
+def _steps(lib, z, w, h0, c0, seq):
     H, N = w.shape[1], len(seq)
-    gates, hs, cs = torch.zeros_like(z), z.new_zeros(len(z), H), z.new_zeros(len(z), H)
-    _metal(H).lstm_forward(z, w, h0, c0, seq, gates, hs, cs, N, threads=(H, -(-N // side(H))), group_size=(H, 1))
+    gates, hs, cs = torch.empty_like(z), z.new_zeros(len(z), H), z.new_zeros(len(z), H)  # nobody reads the gates of rows that only fill up
+    lib, threads, wide = (*lib, 8) if lib else (_metal(H), H, side(H))
+    lib.lstm_forward(z, w, h0, c0, seq, gates, hs, cs, N, threads=(threads, -(-N // wide)), group_size=(threads, 1))
     return gates, hs, cs
 
 
-def _backward(dh, w, c0, seq, gates, cs):
-    if dh.device.type != "mps":
-        return _loop_backward(dh, w, c0, seq, gates, cs)
+def _steps_back(lib, dh, w, c0, seq, gates, cs):
     H, N = w.shape[1], len(seq)
     dz = torch.zeros_like(gates)
-    _metal(H).lstm_backward(dh, w.t().contiguous(), c0, seq, gates, cs, dz, N, threads=(H, -(-N // side(H))), group_size=(H, 1))
+    w = w if lib else w.t().contiguous()
+    lib, threads, wide = (*lib, 8) if lib else (_metal(H), H, side(H))
+    lib.lstm_backward(dh, w, c0, seq, gates, cs, dz, N, threads=(threads, -(-N // wide)), group_size=(threads, 1))
     return dz
+
+
+def _forward(z, w, h0, c0, seq):
+    return _steps(unit(w.shape[1]), z, w.contiguous(), h0, c0, seq) if z.device.type == "mps" else _loop_forward(z, w, h0, c0, seq)
+
+
+def _backward(dh, w, c0, seq, gates, cs):
+    return _steps_back(unit(w.shape[1]), dh, w.contiguous(), c0, seq, gates, cs) if dh.device.type == "mps" else _loop_backward(dh, w, c0, seq, gates, cs)
 
 
 class _Run(torch.autograd.Function):

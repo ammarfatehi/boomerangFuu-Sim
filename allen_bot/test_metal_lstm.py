@@ -46,10 +46,55 @@ def test_plain_version(N, seed):
     close(a, b, 1e-12)
 
 
+SIZES = [(16, 5, 1, 60), (128, 19, 2, 60), (128, 96, 3, 256), (192, 9, 8, 60), (256, 40, 4, 100), (384, 19, 5, 60), (384, 70, 6, 256), (512, 13, 7, 60)]
+
+
 @mps
-@pytest.mark.parametrize("H,N,seed,longest", [(16, 5, 1, 60), (128, 19, 2, 60), (128, 96, 3, 256), (256, 40, 4, 100), (384, 19, 5, 60), (384, 70, 6, 256), (512, 13, 7, 60)])
-def test_metal_version(H, N, seed, longest):
+@pytest.mark.parametrize("unit", [True, False])
+@pytest.mark.parametrize("H,N,seed,longest", SIZES)
+def test_metal_version(H, N, seed, longest, unit, monkeypatch):
+    if unit and L.unit(H) is None:
+        pytest.skip("no matrix unit")
+    if not unit:
+        monkeypatch.setattr(L, "unit", lambda H: None)
     a, b = both("mps", torch.float32, H, N, seed, longest)
+    close(a, b, 1e-4)
+
+
+@mps
+def test_the_matrix_unit_is_in_use_and_gives_the_same_bits():
+    if L.unit(128) is None:
+        pytest.skip("no matrix unit")
+    for H in (16, 128, 192, 256, 384, 512):
+        assert L.unit(H) is not None and L._apart(H, L.unit(H)) < 1e-6
+    assert L._apart(128, L.unit(128)) == L._apart(384, L.unit(384)) == 0.0
+
+
+@mps
+@pytest.mark.parametrize("unit", [True, False])
+@pytest.mark.parametrize("H", [128, 384])
+def test_what_lay_in_the_memory_before_does_not_matter(H, unit, monkeypatch):
+    """The gates of rows that only fill up are never written: neither the check at the start nor a gradient may look at them"""
+    if unit and L.unit(H) is None:
+        pytest.skip("no matrix unit")
+    lib = L.unit(H)
+    monkeypatch.setattr(L, "unit", lambda H: lib if unit else None)
+    a = both("mps", torch.float32, H, 19, 2)[1]
+    empty = torch.empty_like
+    monkeypatch.setattr(torch, "empty_like", lambda x, *k, **w: empty(x, *k, **w).fill_(float("nan")))
+    b = both("mps", torch.float32, H, 19, 2)[1]
+    assert all(torch.equal(x, y) for x, y in zip(a, b))
+    assert not lib or L._apart(H, lib) < 1e-6
+
+
+@mps
+@pytest.mark.parametrize("H,right,wrong", [(128, "c = keep * c + in * what;", "c = keep * c + in * what * 1.001f;"), (384, "dc = all * keep;", "dc = all * keep * 1.001f;"), (32, "times.run(A, W, R);", "times.run(A, W, Q);")])
+def test_wrong_programs_are_not_used(H, right, wrong, monkeypatch, capfd):
+    """A sum off by a thousandth, or a program that does not compile: the plain one goes on, and says so."""
+    assert right in L.UNIT
+    monkeypatch.setattr(L, "_units", {}), monkeypatch.setattr(L, "UNIT", L.UNIT.replace(right, wrong))
+    assert L.unit(H) is None and "without the matrix unit" in capfd.readouterr().err
+    a, b = both("mps", torch.float32, H, 9, 3)
     close(a, b, 1e-4)
 
 

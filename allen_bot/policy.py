@@ -52,6 +52,7 @@ from allen_bot.features import (
     OOB_SELF_START,
     OOB_OPP_START,
 )
+from allen_bot import metal_pictures
 from allen_bot.memory import MEM_W, split_memory
 from allen_bot.goals import N_GOALS, block as block_goals
 from allen_bot.stylein import STYLE_W, mix_heads, style_of
@@ -234,7 +235,8 @@ class GridEncoder(nn.Module):
         # channels_last layout that got around it before (D85): 30 against 45 ms for the actor's trunk (Speed 8)
         n = g[:, :nn_].contiguous().reshape(B, N_CH, NEAR_N, NEAR_N)
         f = g[:, nn_:].contiguous().reshape(B, N_CH, FAR_N, FAR_N)
-        return torch.cat([self.near_fc(self.near(n).flatten(1)), self.far_fc(self.far(f).flatten(1))], -1)
+        two = lambda net, x: metal_pictures.run(net, x) if metal_pictures.fits(net, x) else net(x)  # Speed 31: both layers as one job on Apple's chip
+        return torch.cat([self.near_fc(two(self.near, n).flatten(1)), self.far_fc(two(self.far, f).flatten(1))], -1)
 
 
 GRID_DIM_ = PATH_START - GRID_START
