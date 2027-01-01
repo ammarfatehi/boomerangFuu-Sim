@@ -1,0 +1,27 @@
+name  = "flagwrb"
+where = "pc"
+title = "Flagship on win rates alone, second copy"
+about = "The second best start of that flagship trains on as well, so that bad luck with one copy is not taken for the idea."
+why   = "D293, decided before the run: of the two that the rule leaves, the one with the higher sum of wins and bounce and recall kills at 3M. FWR_2: 62.6 + 62.4, FWR_1: 54.3 + 54.4 (FWR_3 was picked: 59.6 + 69.0)"
+idea  = 204
+steps = 20_000_000
+more  = "one seed on purpose: FWR_2 of flagwr goes on from its resume.pt at 3M, so that the idea is not judged by one copy"
+cut   = false
+
+[pool]
+league = 1
+without = ["flag2", "flag4x", "flag4xb"]   # the same 79 opponents as flag4x
+
+[all]
+QUEUE_FIRST = 1
+RESUME = 1                          # runs/xs/FWR_2 comes from bfu-flagwr, as it was at 3M
+NAV  = 0                            # the navigator pays for the way
+NO_SHARE = "this is the test: win rates alone choose among all 79"
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.FWR]
+seeds = [2]
