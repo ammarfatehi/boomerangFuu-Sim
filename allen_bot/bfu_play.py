@@ -302,28 +302,127 @@ def library(src: Path, home: Path) -> Path:
     return lib
 
 
-def seat(j: dict) -> dict:
-    home, key = Path.home() / ".bfu", j["id"]
-    tag = hashlib.sha256(Path(os.path.expanduser(j["net"])).read_bytes() + j["commit"].encode()).hexdigest()[:6]
-    pack, out = f"{key}_{tag}_bot", home / f"bots_{key}"  # with the tag, a running game does not go on with the code of an older try
-    tmp = home / "seat" / f"new_{key}"
+def package(code: str, home: Path, tmp: Path, pack: str) -> tuple[Path, str]:
+    """Our code under a name of its own in the empty folder tmp; tests, notes and tools stay out. Returns (the package, why it is slow or "")"""
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    with tarfile.open(os.path.expanduser(j["code"])) as t:
+    with tarfile.open(os.path.expanduser(code)) as t:
         t.extractall(tmp, filter="data")
-    # the bot's code under its own name; tests, notes and tools stay out
     new = tmp / pack
     shutil.copytree(tmp / "allen_bot", new, ignore=shutil.ignore_patterns("test_*", "*.md", "*.sh", "boost", "plans", "bfu*.py"))
     (new / "__init__.py").touch()
     for f in new.rglob("*.py"):
         s = f.read_text(encoding="utf-8")
         f.write_text(re.sub(r"\ballen_bot\b", pack, s), encoding="utf-8", newline="\n")
-    slow = ""
     try:
         lib = library(tmp / "sim_core", home)
         shutil.copyfile(lib, new / f"_sim_core{lib.suffix}")
     except (OSError, subprocess.SubprocessError) as e:
-        slow = str(e)[-300:]  # it plays all the same
+        return new, str(e)[-300:]  # it plays all the same
+    return new, ""
+
+
+LEAGUE = "league-"  # the ids of the league's bots in the game's list
+
+
+def league_lacks(nets: dict, home: Path) -> list[str]:
+    """Whose net is not in the game's list, or is another one there"""
+    f = home / "bots.json"
+    have = {b["id"]: b for b in (json.loads(f.read_text(encoding="utf-8"))["bots"] if f.exists() else []) if b.get("id", "").startswith(LEAGUE)}
+    good = lambda b, s: b and b.get("sum") == s and Path(b["kwargs"]["weights_path"]).is_file() and Path(b["spec"].rpartition(":")[0]).is_file()
+    return [n for n, x in nets.items() if not good(have.get(LEAGUE + n.lower()), x["sum"])]
+
+
+def league_seats(j: dict) -> dict:
+    """Every bot of the league into the game's list, for the page's tab of meta bots: one package of code, a file of numbers each. Their names have no colon, so the game keeps them under
+    "More bots". A bot that is there already stays as it is; one that left the league leaves the list. j: nets {name: {sum, title}}, code, commit; without code it only says who is missing."""
+    from concurrent.futures import ThreadPoolExecutor
+    home = Path.home() / ".bfu"
+    want = league_lacks(j["nets"], home)
+    if want and not j.get("code"):
+        return dict(lacks=want)
+    bad, new = {}, []
+    if want:
+        pack, out, tmp = f"league_{j['commit']}_bot", home / "bots_league", home / "seat/new_league"
+        made, slow = package(j["code"], home, tmp, pack)
+        if slow:
+            raise SystemExit(f"the compiled code is not there, the bots would be too slow: {slow}")
+        if not (out / pack).exists():
+            out.mkdir(exist_ok=True)
+            shutil.move(str(made), str(out / pack))
+        (home / "models").mkdir(exist_ok=True)
+        sys.path[:0] = [str(tmp), os.getcwd()]
+        from allen_bot.submission_v2 import export
+
+        def one(n: str) -> dict:
+            npz = home / "models" / f"{LEAGUE}{n.lower()}.npz"
+            part = npz.with_name(f"{npz.stem}.part.npz")
+            e = dict(id=LEAGUE + n.lower(), name=j["nets"][n].get("title") or n, spec=f"{(out / pack).as_posix()}/submission_v2.py:AllenBotV2", path=out.as_posix(),
+                     kwargs=dict(weights_path=npz.as_posix(), greedy=False), sum=j["nets"][n]["sum"], note=f"league {n}, code {j['commit']}")
+            x = trial({**e, "kwargs": dict(e["kwargs"], weights_path=part.as_posix())}, home / f"seat/try_{n}.json")
+            (home / f"seat/try_{n}.json").unlink()
+            if x["problems"] or x["slow"]:
+                raise OSError("; ".join([*x["problems"], x["slow"]]).strip("; "))
+            os.replace(part, npz)
+            return e
+
+        files = {}
+        for n in want:  # torch in one thread
+            f = home / "league" / f"{n}.pt"
+            try:
+                if hashlib.sha256(f.read_bytes()).hexdigest()[:16] != j["nets"][n]["sum"]:
+                    raise OSError("its file here is another net than in league.toml: bfu league")
+                export(str(f), str(home / "models" / f"{LEAGUE}{n.lower()}.part.npz"))
+                files[n] = f
+            except Exception as e:  # noqa: BLE001  one bad net leaves the others
+                bad[n] = f"{type(e).__name__}: {e}"[:200]
+        with ThreadPoolExecutor(4) as p:
+            for n, r in {n: p.submit(one, n) for n in files}.items():
+                try:
+                    new.append(r.result())
+                except (Exception, SystemExit) as e:  # noqa: BLE001
+                    bad[n] = f"{type(e).__name__}: {e}"[-200:]
+        shutil.rmtree(tmp, ignore_errors=True)
+    f = home / "bots.json"
+    d = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"bots": []}
+    shutil.copy(f, f.with_name("bots.json.bak-league")) if f.exists() else None
+    fresh, ids = {e["id"] for e in new}, {LEAGUE + n.lower() for n in j["nets"]}
+    d["bots"] = [b for b in d["bots"] if not b.get("id", "").startswith(LEAGUE) or (b["id"] in ids and b["id"] not in fresh)] + new
+    names = {LEAGUE + n.lower(): x.get("title") or n for n, x in j["nets"].items()}
+    d["bots"] = [dict(b, name=names.get(b.get("id"), b["name"])) for b in d["bots"]]
+    f.with_suffix(".part").write_text(json.dumps(d, indent=1), encoding="utf-8")
+    os.replace(f.with_suffix(".part"), f)
+    return dict(new=len(new), bad=bad, lacks=league_lacks(j["nets"], home))
+
+
+def league_in_game(nets: dict, B, say) -> list[str]:
+    """On the PC: the league of league.toml into the laptop's game. Returns who cannot be played."""
+    m, job = "laptop", dict(nets=nets)
+    run = lambda t: B.on(m, f"cd {GAME[m]} && source {B.VENV[m]}/bin/activate && PYTHONPATH=. OMP_NUM_THREADS=1 python -W ignore ~/.bfu/seat/bfu_play.py league ~/.bfu/seat/league.json", t=t)
+    B.put(m, "~/.bfu/seat/bfu_play.py", Path(__file__).read_bytes().replace(b"\r\n", b"\n"))
+    for t in (60, 1800):
+        B.put(m, "~/.bfu/seat/league.json", json.dumps(job).encode())
+        r = run(t)
+        try:
+            x = json.loads(B.text(r).strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            raise B.Bad(f"the league does not get into the game: {(B.text(r) + r.stderr.decode(errors='replace')).strip()[-500:]}") from None
+        if not x["lacks"] or "code" in job:
+            break
+        say(f"{len(x['lacks'])} bots are not in the laptop's game yet: each is tried in 8 rounds, some minutes in all")
+        B.put(m, "~/.bfu/seat/code.tar", subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=tar.gz", "HEAD", "allen_bot", "sim_core"], cwd=B.ROOT, capture_output=True, check=True).stdout)
+        job = dict(nets=nets, code="~/.bfu/seat/code.tar", commit=B.git("rev-parse", "--short", "HEAD"))
+    for n, why in x.get("bad", {}).items():
+        say(f"NOT in the game: {n}: {why}")
+    return x["lacks"]
+
+
+def seat(j: dict) -> dict:
+    home, key = Path.home() / ".bfu", j["id"]
+    tag = hashlib.sha256(Path(os.path.expanduser(j["net"])).read_bytes() + j["commit"].encode()).hexdigest()[:6]
+    pack, out = f"{key}_{tag}_bot", home / f"bots_{key}"  # with the tag, a running game does not go on with the code of an older try
+    tmp = home / "seat" / f"new_{key}"
+    new, slow = package(j["code"], home, tmp, pack)
     npz = home / "models" / f"{key}.npz"
     npz.parent.mkdir(exist_ok=True)
     sys.path[:0] = [str(tmp), os.getcwd()]
@@ -412,4 +511,4 @@ def rounds(key: str) -> dict:
 if __name__ == "__main__":
     if sys.argv[1] == "watch":
         sys.exit(watch())
-    print(json.dumps(seat(json.loads(sys.argv[2])) if sys.argv[1] == "seat" else friend(sys.argv[2]) if sys.argv[1] == "friend" else rounds(sys.argv[2])))
+    print(json.dumps(league_seats(json.loads(Path(sys.argv[2]).read_text())) if sys.argv[1] == "league" else seat(json.loads(sys.argv[2])) if sys.argv[1] == "seat" else friend(sys.argv[2]) if sys.argv[1] == "friend" else rounds(sys.argv[2])))

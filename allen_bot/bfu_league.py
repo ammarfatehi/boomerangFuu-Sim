@@ -53,6 +53,20 @@ def sync(m: str, B, say=print) -> None:
     say(f"league: {len(want)} nets copied to the {m}")
 
 
+def game(B, say=print) -> None:
+    """Every bot of the list into the laptop's game, so that Allen can play it from the page (bfu_meta.py)"""
+    import json
+
+    import bfu_meta
+    import bfu_play
+    L = read()
+    gone = bfu_play.league_in_game({n: dict(sum=x["sum"], title=x.get("title")) for n, x in L.items()}, B, say)
+    f = bfu_meta.file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({n: x["sum"] for n, x in L.items() if n not in gone}), encoding="utf-8")
+    say(f"laptop: {len(L) - len(gone)} of {len(L)} can be played from the page with all jobs")
+
+
 def show(B) -> None:
     L = read()
     for kind in KINDS:
@@ -113,7 +127,7 @@ def main(a, B) -> int:
         read()
         if old:
             print(f"out, their files stay: {', '.join(old)}")
-        print(f"{n} is in the league on both machines. Commit allen_bot/league.toml, the next plan with league = 1 trains against it")
+        print(f"{n} is in the league on both machines. Commit allen_bot/league.toml, the next plan with league = 1 trains against it. Then `bfu league`: Allen can play it from the page")
         return 0
     show(B)
     for m in B.MACHINES:
@@ -122,4 +136,8 @@ def main(a, B) -> int:
             print(f"{m}: all {len(read())} nets are there")
         except B.Bad as e:
             print(f"{m}: {e}")
+    try:
+        game(B)
+    except B.Bad as e:
+        print(f"the game: {e}")
     return 0

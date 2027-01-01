@@ -14,6 +14,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | know whether it is better | `bfu judge NAME` |
 | tell Allen what came out | `bfu result NAME good\|bad\|unclear "one or two plain sentences"`: on the page he looks at. Every finished job needs it; NAME/ARM for a meta bot (`metas = true` in the plan) |
 | see that page | `bfu board` (`--open` shows it on the laptop). `title` and `about` in the plan are what he reads there: plain words, one short sentence of what we are testing |
+| let Allen play a bot of the league | the tab "Meta bots" of that page: the bots of `league.toml` by style and generation, a click opens the game on the laptop with the bot picked. After a change of the league run `bfu league`: it tries the new ones in 8 rounds and puts them into the game |
 | compare nets that have scores already | `bfu judge --score pc:~/src/.../a.json --arm old=A_1 --arm new=B_1,B_2` |
 | let Allen play against a net | `bfu play ALW_1`, afterwards `bfu play --done` |
 | put rounds of net A against net B into Allen's replay list | on the laptop: `python -m allen_bot.addreplays "Edge bot"=A.pt "Main bot"=B.pt --win 1 --count 3` |

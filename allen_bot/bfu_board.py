@@ -18,6 +18,8 @@ import sys
 import time
 from pathlib import Path
 
+import bfu_league
+import bfu_meta
 from bfu_jobs import WORD, alone, home, load, look, save, usage
 
 EVERY, STALE, KEEP = 60, 300, 300  # s between two looks, s until a silent process counts as gone, finished jobs that stay on the page
@@ -130,6 +132,13 @@ def tiles(r: dict) -> str:
                                        for k, v, p, more in usage(r)) + "</div>"
 
 
+def metas() -> str:
+    try:
+        return bfu_meta.tab(bfu_league.read(), bfu_meta.playable())
+    except (OSError, ValueError, KeyError) as e:  # the jobs are shown all the same
+        return f"<p class=bad>The list of bots cannot be read: {esc(e)}</p>"
+
+
 def page(S: dict) -> str:
     """S: what bfu_jobs.look() returns"""
     J, now = S["jobs"], S["at"]
@@ -149,9 +158,9 @@ def page(S: dict) -> str:
     short = lambda js, i, n, say: "".join(map(card, js[:n])) + (f"<details id={i}><summary class=t>{say} ({len(js) - n})</summary><div class=in>{''.join(map(card, js[n:]))}</div></details>" if len(js) > n else "")
     trained = f"<h2>Trained, result still to come ({len(wait4)})</h2><p class=d>Click one to see what it waits for.</p>{short(wait4, 'trained', 5, 'More of them')}" if wait4 else ""
     fix = f"<h2>Broke ({len(bad)})</h2><p class=d>A Claude session has to fix these.</p>{''.join(map(card, bad))}" if bad else ""
-    return (f"<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Bot jobs: {len(run)} running</title><style>{CSS}</style></head><body><main>"
-            f"<h1>Bot jobs</h1><div id=all>{till(end(run + wait), 'All jobs')}</div><div id=age data-t={now:.0f}></div><div class=two>{machine('laptop', 'Laptop')}{machine('pc', 'Desktop')}</div>{fix}{trained}"
-            f"<h2>Done ({len(done)})</h2><p class=d>Click one to see the result.</p>{short(done, 'older', 15, 'Older ones')}</main><script>{JS}</script></body></html>")
+    return (f"<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Bot jobs: {len(run)} running</title><style>{CSS}{bfu_meta.CSS}</style></head><body><main>"
+            f"<nav><a href='#jobs'>Bot jobs</a><a href='#meta'>Meta bots</a></nav><div id=age data-t={now:.0f}></div><div id=meta-tab hidden>{metas()}</div><div id=jobs-tab><div id=all>{till(end(run + wait), 'All jobs')}</div><div class=two>{machine('laptop', 'Laptop')}{machine('pc', 'Desktop')}</div>{fix}{trained}"
+            f"<h2>Done ({len(done)})</h2><p class=d>Click one to see the result.</p>{short(done, 'older', 15, 'Older ones')}</div></main><script>{JS.replace('let o=', bfu_meta.JS + chr(10) + 'let o=', 1)}</script></body></html>")
 
 
 # ------------------------------------------------------------------------------------------------------------- process
@@ -162,12 +171,15 @@ def tick(bfu) -> str:
     save(home() / "bfu-jobs.html", t)
     if isinstance(S["machines"].get("laptop"), dict):
         bfu.on("laptop", "cat > bfu-jobs.html.part && mv bfu-jobs.html.part bfu-jobs.html", t.encode(), t=30)
+        import bfu_play
+        with contextlib.suppress(bfu.Bad):  # a click on a bot needs the game's server: after a restart of the laptop it is gone
+            bfu_play.server("laptop", bfu, lambda s: None)
     return str(home() / "bfu-jobs.html")
 
 
 def loop(bfu) -> int:
     beat, me = home() / "beat.json", os.getpid()
-    code = {f: f.stat().st_mtime for f in (Path(__file__).with_name(n) for n in ("bfu.py", "bfu_board.py", "bfu_jobs.py", "bfu_there.py", "trainq.py"))}
+    code = {f: f.stat().st_mtime for f in (Path(__file__).with_name(n) for n in ("bfu.py", "bfu_board.py", "bfu_jobs.py", "bfu_there.py", "trainq.py", "bfu_meta.py", "bfu_league.py"))}
     save(beat, dict(pid=me, at=time.time()))
     while load(beat).get("pid") == me:  # another one took over: this one goes
         t = time.time()

@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bfu  # noqa: E402
 import bfu_board as B  # noqa: E402
 import bfu_jobs as A  # noqa: E402
+import bfu_league  # noqa: E402
+import bfu_meta as M  # noqa: E402
+import bfu_play  # noqa: E402
 import bfu_there  # noqa: E402
 import trainq  # noqa: E402
 
@@ -145,7 +148,9 @@ class Fake:
         self.sent.append((m, script, data))
 
 
-def test_a_look_writes_the_page_here_and_on_the_laptop():
+def test_a_look_writes_the_page_here_and_on_the_laptop(monkeypatch):
+    up = []
+    monkeypatch.setattr(bfu_play, "server", lambda m, b, say: up.append(m))  # a click on a bot needs the game's server
     p = {**plan("a", {"A_1": "done"}, "done", False), "scores": "~/e.json"}
     f = Fake({"pc": rep([p]), "laptop": rep()})
     t = Path(B.tick(f)).read_text(encoding="utf-8")
@@ -153,7 +158,7 @@ def test_a_look_writes_the_page_here_and_on_the_laptop():
     S = A.load(A.home() / "state.json")
     assert set(S) == {"at", "machines", "raw"} and S["machines"]["pc"]["speed"] == 0
     f = Fake({"pc": rep(), "laptop": "asleep"})
-    assert "70%" in Path(B.tick(f)).read_text(encoding="utf-8") and not f.sent
+    assert "70%" in Path(B.tick(f)).read_text(encoding="utf-8") and not f.sent and up == ["laptop"]
 
 
 def test_the_process_lives_through_a_broken_look_and_leaves_when_another_took_over(monkeypatch):
@@ -214,3 +219,53 @@ def test_status_and_page_say_the_same(monkeypatch, capsys):
     assert bfu.main(["status"]) == 0
     s = capsys.readouterr().out
     assert "Speed 5,000 steps/s" in s and "3.00 of 6M, 5,000/s, done " in s and "GPU 48%" in s and s.count(bfu.clock(r["ends"])) == 3  # the machine, the run, the plan
+
+
+def test_the_tab_of_meta_bots():
+    """everybody of the league once, in the box he plays in, with his generation; only who is in the game can be clicked, and the name there is the one the game knows"""
+    L = bfu_league.read()
+    some = next(n for n, x in L.items() if x["kind"] == "meta" and x.get("box") == "recall many far open")
+    t = M.tab(L, {n: x["sum"] for n, x in L.items() if n != some})
+    assert t.count("<a class=b") == len(L) - 1 and t.count("<span class=b") == 1 and f"league-{some.lower()}'" not in t
+    for g in {x["gen"] for x in L.values() if x["kind"] == "meta"}:
+        assert t.count(f"data-gen={g}>") + t.count(f"data-gen={g} ") == sum(x.get("gen") == g for x in L.values()) and f"<button data-g={g}>" in t
+    row = t[t.index("Many dashes, from afar"):].split("</tr>")[0].split("<td>")
+    assert len(row) == 6 and f">{some}" in row[4]
+    assert not M.tab(L, {n: "another net" for n in L}).count("<a class=b")
+
+
+def test_jobs_are_shown_without_the_list_of_bots(monkeypatch):
+    monkeypatch.setattr(bfu_league, "read", lambda: (_ for _ in ()).throw(ValueError("league.toml: x is in it twice")))
+    t = B.page(state({}))
+    assert "x is in it twice" in t and "Running (0)" in t
+
+
+def test_the_league_gets_into_the_list_of_the_game(tmp_path, monkeypatch):
+    """who is there already stays, who left the league goes, the bots added by hand are not touched; who does not play is not in"""
+    import hashlib
+    import types
+    home = tmp_path / ".bfu"
+    (home / "league").mkdir(parents=True)
+    monkeypatch.setattr(bfu_play.Path, "home", lambda: tmp_path)
+    monkeypatch.setitem(sys.modules, "allen_bot.submission_v2", types.SimpleNamespace(export=lambda a, b: Path(b).write_bytes(b"w")))
+    monkeypatch.setitem(sys.modules, "allen_bot", types.SimpleNamespace())
+    tried = []
+
+    def package(code, h, tmp, pack):
+        (tmp / pack).mkdir(parents=True)
+        (tmp / pack / "submission_v2.py").touch()
+        return tmp / pack, ""
+    monkeypatch.setattr(bfu_play, "package", package)
+    monkeypatch.setattr(bfu_play, "trial", lambda e, reg: (reg.parent.mkdir(exist_ok=True), reg.touch(), tried.append(e["name"]), dict(problems=["it never moved"] if e["id"] == "league-bad" else [], slow=""))[-1])
+    nets = {}
+    for n in ("A_1", "Bad"):
+        (home / f"league/{n}.pt").write_bytes(n.encode())
+        nets[n] = dict(sum=hashlib.sha256(n.encode()).hexdigest()[:16], title="Flagship A" if n == "A_1" else None)
+    (home / "bots.json").write_text(json.dumps({"bots": [dict(id="a_1", name="Allen: A_1"), dict(id="league-old", name="old", spec="x", kwargs={})]}))
+    bots = lambda: [(b["id"], b["name"]) for b in json.loads((home / "bots.json").read_text())["bots"]]
+    assert sorted(bfu_play.league_seats(dict(nets=nets))["lacks"]) == ["A_1", "Bad"] and len(bots()) == 2  # only asked
+    x = bfu_play.league_seats(dict(nets=nets, code="c", commit="abc"))
+    assert x["new"] == 1 and x["lacks"] == ["Bad"] and "never moved" in x["bad"]["Bad"]
+    assert bots() == [("a_1", "Allen: A_1"), ("league-a_1", "Flagship A")]
+    tried.clear()
+    assert bfu_play.league_seats(dict(nets={"A_1": dict(nets["A_1"], title="A one")})) == dict(new=0, bad={}, lacks=[]) and not tried and bots()[1][1] == "A one"
