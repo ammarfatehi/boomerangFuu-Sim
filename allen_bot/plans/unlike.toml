@@ -1,0 +1,32 @@
+name  = "unlike"
+where = "pc"
+title = "Paid for playing like nobody else"
+about = "A practice bot from scratch gets a bonus for moves that none of eight old bots would make there. Does it find a new style and still win?"
+metas = true
+why   = "D308, row 220: Allen, 2027-01-01, on PSD-PSRO (arXiv 2306.16884): 'Let's try this paper out.' Three times the same bot: the bonus only counted, small, medium"
+idea  = 220
+steps = 10_000_000                  # whoever is kept goes on to 20M
+test  = ["--unlike-coef"]
+cut   = false
+
+[pool]
+league = 1
+
+[all]
+NAV  = 0                            # the navigator pays for the way
+args = "--pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25 --unlike ~/.bfu/league/flag4x.pt ~/.bfu/league/G1_CR_few.pt ~/.bfu/league/G2_ST_far.pt ~/.bfu/league/G2_CR_many.pt ~/.bfu/league/G1_SMCO.pt ~/.bfu/league/G1_RW_26.pt ~/.bfu/league/G1_ST_far.pt ~/.bfu/league/N1.pt"
+
+[arms.U0]
+title = "No bonus, only counted"
+seeds = [1, 2]
+args  = "--unlike-coef 0"
+
+[arms.U2]
+title = "Small bonus"
+seeds = [1, 2]
+args  = "--unlike-coef 0.002"
+
+[arms.U8]
+title = "Medium bonus"
+seeds = [1, 2]
+args  = "--unlike-coef 0.008"

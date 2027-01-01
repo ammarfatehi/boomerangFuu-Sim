@@ -1,0 +1,158 @@
+"""D308 (--unlike A.pt B.pt ...): a practice bot is paid for playing like none of the older bots, and like no mix of them.
+
+Allen, 2027-01-01, on PSD-PSRO ("Policy Space Diversity for Non-Transitive Games", arXiv 2306.16884): "Let's try this paper out."
+There a new bot gets its wins plus lambda * its distance to the nearest point of the hull of the bots so far (all ways to draw one of
+them for a round), as KL between what they say in the situations the new bot gets into. Here:
+
+- The older bots listen to the rounds of the new one, each with a memory of its own, and say what they would do. They never play.
+- Only the kind of move counts (KINDS), not the direction: else walking a little askew would pay. Walking and standing are one kind.
+- Nearest point: one bot drawn at the start of the round, all equally likely, and weighed by how well it has foretold this round so far. That is a
+  point of the hull, and in a whole round at most log(number of bots) further away than the nearest single bot.
+- Pay of a decision = coef * (log p_new(kind he chose) - log p_old(the same)). Its mean is the KL. Less the running mean of all decisions, so
+  that a long round pays no more than a short one.
+"""
+from __future__ import annotations
+
+import math
+import os
+
+import numpy as np
+import torch
+
+from allen_bot.policy import AllenPolicy
+from allen_bot.standard import taught
+from allen_bot.teachers import listen
+
+KINDS = (("move", 0, 17), ("dash", 17, 25), ("slash", 25, 33), ("throw", 33, 51), ("charge", 51, 52), ("recall", 52, 53))  # columns of menu.MOVES
+EPS = 0.02  # this share of everybody's choices is spread over the kinds that are open: nobody is ever infinitely far away
+
+
+def kinds(logits: torch.Tensor) -> torch.Tensor:
+    """(..., 53) what a menu net says -> (..., kinds) log-probabilities. A kind that is closed stays near log 0."""
+    lp = torch.log_softmax(logits.float(), -1)
+    k = torch.stack([torch.logsumexp(lp[..., a:b], -1) for _, a, b in KINDS], -1)
+    there = k > -1e6  # blocked moves have -1e8
+    even = torch.where(there, -torch.log(there.sum(-1, keepdim=True).float()), -1e8)
+    return torch.logaddexp(k + math.log(1 - EPS), even + math.log(EPS))
+
+
+def kind_of(move: torch.Tensor) -> torch.Tensor:
+    return torch.bucketize(move, torch.tensor([b for _, _, b in KINDS], device=move.device), right=True)
+
+
+def odds(new: torch.Tensor, old: torch.Tensor, chose: torch.Tensor, fresh: torch.Tensor, on: torch.Tensor, so_far: torch.Tensor | None):
+    """new (T, B, kinds), old (N, T, B, kinds), chose (T, B) kinds, fresh (T, B) first row of a round, on (T, B) rows that count, so_far (N, B) from the rollout before
+    -> (T, B) log p_new - log p_mix of what he chose, so_far, (N, T, B) who of the old ones it could be."""
+    N, T, B = old.shape[:3]
+    mine = new.gather(-1, chose[..., None])[..., 0]
+    theirs = old.gather(-1, chose[None, ..., None].expand(N, T, B, 1))[..., 0]
+    s = torch.zeros(N, B, device=new.device) if so_far is None else so_far
+    out, who = torch.zeros(T, B, device=new.device), torch.zeros(N, T, B, device=new.device)
+    for t in range(T):
+        s = torch.where(fresh[t], 0.0, s)
+        w = torch.log_softmax(s, 0)
+        who[:, t] = w.exp()
+        out[t] = mine[t] - torch.logsumexp(w + theirs[:, t], 0)
+        s = s + torch.where(on[t], theirs[:, t], 0.0)
+        s = s - s.max(0).values
+    return out * on, s, who
+
+
+class Unlike:
+    def __init__(self, ckpts: list[str], obs_dim: int, device, coef: float) -> None:
+        self.nets, self.names, self.coef = [], [str(c).rsplit("/", 1)[-1][:-3] for c in ckpts], float(coef)
+        for c in ckpts:
+            net = AllenPolicy.from_checkpoint(taught(torch.load(os.path.expanduser(c), map_location="cpu", weights_only=True)), obs_dim=obs_dim, device=device, actor_only=True).eval()
+            if not (net.lstm and net.menu) or net.router or net.goals or net.hold > 1 or net.oracle_actor or net.arch.get("label") or net.toggle:
+                raise SystemExit(f"--unlike {c}: needs a plain menu net with a memory")
+            self.nets.append(net.requires_grad_(False))
+        self.state, self.so_far, self.mean, self.stats = [None] * len(ckpts), None, None, {}
+        print(f"paid {coef} for playing unlike {', '.join(self.names)}", flush=True)
+
+    @torch.no_grad()
+    def pay(self, obs: torch.Tensor, fresh: np.ndarray, said: torch.Tensor, move: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """The next rollout in line: obs (T, B, D), fresh (T, B), said (T*B, 53) what the net in training said, move (T, B) what it chose, mask (T, B) -> (T, B) pay"""
+        (T, B), on = mask.shape, mask.bool()
+        old = []
+        for i, net in enumerate(self.nets):
+            heads, self.state[i] = listen(net, obs, fresh, self.state[i])
+            old.append(kinds(heads[0]).reshape(T, B, -1))
+        new, chose, first = kinds(said).reshape(T, B, -1), kind_of(move), torch.as_tensor(np.asarray(fresh, bool), device=obs.device)
+        far, self.so_far, who = odds(new, torch.stack(old), chose, first, on, self.so_far)
+        n = on.sum().clamp_min(1)
+        now = far.sum() / n
+        self.mean = now if self.mean is None else self.mean + 0.02 * (now - self.mean)
+        near = (who * on).sum((1, 2)) / n
+        self.stats = {"unlike/far": float(now), "unlike/spread": float(((far - now) ** 2 * on).sum().div(n).sqrt()), **{f"unlike/near_{a}": float(x) for a, x in zip(self.names, near)},
+                      **{f"unlike/does_{k[0]}": float(((chose == i) & on).sum() / n) for i, k in enumerate(KINDS)}}
+        return self.coef * (far - self.mean) * on
+
+
+def played(job) -> tuple:
+    """(net, foes, matches with each, decisions, seed) -> what the net saw (T, B, inputs), first rows, rows that count, what it said as kinds"""
+    net, foes, n, steps, seed = job
+    from allen_bot import preflight as F
+    from allen_bot.cardplay import light
+    from allen_bot.lstm import Runner
+    torch.set_num_threads(1)
+    torch.manual_seed(seed)
+    N = n * len(foes)
+    env, p = F._duel(net, foes, N, seed, each=n)
+    for x in env.pool.nets:
+        light(x)
+    run, seen, fresh, said, on, new = Runner(p, N), [], [], [], [], np.ones(N, bool)
+    with torch.no_grad():
+        for _ in range(steps):
+            o = torch.from_numpy(np.array(env.learner_obs()))
+            heads = run.logits(o)
+            seen.append(o), fresh.append(new), said.append(heads[0]), on.append(torch.from_numpy(np.array(env.current_alive(), dtype=bool)))
+            env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in heads], -1))
+            new = np.array(env.ended, dtype=bool)
+            run.reset(new)
+        env.pop_infos()
+    return net, torch.stack(seen).numpy(), np.stack(fresh), torch.stack(on).numpy(), kinds(torch.stack(said)).numpy()
+
+
+@torch.no_grad()
+def heard(every: dict, seen, fresh, on, mine, dev) -> list[float]:
+    """-> the KL of a net that played to each of the others, who listen on the card"""
+    seen, on, mine = (torch.as_tensor(x, device=dev) for x in (seen, on, mine))
+    return [float((mine.exp() * (mine - kinds(listen(q, seen, fresh, None)[0][0]).reshape(mine.shape))).sum(-1)[on].mean()) for q in every.values()]
+
+
+def spread(D: np.ndarray, n: int, first: int, may: np.ndarray) -> list[int]:
+    """D[i, j]: how far i plays from j. `first`, then again and again the one that is furthest from the nearest of those that are in."""
+    S, took = np.minimum(D, D.T), [first]
+    while len(took) < n:
+        gap = np.where(may, S[:, took].min(1), -np.inf)
+        gap[took] = -np.inf
+        took.append(int(gap.argmax()))
+    return took
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+    import tempfile
+    import time
+    from pathlib import Path
+    from allen_bot.cores import CHECKS, crew
+    out, procs, n, steps, foes, *names = sys.argv[1:]  # OUT.json PROCS MATCHES DECISIONS A,B,C,D [BOT ...]   (bfu run allen_bot/unlike.py ...)
+    for k, v in dict(ALLEN_KEPT="1", ALLEN_RUST_BOTS="1", ALLEN_MENU_OPEN="0", OMP_NUM_THREADS="1", ALLEN_ARENAS="rooms,maze,enclosed").items():
+        os.environ.setdefault(k, v)
+    os.nice(19)  # the trainings come first
+    at, t = Path.home() / ".bfu/league", time.time()
+    names = names or [f.stem for f in sorted(at.glob("*.pt"))]
+    now = Path(tempfile.mkdtemp())  # all of them with today's inputs: they play as before (standard.py), and can listen to each other
+    for x in {*names, *foes.split(",")}:
+        torch.save(taught(torch.load(at / f"{x}.pt", map_location="cpu", weights_only=True)), now / f"{x}.pt")
+    every, done = [str(now / f"{x}.pt") for x in names], {}
+    dev = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+    with crew(*CHECKS).Pool(int(procs), maxtasksperchild=4) as pool:
+        nets = {}
+        for net, seen, fresh, on, mine in pool.imap_unordered(played, [(f, [f"past:{now}/{x}.pt" for x in foes.split(",")], int(n), int(steps), 7 + i) for i, f in enumerate(every)], chunksize=1):
+            nets = nets or {f: AllenPolicy.from_checkpoint(f, obs_dim=seen.shape[-1], device=dev, actor_only=True).eval() for f in every}
+            done[Path(net).stem] = dict(far=heard(nets, seen, fresh, on, mine, dev), does=np.exp(mine)[on].mean(0).tolist())
+            if len(done) in (1, int(procs), len(names)) or len(done) % 10 == 0:
+                print(f"{len(done)} of {len(names)} bots, {time.time() - t:.0f} s", flush=True)
+    Path(os.path.expanduser(out)).write_text(json.dumps(dict(names=names, kinds=[k[0] for k in KINDS], bots=done)))

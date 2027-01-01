@@ -7445,3 +7445,24 @@ The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 e
 - Still on six: `boxes.py` (the labels of the league), `field_eval.py` and what uses its list.
 
 **4. Does he know where he is?** His place on the map is an input (x and y, from the middle, in half map sizes). The number of the map is not (D173): he can read it off walls and water, a linear fit finds it in 64 to 84% of the looks. Row 219.
+
+## D308 (2027-01-01): Paid for playing like nobody else (`--unlike`)
+**Allen** (row 220), on "Policy Space Diversity for Non-Transitive Games" (PSD-PSRO, arXiv 2306.16884): "Let's try this paper out. This is an interesting concept."
+
+**The paper:** a new bot gets its wins plus lambda times its distance to the nearest point of the hull of the bots so far (every way to draw one of them for a round). Distance = KL between what the two say in the situations the new bot gets into. Small card games only; lambda is found by trying, too small and too big were both worse.
+
+**Here** (`unlike.py`):
+- Eight old bots listen to every round of the new one, each with its own memory (`teachers.listen`, out of `--pull-to`), and say what they would do. They never play. Nets of older generations are taught today's inputs first (`standard.taught`): they play as before.
+- Only the kind of move counts: move, dash, slash, throw, charge, recall. Directions do not, and walking and standing are one kind: our own rule, or walking a little askew would pay.
+- Nearest point of the hull: one bot drawn at the start of the round, weighed by how well it has foretold this round so far. Over a whole round at most log 8 = 2.1 further off than the nearest single bot.
+- Pay of a decision = coef x (log p_new - log p_old of the kind he chose), less the running mean, so that a long round pays no more than a short one. The paper has no such problem, it divides by the round.
+
+**Who listens: measured, not chosen.** 61 bots (the 44 that win half of their league games or more in D296, and the 17 since) each played 24 matches of 250 decisions, and all 61 said what they would do (`bfu run allen_bot/unlike.py`). KL a decision: median .28, 80% between .09 and 1.34; the two 4x flagships .16 and .18. From flag4x on, always the bot furthest from all that are in: G1_CR_few, G2_ST_far, G2_CR_many, G1_SMCO, G1_RW_26, G1_ST_far, N1. With these eight no bot of the 61 is further than .27 from the nearest, the mean is .15.
+- **Seen there:** the big distances come from a button that is held: G1_CR_few says "recall" in 49% of its decisions, N1 "charge" in 30%. Holding counts 30 times a second, a slash once. So holding something for no reason is the cheapest way to this pay: mark 3.
+
+**Plan `unlike`** (PC): a practice bot of the normal size from scratch, 10M, against the whole league: bonus 0 (only counted), .002, .008, two seeds each. ANALYSIS: a round is some 400 decisions; to go from .3 to .6 a decision brings .24 of a kill a round with the small one and 1 kill with the medium one.
+**Marks, before the runs** (nets of 8, 9 and 10M):
+1. **New?** KL to the nearest of the 61 (not of the eight), by the same script: both seeds of an arm above both of U0, and the mean 1.5 times U0's or more.
+2. **Still winning?** Mean win rate against the league not more than 5 under U0. Shown worse only at 11 or more.
+3. **Real?** `bfu style`: another main weapon, pace or distance than U0's. If only charge or recall is held more and the kills are the same: no new style, whatever mark 1 says.
+4. An arm that passes 1 to 3: its better bot goes on to 20M, gets the look-alike test of D296 (nobody within 5 points) and goes into the league. Whether a flagship gains by it is another test.

@@ -729,6 +729,8 @@ def main() -> None:
                     help="D102: pull the net towards this teacher in rounds against pool members K,K; every member needs one. Duels only")
     ap.add_argument("--teach-coef", type=float, default=1.0, help="D102: strength of the pull at the start")
     ap.add_argument("--teach-until", type=float, default=0.5, help="D102: share of the run after which the pull is gone (falls in a straight line)")
+    ap.add_argument("--unlike", nargs="+", default=None, metavar="CKPT", help="D308, with --lstm and --menu: paid for kinds of moves that no mix of these older nets would choose there")
+    ap.add_argument("--unlike-coef", type=float, default=0.0, help="D308: pay for one unit (nat) of difference in one decision; 0: only counted")
     ap.add_argument("--pull-to", default=None, metavar="CKPT", help="D249, with --lstm: stay near this older net in rounds against the first --pull-first pool members ('init' = same as --init)")
     ap.add_argument("--pull-coef", type=float, default=0.2, help="D249: strength, the same for the whole run (D125: .2)")
     ap.add_argument("--pull-first", type=int, default=0, metavar="N", help="D249: how many pool members, from the front; default: those of --pool-keep")
@@ -1172,6 +1174,14 @@ def main() -> None:
             raise SystemExit(f"--pull-first {first}: the pool has {len(args.pool_ckpts)} members")
         old_self = OldSelf(args.init if args.pull_to == "init" else args.pull_to, first, env.obs_dim, device, args.pull_coef)
         same_inputs(old_self.net, policy.arch, f"--pull-to {args.pull_to}")
+    unlike = None
+    if args.unlike:  # D308
+        if not (args.lstm and args.menu and args.rollout_workers and args.workers > 1) or args.goals or args.rewind or args.mid_starts > 0 or args.hold or args.two_step or args.overlap:
+            raise SystemExit("--unlike needs --lstm, --menu and rollout workers, and does not go with --goals, --rewind, --mid-starts, --hold, --two-step or --overlap")
+        from allen_bot.unlike import Unlike
+        unlike = Unlike(args.unlike, env.obs_dim, device, args.unlike_coef)
+        for c, t in zip(args.unlike, unlike.nets):
+            same_inputs(t, policy.arch, f"--unlike {c}")
     if look:
         print("everything fits together", flush=True)
         return
@@ -1423,6 +1433,8 @@ def main() -> None:
                         _played = rnn.behaviour() if kept is None else env.card.played()
                         _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in _played]  # D199: at the temperature it was drawn with
                         _lp.copy_(joint_logp_entropy(_dd, _fa, _fd)[0])
+                        if unlike is not None:
+                            b_rews += unlike.pay(b_obs, roll["fresh"], _played[0], b_acts[..., 0], b_masks)
                         if args.overlap:
                             _now = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.today()]
                             logp_now = joint_logp_entropy(_now, _fa, _fd)[0].reshape(T, B)
@@ -1609,6 +1621,7 @@ def main() -> None:
             if args.menu:  # D179: share of the decisions in which he stands still, by choice or because nothing else is open (it said "could choose at all" here: not that)
                 rec["menu/one"] = float(((b_acts[..., 0] == 16) & b_masks.bool()).sum() / b_masks.sum().clamp(min=1))
             rec.update({f"rewind/{k}": v for k, v in rated_stats.items()})
+            rec.update(unlike.stats if unlike is not None else {})
             if args.goals and roll_mode:  # D177: where he wants to go (share of the time), how often he changes his mind, and does he go there
                 _g, _m = roll["act"][..., 1], roll["mask"] & (roll["obs"][:T, :, -GOAL_W + CHOOSE] < 0.5)
                 rec["goal/share"] = [round(float((_g[roll["mask"]] == g).mean()), 3) for g in range(N_GOALS)]

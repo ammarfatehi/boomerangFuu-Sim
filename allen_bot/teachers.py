@@ -71,6 +71,22 @@ class Teachers:
         return out.reshape(*mask.shape, -1)
 
 
+@torch.no_grad()
+def listen(net, obs: torch.Tensor, fresh: np.ndarray, state: torch.Tensor | None) -> tuple[list[torch.Tensor], torch.Tensor]:
+    """A net with a memory listens to rounds that another one plays, as if it played them (lstm.Runner): obs (T, B, D), fresh (T, B) first row of a round,
+    its memory from the rollout before (None: none yet) -> what it would say (T*B, n) head by head, its memory now."""
+    (T, B), core = obs.shape[:2], net.actor_enc.core
+    f = obs.reshape(T * B, -1)
+    x = torch.cat([net.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
+    s = torch.zeros(2, B, net.lstm, device=obs.device) if state is None else state
+    go_on = torch.as_tensor(~np.asarray(fresh, bool), device=obs.device).to(torch.float32)[:, None, :, None]
+    said = []
+    for t in range(T):
+        y, s = core(x[t:t + 1], s * go_on[t])
+        said.append(y)
+    return net.heads(torch.cat(said).reshape(T * B, -1), f), s
+
+
 OFF = -1e8  # log-probability of everything in a row without a pull: weight exp(OFF) = 0
 
 
@@ -95,17 +111,8 @@ class OldSelf:
     @torch.no_grad()
     def targets(self, obs: torch.Tensor, fresh: np.ndarray, opp: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         """The next rollout in line: obs (T, B, D), fresh (T, B) first row of a round, opp / mask (T, B) -> (T, B, sum of heads) log-probabilities, OFF where nothing pulls."""
-        (T, B), core = mask.shape, self.net.actor_enc.core
-        f = obs.reshape(T * B, -1)
-        x = torch.cat([self.net.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
-        s = torch.zeros(2, B, self.net.lstm, device=obs.device) if self.state is None else self.state
-        go_on = torch.as_tensor(~np.asarray(fresh, bool), device=obs.device).to(torch.float32)[:, None, :, None]
-        said = []
-        for t in range(T):
-            y, s = core(x[t:t + 1], s * go_on[t])
-            said.append(y)
-        self.state = s
-        out = torch.cat([torch.log_softmax(lg, -1) for lg in self.net.heads(torch.cat(said).reshape(T * B, -1), f)], -1).reshape(T, B, -1)
+        heads, self.state = listen(self.net, obs, fresh, self.state)
+        out = torch.cat([torch.log_softmax(lg, -1) for lg in heads], -1).reshape(*mask.shape, -1)
         on = mask & (opp >= 0) & (opp < self.first)
         return out.masked_fill(~on[..., None], OFF)
 
