@@ -22,7 +22,7 @@ OWN = {"allen_bot/mickbot.py", "sim_core/src/allen_mick.rs", "allen_bot/COMMIT"}
 QUEUE = "allen_bot/trainq.py"
 QUEUE_WHOLE = 14  # speedups before this one brought their change to it as a patch
 # what a training folder uses: not the notes, the tests and the half of bfu that runs on this PC, where two sessions' edits meet most often
-PART = ("allen_bot", "sim_core", *(f":(exclude,glob)allen_bot/{x}" for x in ("*.md", "plans/**", "test_*.py", "trainq.py", "bfu.py", "bfu_play.py", "bfu_speedup.py", "bfu_test.py")))
+PART = ("allen_bot", "sim_core", *(f":(exclude,glob)allen_bot/{x}" for x in ("*.md", "plans/**", "test_*.py", "trainq.py", "bfu.py", "bfu_move.py", "bfu_play.py", "bfu_speedup.py", "bfu_test.py")))
 LOOK = r"""
 cd ~/src/FOLDER 2>/dev/null || exit 0
 echo "COMMIT $(cat allen_bot/COMMIT 2>/dev/null)"

@@ -58,7 +58,11 @@ def two(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "argv", lambda m, cmd: ["env", f"HOME={home[m]}", "bash", "-c", cmd])
     monkeypatch.setattr(M, "runner", runner)
     monkeypatch.setattr(M, "code_to", lambda to, name, code, B: (home[to] / f"src/bfu-{name}/allen_bot").mkdir(parents=True))
-    monkeypatch.setattr(M.time, "sleep", lambda s: (d / "runs/xs/A_2/resume.pt").write_bytes(b"saved later") if not any(x.startswith("stop") for x in did) else None)  # it saves while the move waits for it
+
+    def sleep(s):  # the training that is asked to save does so
+        if (ask := d / "runs/xs/A_2/save_now").exists():
+            did.append("asked"), ask.unlink(), (d / "runs/xs/A_2/resume.pt").write_bytes(b"saved later")
+    monkeypatch.setattr(M.time, "sleep", sleep)
     monkeypatch.setattr(bfu_speedup, "speedups", lambda root: {37: "c37", 38: "c38"})
     monkeypatch.setattr(bfu_speedup, "with_speedups", lambda root, base, cs: f"{base}:{cs}")
     monkeypatch.setattr(bfu_speedup, "bring", lambda m, r, B, say: did.append(f"speedups {m} {[p['name'] for p in r['plans']]}") or [])
@@ -69,7 +73,7 @@ def two(tmp_path, monkeypatch):
 def test_a_plan_goes_to_the_other_machine_with_all_it_has(two):
     old, new = (two.home[m] / "src/bfu-x" for m in bfu.MACHINES)
     assert two.go(check=True) == 0 and two.did == [] and not new.exists()
-    assert two.go() == 0 and two.did == ["speedups laptop ['x']", "stop pc", "run laptop", "trains laptop"]
+    assert two.go() == 0 and two.did == ["speedups laptop ['x']", "asked", "stop pc", "run laptop", "trains laptop"]
     for f in ("runs/xs/A_1/final.pt", "runs/xs/A_2/resume.pt", "runs/xs/A_2/metrics.jsonl", "out/pick.json", "n/S_1.pt"):
         assert (new / f).read_bytes() == (old / f).read_bytes(), f
     assert (new / "runs/xs/A_2/resume.pt").read_bytes() == b"saved later" and not (new / "runs/xs/A_2/preflight_net.pt").exists()

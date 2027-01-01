@@ -598,6 +598,8 @@ def watch(out: Path, pid: int, mode: str, every: float) -> int:
         a = a or (json.loads((out / "args.json").read_text()) if ours(out / "args.json") else None)
         f = out / "metrics.jsonl"
         if a and ours(f):
+            if f.stat().st_size < pos:  # the training hung and went on from its saved state (awake.py): what it does again is no longer in there
+                recs, pos, tail, last = [], 0, "", {}
             with open(f) as h:
                 h.seek(pos); tail += h.read(); pos = h.tell()
             *lines, tail = tail.split("\n")  # the last piece may be half written
