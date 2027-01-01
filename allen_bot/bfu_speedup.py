@@ -184,7 +184,7 @@ def main(a, B) -> int:
         else:
             say(f"{m}: nothing waits")
         if not a.check:  # from now on nothing older starts there; it stays off while an older folder waits (speedups.note)
-            o = B.text(B.on(m, f"cd ~/src/{STAGE} 2>/dev/null && source {B.VENV[m]}/bin/activate && PYTHONPATH=. python -W ignore -m allen_bot.speedups note | head -1", t=60)).strip()
+            o = B.text(B.on(m, f"cd ~/src/{STAGE} 2>/dev/null && source {B.VENV[m]}/bin/activate && PYTHONPATH=. python -W ignore -c 'from allen_bot import speedups as S; S.LEVEL = max(S.LEVEL, {level(B.ROOT, 'origin/policy/allen/rl')}); S.note()' | head -1", t=60)).strip()  # the newest level: where nothing waited, the folder there is still the old one
             if o:
                 say(f"{m}: {o}")
     return min(len(bad), 1)
