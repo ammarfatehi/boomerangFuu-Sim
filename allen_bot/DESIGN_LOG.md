@@ -6883,6 +6883,12 @@ Allen's words are row 209. Until now "alike" meant habits counted from recording
 4. The eight throwers of the box "few dashes, from afar": each pair by mark 1.
 **Limits known now:** the same results do not prove the same play: two bots that are merely as strong as each other can look alike, so the share of pairs within 5 points that have unlike habits is shown too. And what a bot teaches as an opponent is not measured here; only training against one and playing the other would.
 
+**First part (2027-01-01): the eight throwers and four others (DMFW, RMFO, SMCO, RW_49) against 24 opponents, 28,882 rounds, 43 a pair in each of two runs.** The whole league waits until the PC has nothing to train.
+- **Mark 4: they are different bots.** Of the 28 pairs of the eight 1 is within 5 points (SA_119 and GC_walk, 5.0, uncertain: 90% from below 0 to 8.9), 20 are 10 or more apart, the middle one 13.1. 18 are above 5 for sure (90%, opponents drawn again). Two copies of one bot would come out within 6 (simulated with the same number of rounds), never at 10.
+- **The pair most alike in habits is far apart in results:** GO_far and GC_walk, habits .14, results 17.4 (12.7 to 21.5), 15.8 without strength. GO_far wins 37% against MMCO2 and GC_walk 70; G1_GA_far 22 and 56; WT_near 13 and 47; but PC_s55 85 and 86.
+- **Habits say little here:** order of the 66 pairs by habits against by results .44, inside the eight -.22 (28 pairs). So the median .35 "apart" that row 208 was told does not mean "near-copies"; that word was wrong.
+- **Limits:** 43 rounds a run leave a single pair uncertain by about 5 points. The line of 5 comes from the scatter of average wins of equal trainings, not of wins against single opponents: two trainings with one recipe may also be 10 apart in this measure. flag4x and flag4xb in the whole league will show that. Different results also do not prove that a bot teaches something the others do not.
+
 ## D297 (2027-01-01): Ask "keep holding, or stop?" again, on the flagship, and pay only for recalls made with the button
 **Allen**, on a round he won against RFFO (Rooms, 03:22): "why wasnt the bot recalling boomerang?" (row 212).
 **What happened there** (the recorded round played again with the same net, both players and the boomerang held to the recording; before the first throw the net repeats the recording by itself, so the set-up is right):
