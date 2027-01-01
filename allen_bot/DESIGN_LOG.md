@@ -6549,6 +6549,15 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - **20M against 40M: 1.9 apart, less than 3.6, so the second half is not needed** for the exam (one run). What it did bring: its own slash kills went from 36 to 268 of 1,440 rounds, and it is slashed less, 84 times instead of 119 (5.8%; flagship 1 11.8%).
 - **Not known:** which of the changes did it (seven, see the correction above), and how much is this one run; runs from nothing scatter by 5.5.
 
+**Did it stop too early? (Allen, 2026-12-31: "could it be possible that we ended this too early?") Not for strangers.** Exam of the same run along the way (means of three saves, 480 rounds a pair, seed 9900000, `bfu-flag_new/out/curve/`):
+| M steps | 5 | 10 | 20 | 25 | 30 | 40 |
+|---|---|---|---|---|---|---|
+| mean of Ammar, Chiraag, Self-play A | 69.4 | 68.8 | 71.9 | 74.2 | 75.0 | 73.8 |
+| wins in training: practice / league (that 1M) | 81 / 65 | 85 / 69 | 90 / 74 | 89 / 73 | 90 / 75 | 90 / 77 |
+
+- From 25M on flat within luck (about +-2.5 for one score). From 20 to 40M the league still rises by 1.3 +- 1.0 points per 10M, the return by .015 +- .007; strangers get nothing out of it that shows.
+- One run, and the 2x net (D291 corrects the size). `resume.pt` is there if somebody wants to go on. For the 4x net look at the same curve at 20M: it may need longer.
+
 ## D291 (2026-12-31): The 4x flagship from scratch: does size help?
 **Allen:** "yes, train the real 4x flagship after that. I'm pretty happy with the results of flagship 1 from Scratch already. I think the Scratch is the big difference, but I'm curious if having extra parameters will help it."
 **Run, plan `flag4x`** (laptop, after flag2): flag2 with `--arch 768 64 128 2`: 3.83M weights instead of 1.79M. Everything else as flag2: the same 79 opponents (flagship 2 stays out of the league until this run has started), three starts, the best at 3M goes on, 20M, the same exam. The code is newer by speed work only.
