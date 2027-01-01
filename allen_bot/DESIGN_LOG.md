@@ -6914,6 +6914,27 @@ The flagships share the first: the 4x flagship recalled once in 30 throws agains
 Marks 1 and 3 come from `recallworth.py` (new): the same starts played as the net is and with recall taken away. Tried before the runs on the start net: 0.0% recall now, .4% right after it is taught the question; the button's pull is counted right from both sides (no pull without the button; held .3 s without a pull only while a slash still carried him).
 **Limit known now:** 5M from a finished net shows whether it can add the skill, not what a bot would become that had it from the start.
 
+**Result (2027-01-01, 05:20 PC time): `--hold` stays out. The flagship still never recalls.**
+| Mark | Asked | Came out | |
+|---|---|---|---|
+| 1. Learns to recall | HOLD 10% or more in both seeds, DRAW under 3% | HOLD .1%, .0%; DRAW .0%, .2% | missed |
+| 2. Wins more | `bfu judge`, eight judges, 240 rounds a pair | HOLD 66.9 (67.7, 66.0), DRAW 64.9 (66.5, 63.3): +2.0 +- 8.8 | can't tell |
+| 3. It is the recall that wins | 3 points or more, interval above 0 | recall blocked costs HOLD -.4 +- .5 (144 rounds a pair) | missed |
+- So no more seeds, as the marks say. The +2.0 cannot come from recalls, there are none.
+- The start net held recall .4% of the time right after it was taught the question (two opponents, 48 rounds a pair), the trained ones .1% and less: nothing was built on it. ANALYSIS, medium: he picks it too rarely to find out what it is good for; the same coin toss as in D190.
+
+**Who in the league does recall, and is it worth it to them?** The 17 bots that stand in a "recall" box, and PC_s55, against flag2 and GA_walk: in 13 of the 17 the button pulls in under 1% of the time the boomerang is out, PC_s55 never recalls. Four really do it. Those four against seven judges (without G1_CR_many), 96 rounds a pair, each start once as it is and once with recall blocked:
+| | holds recall, % of the time it is out | button pulls % | points | recall blocked | worth |
+|---|---|---|---|---|---|
+| G1_CR_many | 63.8 | 50.2 | 63.9 | 63.6 | +.3 +- 4.5 |
+| G1_RW_81 | 58.8 | 41.9 | 56.8 | 52.6 | +4.2 +- 5.3 |
+| G1_ST_far | 17.2 | 11.5 | 67.8 | 64.7 | +3.1 +- 4.1 |
+| TH_s4 | 31.6 | 24.7 | 44.9 | 42.8 | +2.1 +- 3.8 |
+| together | | | | | +2.4 +- 2.2 |
+- **Recalling wins those who do it a little, about 2 points, just outside chance.** That is the most it can be worth: recall was taken from nets that are used to it, and one trained without it would have learned something else instead.
+- Three of the four (all but TH_s4) have no `--hold`. So the question is not needed to recall; what is needed is a start net that does it.
+- **For a recall style bot (S_recall):** start from G1_CR_many or G1_RW_81, not from a flagship. Not checked: how many of their kills the new pay counts.
+
 ## D298 (2027-01-01): Overnight: what stays from the experiments, four styles from scratch, the rest of Gen 1, flagship 2, Gen 2
 **Allen (2027-01-01, 09:34 UTC, then asleep):** "Once [...] all the experiments finish, please decide on what to do. Even if it's a small gain from the experiments, I'd like to still use it. As long as it's good, as long as it shows that the experiment helps. After that, let's finish up the Gen 1 and maybe retrain a flagship 2. And then we can train a Gen 2 as well. [...] I would like you to handle all of this and also make sure that my laptop and desktop are constantly being fully utilized". Before that: "what if we train from scratch", "yes, set up the 4-bot test" (rows 210, 211).
 
