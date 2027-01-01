@@ -649,7 +649,8 @@ class Runner:
             jobs, bad = {}, []
             for n, r in runs.items():
                 if not ended(n):
-                    jobs[n] = self.go(n, {**r, "args": _without(r["args"], "--stop-at") + ["--stop-at", str(at)]}, self.p["steps"], GATE_LATER="1")
+                    saved = {"RESUME": "1"} if (Path("runs/xs") / n / "resume.pt").exists() else {}  # it died on the way, and the plan was started again (RS_2, whose card never answered, D294)
+                    jobs[n] = self.go(n, {**r, "args": _without(r["args"], "--stop-at") + ["--stop-at", str(at)]}, self.p["steps"], GATE_LATER="1", **saved)
                     time.sleep(3)
 
             def done(n: str, rc: int) -> None:

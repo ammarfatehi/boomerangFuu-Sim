@@ -441,6 +441,12 @@ def test_the_best_of_several_goes_on_alone(tmp_path, monkeypatch):
         shutil.rmtree(tmp_path / x)
     (tmp_path / "out").mkdir(); r = there.Runner({**json.loads(json.dumps(plan(**one, keep_best=2))), "cut": False}); assert r.run() == 0
     assert [x[0] for x in went[3:]] == ["A_1", "A_2"] and all(x[1:] == (None, {"RESUME": "1"}) for x in went[3:]) and {n: x["state"] for n, x in r.s["runs"].items()} == dict(A_1="done", A_2="done", A_3="cut")
+    for x in ("runs", "out"):  # A_2 died on its way to 3M: only it starts again, from its save
+        shutil.rmtree(tmp_path / x)
+    (tmp_path / "out").mkdir(); went.clear()
+    for n, f in (("A_1", "final.pt"), ("A_2", "resume.pt"), ("A_3", "final.pt")):
+        (tmp_path / "runs/xs" / n).mkdir(parents=True); (tmp_path / "runs/xs" / n / f).write_text("x")
+    assert there.Runner(q).run() == 0 and went[0] == ("A_2", "3000000", {"GATE_LATER": "1", "RESUME": "1"}) and [x[0] for x in went] == ["A_2", "A_2"]
 
 
 def test_a_run_goes_on_from_elsewhere_only_if_its_state_is_there(tmp_path, monkeypatch):
