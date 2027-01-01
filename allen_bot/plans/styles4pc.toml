@@ -1,0 +1,31 @@
+# The other two bots of styles4, moved here before a step was trained: the PC would have had nothing to do (D298)
+name  = "styles4pc"
+where = "pc"
+title = "Two new styles, trained from scratch"
+about = "Gen 1 bots all drifted into one style. Do a far thrower and a map killer keep theirs when they start from nothing and every dash pays or costs at once?"
+metas = true
+why   = "D298, IDEAS row 210: Allen, 2027-01-01: 'what if we train from scratch', 'yes, set up the 4-bot test'. Box pay and pace_now (D281) from nothing, against the whole league"
+idea  = 210
+steps = 20_000_000
+test  = ["--bias"]
+cut   = false                       # looked at by hand at 3M and 8M (D298)
+score = false                       # boxes.py: against PC_s55, mean of 18, 19 and 20M
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+PREFLIGHT = "warn"
+args = "--pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25 --goal-pay-fade --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.S_direct]
+title = "Straight thrower, few dashes, from afar"
+seeds = [1]
+args = "--bias box_direct_far_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.S_map]
+title = "Map killer, many dashes, up close"
+seeds = [1]
+args = "--bias box_map_close_open=0.9 pace_many=1 pace_now=0.4"
