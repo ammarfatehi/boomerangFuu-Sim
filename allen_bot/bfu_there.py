@@ -258,7 +258,7 @@ def report(hours: float = 24) -> dict:
         r = dict(name=name, folder=Path(folder).name, state=state, total=total, why=why, since=since, step=step, sps=sps if state == "trains" else 0, **more)
         if state == "trains":
             f = d / "metrics.jsonl"
-            r["quiet"] = round(now - (f.stat().st_mtime if f.exists() else since))
+            r["quiet"] = round(now - max(f.stat().st_mtime if f.exists() else 0, since))  # one that goes on from its save has lines from before it waited
             stop = re.search(r"--stop-at (\d+)", ps.get(pid, (0, 0, ""))[2])
             r["total"] = min(total or 10**12, int(stop.group(1)) if stop else 10**12) % 10**12
             if r["quiet"] > STUCK:
