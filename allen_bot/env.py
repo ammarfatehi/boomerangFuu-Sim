@@ -344,7 +344,7 @@ class AllenVecEnv:
             from allen_bot.recall import GOAL_W
             self.goals = places.Goals(self.arena_infos, self.num_agents, body=bool(body_route))
             self.obs_dim += GOAL_W
-        self.navigator = None
+        self.navigator, self.pick_later = None, False  # pick_later: the graphics card picks the places (cardplay.py, Speed 37)
         if nav_input:
             if not (true_inputs and menu and oob_feats and path_feats and grid_feats) or self.goals is not None or self.active_players > 4 or mid_starts > 0 or reverse > 0:
                 raise ValueError("nav_input needs true_inputs, the menu and the zone, map and route inputs, sits in an enemy slot that is empty up to 4 players, and does not go with goals or mid_starts")
@@ -648,7 +648,8 @@ class AllenVecEnv:
             self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, side, dyn, reset_mask, walls if self.live is not None else None)], -1)
         if self.navigator is not None:  # last: the router reads all the others
             side, dyn = self.oob_side[:, : self.L].reshape(self.num_agents, -1), [np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic()]
-            self.navigator.put(self._feat_obs, self.alive.reshape(-1), ai_rep, wh_rep, c_rep, side, dyn, reset_mask, walls)
+            self.navigator.put(self._feat_obs, self.alive.reshape(-1), ai_rep, wh_rep, c_rep, side, dyn, reset_mask, walls,
+                               self.pick_later and not self.opp_label and self.style_bank is None)  # those two write into the inputs after this
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray, truth=False):

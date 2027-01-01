@@ -47,17 +47,43 @@ def the_router() -> AutoRouter:
     return AutoRouter()
 
 
+def _like(rel: bool, hidden: int, seer: int, edge: bool):
+    """A router of this build, in torch"""
+    from allen_bot.policy import AllenPolicy
+    from allen_bot.recall import GOAL_W
+    return AllenPolicy(obs_dim=READS + GOAL_W, menu=True, true=True, lock=True, rel=rel, goals=True, router=True, lstm=16, hidden=hidden, seer=seer, edge=edge).actor_enc.router
+
+
+class CardRouter:
+    """The same net on a graphics card (Speed 37), for rows of training; it rounds in its own way"""
+
+    def __init__(self, device, file: str | Path = FILE):
+        import torch
+        z = np.load(file); n = {k: torch.from_numpy(z[k]) for k in z.files}; e = "actor_enc."
+        with torch.random.fork_rng(devices=[]):  # a new net throws dice: the run's are not touched
+            r = _like(e + "rel" in n, n["actor_heads.0.weight"].shape[1], len(n[e + "seer.b0"]) if e + "seer.b0" in n else 0, e + "edge_input" in n)
+        r.load_state_dict({"enc." + k[len(e):]: v for k, v in n.items() if k.startswith(e)} | {"head." + k: n["actor_heads.0." + k] for k in ("weight", "bias")})
+        self.r = r.to(device).eval().requires_grad_(False)
+
+    def rate(self, seen, places):
+        import torch
+        return self.r.head(self.r.enc(torch.cat([seen[:, :READS], places], 1)))
+
+    def pick(self, seen, places):
+        import torch
+        v = block(self.rate(seen, places) * SHARP, places, torch)
+        return torch.where(v == v.amax(1, True), torch.arange(N_GOALS, device=v.device), N_GOALS).amin(1)  # of equals the first, as numpy
+
+
 def put(fit: str, out: str | Path = FILE) -> None:
     """A router taught by routerfit.py takes the place of the one we have."""
     import torch
     from allen_bot.features import SEAT_AT
-    from allen_bot.policy import AllenPolicy
     from allen_bot.pushes import PUSH_AT
-    from allen_bot.recall import GOAL_W
     from allen_bot.router import taught
     r = torch.load(fit, map_location="cpu", weights_only=True)["router"]; new = "enc.edge_input" in r  # taught with the standard inputs (D285)
     w = r["head.weight"].shape[1]; seer = len(r["enc.seer.b0"]) if "enc.seer.b0" in r else 0
-    p = AllenPolicy(obs_dim=READS + GOAL_W, menu=True, true=True, lock=True, rel="enc.rel" in r, goals=True, router=True, lstm=16, hidden=w, seer=seer, edge=new).actor_enc.router
+    p = _like("enc.rel" in r, w, seer, new)
     taught(p, fit, sharp=1.0, unheard=() if new else (SEAT_AT, *PUSH_AT))  # inputs that are newer than its lessons: it does not listen there
     n = {"actor_enc." + k: v.detach().numpy().astype(np.float32) for k, v in p.enc.state_dict().items()} | {"actor_heads.0.weight": p.head.weight.detach().numpy(), "actor_heads.0.bias": p.head.bias.detach().numpy()}
     for k in (1, 2, 3): n |= {f"actor_heads.{k}.weight": np.zeros((1, w), np.float32), f"actor_heads.{k}.bias": np.zeros(1, np.float32)}

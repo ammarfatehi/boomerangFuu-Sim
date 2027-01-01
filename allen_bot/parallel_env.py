@@ -30,7 +30,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
 
     torch.set_num_threads(nt)
     torch.distributions.Distribution.set_default_validate_args(False)
-    from allen_bot.cardplay import let_go, light, trim
+    from allen_bot.cardplay import OURS, let_go, light, trim
     from allen_bot.cores import first
     from allen_bot.env import AllenVecEnv
     from allen_bot.fastnet import attach
@@ -141,7 +141,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             from multiprocessing import shared_memory
             (lo, hi), (a, b) = arg["rows"]
             card_keep = {k: shared_memory.SharedMemory(name=n) for k, (n, _, _) in arg["bufs"].items()}
-            box = {k: np.ndarray(shape, dtype=dt, buffer=card_keep[k].buf)[slice(lo, hi) if k == "say" else slice(a, b)] for k, (_, shape, dt) in arg["bufs"].items()}
+            box = {k: np.ndarray(shape, dtype=dt, buffer=card_keep[k].buf)[slice(lo, hi) if k in OURS else slice(a, b)] for k, (_, shape, dt) in arg["bufs"].items()}
             box_nets, box_w = set(arg["nets"]), arg["widths"]
             for k in box_nets:
                 let_go(pool.nets[k])
@@ -150,6 +150,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
         elif cmd == "rollout":  # D84: run T decisions with a local copy of the actor; results go to shared memory
             from allen_bot.lstm import Runner
             from allen_bot.movehold import MoveHold
+            from allen_bot.navigator import nav_of
             from allen_bot.policy import AllenPolicy, draw, force_press
             by_card = arg.get("card", False)
             sd = {k: torch.from_numpy(v) for k, v in arg["actor"].items()}
@@ -183,6 +184,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
                             env.pool.ask_card(env, box, box_nets)
                         else:
                             box["net"][:] = -1
+                        if "spots" in box:
+                            env.navigator.ask(box["spots"])
                         conn.send_bytes(b"?")
                         if env.pool is not None and not box_nets:
                             env.pool.act_ahead(env)
@@ -193,6 +196,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     roll["opp"][t] = env.enemy_index()
                     if by_card:
                         conn.recv_bytes()
+                        if "spots" in box:  # the place the auto router picked, and the way there: the card has put the same into its copy of the inputs
+                            nav_of(roll["obs"][t])[:] = nav_of(env.navigator.told(box["pick"], env._feat_obs))
                         lg = list(torch.from_numpy(box["say"]).split(box_w, -1))
                     else:
                         lg = run.logits(torch.from_numpy(roll_obs), torch.from_numpy(roll_priv) if actor.oracle_actor else None)
@@ -204,6 +209,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     a[:, 0], roll["decided"][t] = hold.apply(a[:, 0], logits=lg[0].numpy())
                     t_inf += time.perf_counter() - _t
                     roll["act"][t] = a
+                    env.pick_later = by_card and "spots" in box and t + 1 < T  # the last inputs of a rollout are complete: PPO reads them, and the card answers them only in the next one
                     roll_obs, r, term, _trunc, mask = env.step(a)
                     if roll_priv is not None:
                         roll_priv = env.privileged_obs()

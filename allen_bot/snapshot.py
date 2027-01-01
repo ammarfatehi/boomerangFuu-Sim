@@ -148,7 +148,7 @@ class SnapshotPool:
         self.active_rounds = 400
         self._few: np.ndarray | None = None
         self._few_left = 0
-        self.nav = None  # D286: the navigator of the opponents that have --nav-input
+        self.nav, self._later = None, ()  # D286: the navigator of the opponents that have --nav-input; the nets for which the card picks the place (Speed 37)
         self.fe_t: FeatureExtractor | None = None  # D156: opponents with the corrected inputs (--true-inputs) have their own
         self.rec_t: RecallTracker | None = None
         self.live_map = None
@@ -298,9 +298,16 @@ class SnapshotPool:
     def ask_card(self, env, box: dict, nets: set) -> None:
         """cardplay.py: the question of the decision that comes, written down for the graphics card. nets: the members it answers for."""
         box["net"][:], box["new"][:] = -1, False
+        if "foe_spots" in box:
+            box["foe_spots"][:, -1] = 0.0
         if not env.is_snap.any():  # then act_env is not asked either
             return
+        self._later = nets if "foe_spots" in box else ()
         self._asked = q = self._ask(env)
+        self._later = ()
+        if self.nav is not None and self.nav.open is not None:
+            self.nav.ask(box["foe_spots"])
+            self._picked = box["foe_pick"]
         on = np.isin(q["idx"], list(nets))
         r = q["rows"][on]
         box["net"][r], box["new"][:] = q["idx"][on], q["reset"].reshape(-1)
@@ -434,6 +441,8 @@ class SnapshotPool:
         feat, base, raw, ai, reset, styled, rows, idx = (q[k] for k in ("feat", "base", "raw", "ai", "reset", "styled", "rows", "idx"))
         told, by_card = self._told
         self._told = None, ()
+        if self.nav is not None and self.nav.open is not None:
+            self.nav.told(self._picked, feat)
         self.mem = {id(n): self.mem.get(id(n)) for n in self.nets if getattr(n, "lstm", 0)}
         over = reset.any()
         for k, n in enumerate(self.nets):  # D169: a new round forgets
@@ -536,7 +545,8 @@ class SnapshotPool:
             if self.nav is None or self.nav.goals.M != M:
                 from allen_bot.navigator import Navigator
                 self.nav, reset = Navigator(env.arena_infos, M), np.ones(M, bool)
-            self.nav.put(feat, tru & led[at], ai, env.arena_wh[ai], env.arena_centers[ai], env.oob_side[:, L:L + K].reshape(M, -1), (mw, _, pb), reset, self.live_map)
+            self.nav.put(feat, tru & led[at], ai, env.arena_wh[ai], env.arena_centers[ai], env.oob_side[:, L:L + K].reshape(M, -1), (mw, _, pb), reset, self.live_map,
+                         bool(self._later) and bool(np.isin(at[tru & led[at]], list(self._later)).all()))
 
     def _styled(self, env, r: np.ndarray, a: np.ndarray, logits: list, L: int, K: int) -> np.ndarray:
         """D133: the net's choices a (n, 4) for rows r, played in each row's style of this round."""

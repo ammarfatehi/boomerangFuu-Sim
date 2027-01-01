@@ -21,6 +21,7 @@ import torch.nn.functional as F
 from allen_bot.menu import MENU_NVEC
 from allen_bot.policy import single
 
+OURS = {"say", "spots", "pick"}  # the arrays of `buffers` with a row per agent; the others have one per opponents' seat
 ROOM = 4  # opponents' rows come in steps of this. 16 until Speed 18: a league of 78 nets got 1,248 rows for 170 seats that asked
 # These say what a net was told, not what it does with it: the workers write its inputs, and its sums are the same with and without the mark (AllenPolicy, ObsV2Encoder.forward)
 MARKS = {"true": "true_inputs", "ready": "ready_inputs", "kill": "kill_input", "fight": "fight_inputs", "seat": "seat_input", "clock": "dash_clock", "map": "map_truth", "push": "push_input",
@@ -72,11 +73,21 @@ def widths(net) -> list[int]:
     return [MENU_NVEC[0]] + w[1:] if getattr(net, "two_step", False) or getattr(net, "style", 0) else w
 
 
+def led(net) -> bool:
+    """Speed 37: does the auto router pick places for this net, and can the card do it? ALLEN_CARD_ROUTER=0: the workers do"""
+    from allen_bot.autorouter import READS
+    return hasattr(getattr(net, "actor_enc", None), "nav_input") and net.obs_dim >= READS and os.environ.get("ALLEN_CARD_ROUTER", "1") != "0"
+
+
 def buffers(policy, nets: dict, agents: int, seats: int) -> dict:
     """What goes through shared memory, name -> (shape, type). seats: opponents' seats of all matches"""
     m = {"say": ((agents, sum(widths(policy))), np.float32), "net": ((seats,), np.int16), "new": ((seats,), np.bool_)}
     if nets:
         m |= {"x": ((seats, max(n.obs_dim for n in nets.values())), np.float32), "opp": ((seats, max(sum(widths(n)) for n in nets.values())), np.float32)}
+    for on, a, b, n in ((led(policy), "spots", "pick", agents), (any(map(led, nets.values())), "foe_spots", "foe_pick", seats)):
+        if on:  # what there is to choose from (navigator.Navigator.ask), and what the auto router chose
+            from allen_bot.navigator import SPOTS_W
+            m |= {a: ((n, SPOTS_W), np.float32), b: ((n,), np.int16)}
     return m
 
 
@@ -236,6 +247,13 @@ class Card:
         self.freshpin, self.newpin = (torch.zeros(k, dtype=torch.bool).pin_memory() for k in (n, self.seats))  # from other memory a copy waits for the card: 1.3 ms each
         if nets:
             self.ox, self.opin = gpu(self.seats + 1, box["x"].shape[1]), torch.zeros(self.seats, box["x"].shape[1]).pin_memory()
+        self.spots, self.router = {}, None
+        for k, x in (("spots", self.x), ("foe_spots", self.ox[:-1] if nets else None)):
+            if k in box:
+                self.spots[k] = gpu(*box[k].shape), torch.zeros(box[k].shape).pin_memory(), x
+        if self.spots:
+            from allen_bot.autorouter import CardRouter
+            self.router = CardRouter(self.dev)
         self.graph = None
 
     def _send(self, a: np.ndarray, pin: torch.Tensor, to: torch.Tensor) -> None:
@@ -251,7 +269,20 @@ class Card:
         """Rows of each opponent's net in the recording."""
         return {k: s.room for s in self.sets for k in s.keys}
 
+    def _pick(self) -> torch.Tensor:
+        """The auto router picks a place for every row that asked, and the way there goes into the inputs before the nets read them (as Navigator.put does in a worker)"""
+        from allen_bot.autorouter import READS
+        from allen_bot.goals import GOAL_W
+        from allen_bot.navigator import NAV_AT, NAV_W, lead
+        s = torch.cat([s for s, _, _ in self.spots.values()])
+        to = self.router.pick(torch.cat([x[:, :READS] for _, _, x in self.spots.values()]), s[:, :GOAL_W])
+        for x, t, s in zip((x for _, _, x in self.spots.values()), to.split([len(x) for _, _, x in self.spots.values()]), (s for s, _, _ in self.spots.values())):
+            nav = x[:, NAV_AT:NAV_AT + NAV_W]
+            nav.copy_(torch.where(s[:, -1:] > 0.5, lead(s, t), nav))
+        return to
+
     def _say(self) -> torch.Tensor:
+        to = self._pick() if self.spots else None
         if self.state is None:
             out = [torch.cat(self.p.actor_logits(self.x), -1).reshape(-1)]
         else:
@@ -265,6 +296,8 @@ class Card:
             who = self.who[at:at + n]
             out.append(s.say(self.ox[who], who, self.new))
             at += n
+        if to is not None:
+            out.append(to)
         return torch.cat([o.float() for o in out])
 
     def _record(self) -> None:
@@ -316,6 +349,8 @@ class Card:
             self._send(b["x"], self.opin, self.ox[:-1])
             self.newpin.numpy()[:] = b["new"]
             self.new[:-1].copy_(self.newpin, non_blocking=True)
+        for k, (there, pin, _) in self.spots.items():
+            self._send(b[k], pin, there)
         self.graph.replay()
         self.back.copy_(self.out, non_blocking=True)
         torch.cuda.synchronize()
@@ -327,6 +362,10 @@ class Card:
             mine = (row >= at) & (row < at + n)
             b["opp"][seat[mine], :s.w] = out[i:i + n * s.w].reshape(n, s.w)[row[mine] - at]
             at, i = at + n, i + n * s.w
+        for k in self.spots:
+            p = b[k.replace("spots", "pick")]
+            p[:] = out[i:i + len(p)]
+            i += len(p)
 
 
 class Cards:
@@ -335,12 +374,13 @@ class Cards:
     def __init__(self, policy, nets: dict, box: dict[str, np.ndarray], groups: list[tuple[range, slice, slice]]):
         """groups: (its workers, their agents, their opponents' seats)"""
         self.p = policy
-        self.parts = [(Card(policy, nets, {k: v[agents if k == "say" else seats] for k, v in box.items()}), list(workers), agents) for workers, agents, seats in groups]
+        self.parts = [(Card(policy, nets, {k: v[agents if k in OURS else seats] for k, v in box.items()}), list(workers), agents) for workers, agents, seats in groups]
         self.reads = Reads()
         for card, _, _ in self.parts:
             card.reads = self.reads
-        if "x" in box:
-            self.reads.add(box["x"])
+        for k in ("x", "spots", "foe_spots"):
+            if k in box:
+                self.reads.add(box[k])
         self.seen: torch.Tensor | None = None  # (T, B, inputs) of the last rollout, on the card already
         self.enc = self.said = None  # (T, B, ...) what the trunk and what the whole net made of it: PPO needs both again
         self.meanwhile = None  # called whenever no group waits for an answer: work for the card that can wait (graphed.Later)

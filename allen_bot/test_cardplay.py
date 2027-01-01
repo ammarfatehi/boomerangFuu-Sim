@@ -122,6 +122,67 @@ def test_every_answer_of_real_play(monkeypatch, fast, together, style, router):
     assert far < 2e-3 and asked > 3000 and news > 5 and max(card.room.values()) > ROOM and (not own or len(places) > 3)
 
 
+STEPS = 240
+
+
+def test_the_card_picks_the_places(monkeypatch):
+    """Speed 37: the auto router on the card names the place a worker's own would, for our bot and for its opponents, and everybody hears the same way there. One opponent is not led: nothing is written into its inputs.
+    The card rounds in its own way, so two places rated alike to the sixth digit may change sides."""
+    from allen_bot.cardplay import Card, buffers
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.navigator import NAV_AT, NAV_W, SPOTS_W
+    from allen_bot.snapshot import SnapshotPool
+    monkeypatch.setenv("ALLEN_ARENAS", EVENT)
+    n = 48
+    env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, nav_input=True, body_route=True, **KW)
+    me, foes, told = net(env.obs_dim, 1, 64, nav=True), [net(env.obs_dim, 2, 64, nav=True), net(env.obs_dim, 3, 0), net(env.obs_dim, 4, 64, nav=True)], np.random.default_rng(5)
+    for p in (me, foes[0], foes[2]):
+        with torch.no_grad():
+            p.actor_enc.trunk[0].weight.normal_(0, .03)  # they listen to all inputs
+    pool = SnapshotPool(None, "cpu", seed=1)
+    for f in foes:
+        pool.add_net(f)
+    env.pool, env.snapshot_prob = pool, 1.0
+    for e in range(n):
+        env._draw_opponents(e)
+    cards = {k: twin(f) for k, f in enumerate(foes)}
+    box = {k: np.zeros(s, d) for k, (s, d) in buffers(twin(me), cards, n, n).items()}
+    assert box["spots"].shape == box["foe_spots"].shape == (n, SPOTS_W)
+    card, obs, fresh, here = Card(twin(me), cards, box), env.reset(None), np.ones(n, bool), slice(NAV_AT, NAV_AT + NAV_W)
+    asked, other, gap, places = 0, 0, 0.0, set()
+    for t in range(STEPS):
+        pool.ask_card(env, box, {0, 1, 2})
+        env.navigator.ask(box["spots"])
+        q, sides = pool._asked, []
+        for nav, feat, pick in ((env.navigator, env._feat_obs, "pick"), (pool.nav, q["feat"], "foe_pick")):
+            if nav is not None and nav.open is not None and len(nav.open[0]):
+                r, spots = nav.open
+                assert not feat[r][:, here].any()  # nothing has been written yet
+                sides.append((r, nav.router.rate(feat[r], spots), spots, nav.router.pick(feat[r], spots), pick))
+        assert len(sides) == (2 if t else 1)  # the first inputs of all were made before anybody asked for the card
+        card.answer(obs, fresh)
+        for r, rated, spots, want, pick in sides:
+            got = box[pick][r].astype(int); i = np.arange(len(r)); off = np.flatnonzero(got != want); places.update(got.tolist())
+            asked += len(r); other += len(off)
+            if len(off):
+                from allen_bot.autorouter import SHARP
+                from allen_bot.goals import block
+                v = block(rated * SHARP, spots, np); gap = max(gap, float((v[i, want] - v[i, got])[off].max()))
+        if t:
+            env.navigator.told(box["pick"], env._feat_obs)
+        rows = np.flatnonzero(env.alive.reshape(-1))
+        assert np.array_equal(card.x.cpu().numpy()[:, here], env._feat_obs[:, here]) and (env._feat_obs[rows, NAV_AT] == 1).all()
+        feat = q["feat"]
+        env.pick_later = True
+        obs = env.step(np.stack([told.integers(0, 53, n)] + [np.zeros(n, np.int64)] * 3, -1))[0]
+        assert np.array_equal(card.ox[:-1].cpu().numpy()[q["rows"]][:, here], feat[q["rows"]][:, here])  # act_env has written down what the card picked
+        led = np.isin(q["idx"], [0, 2])
+        assert not feat[q["rows"][~led]][:, here].any() and (feat[q["rows"][led], NAV_AT] == 1).all()
+        fresh = env.ended.copy()
+    print("picked", asked, "other than the worker", other, "rated apart by", gap, "places", sorted(places))
+    assert asked > 10000 and other <= asked // 2000 and gap < .05 and len(places) > 5  # .05 of SHARP = 200: .00025 of a rating
+
+
 def test_all_at_once_is_one_by_one(monkeypatch):
     """The worker's half: a dozen nets the card answered, their moves drawn in one go or net by net. The same dice, the same moves, the same buttons held."""
     import copy
@@ -165,22 +226,23 @@ def test_all_at_once_is_one_by_one(monkeypatch):
     assert len(seen) == 8
 
 
-@pytest.mark.parametrize("hold,router", [(1, None), (4, None), (1, 0), (1, 8)])
+@pytest.mark.parametrize("hold,router", [(1, None), (4, None), (1, 0), (1, 8), (1, "nav")])
 def test_the_same_rollouts(tmp_path, hold, router):
     """Worker processes, the same dice, the nets here or there: the same play. A draw on the very edge may fall to the other side, after which that worker's play is another."""
     from allen_bot.parallel_env import ParallelAllenEnv
     from allen_bot.lstm import Replay
     from allen_bot.snapshot import SnapshotPool, pool_member
     os.environ.update(ALLEN_ARENAS=EVENT, ALLEN_WORKER_THREADS="1")
-    KW = dict(globals()["KW"], **({} if router is None else dict(goals=True)))
+    nav, router = router == "nav", None if router == "nav" else router  # Speed 37: our bot and one opponent are led by the auto router
+    KW = dict(globals()["KW"], **({} if router is None else dict(goals=True)), **(dict(nav_input=True, body_route=True) if nav else {}))
     probe = ParallelAllenEnv(workers=1, num_envs=1, seed=0, **KW)
     dim = probe.obs_dim
     probe.close()
     for i in (2, 3):
-        torch.save(net(dim - (0 if router is None else GOAL_W), i, 0).state_dict(), tmp_path / f"foe{i}.pt")
+        torch.save(net(dim - (0 if router is None else GOAL_W), i, 0, nav=nav and i == 2).state_dict(), tmp_path / f"foe{i}.pt")
     names, weights = [str(tmp_path / "foe2.pt"), "mickbot", "aimbot:1.0", str(tmp_path / "foe3.pt")], [1, 1, 1, 1]
     own = {} if router is None else dict(router=True, router_lstm=router, goals=True, lock=True, seer=64)
-    make = lambda: loud_router(net(dim, 1, 128, "cuda", **own)) if own else net(dim, 1, 128, "cuda")
+    make = lambda: loud_router(net(dim, 1, 128, "cuda", **own)) if own else net(dim, 1, 128, "cuda", nav=nav)
     me = make()
     me.set_options(move_hold=hold)
     keep = ("obs", "act", "rew", "term", "mask", "fresh", "died", "decided", "state")
@@ -194,6 +256,7 @@ def test_the_same_rollouts(tmp_path, hold, router):
         env.setup_rollouts(16, me.mem_w)
         if on:
             env.play_on_card(me)
+            assert all((c.router is not None) == nav for c, _, _ in env.card.parts)
         got, past = [], Replay(me, 16, 0)
         for i in range(14):
             r, _ = env.rollout(me.actor_state_dict())

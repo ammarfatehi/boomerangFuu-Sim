@@ -7114,3 +7114,18 @@ Exams against the submitted bots hardly change: there the bots themselves take t
 **Same results:** the same numbers for every net and the same rounds in all four, whatever the number of processes.
 **What it costs the trainings beside it:** they are slower for a shorter time. Beside two trainings (10,100 steps/s together when nothing else ran) they lost 32,000 steps to a check with 4 processes and 34,000 to one with 8. Memory: .45 GB a process, so 1.8 GB more.
 **Looked at, nothing to gain:** learning on the laptop (18 of 33 training hours a day). Its large products run at the speed of Apple's matrix unit already (torch 3.8 TFLOP/s, our own program 4.5 at best, same bits, and no faster in the middle); a step of the critic takes 7 to 15 ms on the graphics chip and 24 to 31 ms on the processor, so moving it there would free 10% at the very most when two flagships train at once.
+
+
+## Speed 37 (2027-01-01): on the PC the graphics card picks the places too
+**What took the time:** 27 of the PC's 32 training hours a day are play. A game process computes 68% of the time, 39 ms a decision (profiler on, two trainings beside it), and a quarter of that was the auto router: its net (6.6 ms, on the processor's limit since Speed 30), its prediction net (1.8) and its inputs, once for our bot and once for the opponent. The card is about 30% busy. What the router decides is only which row of a table, already worked out, goes into the seven arrow inputs.
+**Now:** the worker hands its table of places over with the question (`Navigator.ask`), the card runs the router, writes the seven numbers into the inputs and asks the bots' nets, all in the one recorded job (`cardplay.Card._pick`, `autorouter.CardRouter`), and the worker gets the pick back (`Navigator.told`). One file, one router, as before: `auto_router.npz`.
+The last inputs of a rollout are still completed by the worker, because PPO reads them before the card is asked again. Runs with `--opp-style` or `--opp-label`, every check, exam and match, and the laptop, work as before. Off: `ALLEN_CARD_ROUTER=0`.
+| PC, a third training beside two (settings of U_SA_118_1), in turns | before | now | now, again |
+|---|---|---|---|
+| decisions/s | 3,661 | 4,474 | 4,334 |
+| play an update | 1.42 s | 1.11 s | 1.17 s |
+| the two beside it, each | 5,243, 5,168 | 5,255, 5,272 | 5,148, 5,083 |
+
+So about 20% more. A second "before" is not in the table: one of the two beside it ended meanwhile. Two alone were not measured.
+**The same?** 187,200 picks in real play, our bot's and two opponents', on the card and in a worker: not one differs. The seven numbers are the same bits on both sides. `test_cardplay.py` checks both, and that rollouts with and without the card are alike.
+**Looked at, not done:** a third training at once on the PC gives 8% more in all (12,660 to 13,654 decisions/s) and leaves 1.1 GB of memory.
