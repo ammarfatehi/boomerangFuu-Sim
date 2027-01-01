@@ -7021,6 +7021,14 @@ The weapon is right in all ten: no bot with another weapon comes near. Few or ma
 
 **The two recallers, plan `gen1rec`** (PC, behind `gen1b`): boxes recall few close open (from G1_CR_many) and recall few far open (from G1_RW_81). Quality found that these two really hold recall, 64 and 59% of the time the disc is out, without `--hold` (D297). So the guard in `train_ppo.py` now lets `box_recall_*` pay without `--hold` if the plan says `--start-recalls`. Counted before (pay a round, 280 to 590 rounds): near CR_many .100, RW_81 .066, the best of six others BMFO .044 without any style pay; far CR_many .080, RW_81 .064. Of the style pay itself .072 and .039 near, .053 and .037 far, all others .009 or less: this time the pay knows the recallers. It is small, one recall kill in ten paid kills, and both start at 23 to 27 dashes a minute, on the line of 25: a start on the right side it is not. Marks as for `gen1b`, and one more: at least half of the recall kills with the button (`bfu style`, "button %").
 
+**First look at 8 of the 15 (06:27): the pay holds the style.** Mean of the last three saves, four foes: 7 of 8 fight as they were asked to (SMCO, SA_119, SA_118, WS_pat, WT_near, CR_many and, but for the walls, main2); only MMCO2 went from pushing to throwing from afar. CR_many is the first bot with few dashes (13 a minute, was 29) that kills by really calling the boomerang: 46% of its kills by recall, 67% of those with the button.
+**But against those four foes most are not stronger than their parent** (WS_pat 48 against 70, WT_near 58 against 71, SA_118 38 against 43, SA_119 69 against 70; main2 50 against 24).
+
+**Who goes in: one change to D289, written before any of these scores.** D289 measures strength against PC_s55, EM_1 and ALW_1. Most Gen 0 bots were trained against PC_s55 and nobody else, and EM_1 is PC_s55 trained on. So that panel measures how well a bot beats the one net it was made for (S_slash above: 11% against PC_s55 where the holder has 85%, but 40 against 44 in the league). What a meta bot is for is to beat the flagship. So the panel is the four flagships from scratch (flag_new, flag2, flag4x, flag4xb), fresh rounds, seeds 71 and 72; the old panel is shown beside it. The rest of D289 stands:
+1. In the parent's box, or the box it was paid for, and 5 or more above the parent: it takes the parent's place.
+2. In another box than its parent, and 5 or more above the best holder of that box, or nobody holds it: it goes in, the parent stays.
+3. Of two copies the stronger one. Nobody else goes in.
+
 **4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
 
 ## Speed 33 (2027-01-01): the true rays, the clocks, the map as it stands and the arrow to the enemy in Rust
