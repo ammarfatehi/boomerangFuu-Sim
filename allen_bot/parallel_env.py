@@ -91,7 +91,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
             if spec.get("ticks"):  # a run that carries on
                 pool.avg_ticks, pool.n_timed = map(list, spec["ticks"])
             if spec.get("live"):
-                pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0), keep=spec.get("keep"), keep_as=spec.get("keep_as"))
+                pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0), keep=spec.get("keep"), keep_as=spec.get("keep_as"), split=spec.get("split"), groups=spec.get("groups"))
+                pool.slip = list(spec.get("slip") or pool.slip)
 
                 def _rec(idx: int, win: float, _d=deltas) -> None:  # parent owns the running win rates
                     c = deltas.setdefault(idx, [0.0, 0.0])
@@ -111,7 +112,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             conn.send(None)
         elif cmd == "p_win":
             if pool is not None and pool.live:
-                pool.p_win = list(arg)
+                pool.p_win, pool.slip = map(list, arg)  # D303: the parent sees all games, it says who slips
             conn.send(None)
         elif cmd == "selves":  # D142: {pool index: weights}
             for i, sd in arg.items():
@@ -309,7 +310,7 @@ class ParallelAllenEnv:
 
     def sync_pool(self) -> None:
         if self.master_pool is not None and getattr(self.master_pool, "live", False):
-            self._all("p_win", list(self.master_pool.p_win))
+            self._all("p_win", (list(self.master_pool.p_win), list(self.master_pool.slip)))
 
     def set_selves(self, sds: dict[int, dict]) -> None:
         self._all("selves", sds)

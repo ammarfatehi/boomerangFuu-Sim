@@ -7287,3 +7287,20 @@ Fewest: MK_push 76, RR_1 104, MMCO 109. Most in the league: flag4x 943. Flagship
 **What we have already:** a small minimum, `live_floor` .05: below 78% won a bot's weight falls with the square of our losses, above it does not fall further. And the practice half is a big minimum for seven bots.
 **Papers (read):** AlphaStar, Nature 2019: 35% of a main agent's games against itself, 50% by win rates against all past players, 15% against the ones it "can no longer beat" and old exploiters; if there are none, that time goes back to self-play. OpenAI Five: 20% of the games against old versions, more often against those that still win, expressly against forgetting. Prioritized Level Replay adds a share for what was not played for long. None sets a fixed number of games for each opponent.
 **So:** no fixed minimum for each bot (ANALYSIS, medium: most league bots are near enough to each other that training on some keeps the others). A minimum belongs to bots that play differently. `long40` shows whether 20M without them changes this (mark 4 there). If bots slip: a share for those whose win rate fell from its own best, as in AlphaStar, instead of a fixed count.
+
+## D303 (2027-01-01): Fixed shares of the time for four groups of opponents (`--pool-split`)
+**Allen** (row 215): "So should we have some training divide separation thing like we want 15% of it to be this, 30% to be this, something like that." Then, to the table below: "yeah build the four-way split now".
+| # | agreed in the chat | built |
+|---|---|---|
+| 1 | practice bots 35% | the seven of `PRACTICE` |
+| 2 | strong bots 35%: flagships and the newest generation | every flagship of league.toml and the newest generation; the one before it too while the newest has under 10 bots |
+| 3 | rest of the league 20% | everybody else |
+| 4 | bots we are getting worse against 10%, the time goes to the strong ones if there are none | below |
+| 5 | inside a group the ones we lose to most | (1 - win rate) squared, at least .05, as before |
+| 6 | new bots do not push the other groups down | the shares are fixed, whatever the league's size |
+| 7 | the numbers are set after the 40M runs, then it trains against today's recipe | open |
+
+**Row 4, the rule.** Slipping = our best win rate ever against this bot (running over 200 games) minus the one over the last 50 games, minus .05. The 10% are used in full from a sum of .3 over all bots, below that in proportion, and shared by how far each one slipped, on top of what its group gives it; what is left goes to the strong ones. Any bot can slip, of any group.
+Why these numbers, simulated with the 88 opponents and the games of flagship 3 (`slipsim.py`, scratch): an easy bot is met about 200 times in 20M, so a drop of 20 points is hard to tell from luck. The first rule (best minus last 50, minus .15) saw next to nothing. This one: with nobody slipping 29% of the 10% goes to 4 bots by luck, which costs little; with ten easy bots down 20 points 75% is used and they get three times their games; one alone is called slipping 28% of the time and gets about twice its games.
+**Limit:** it sees what shows in the games we play. A bot hardly met slips unseen for a while.
+**Use:** `args = "--pool-live --pool-split 0.35 0.35 0.2 0.1"` instead of `--pool-keep 7 0.5`; `bfu` sorts the opponents and counts the groups. In train.log: `pool/share` (with the extra time), `pool/slip`.

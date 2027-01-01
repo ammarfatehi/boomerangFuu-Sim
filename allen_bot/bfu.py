@@ -71,6 +71,7 @@ HELP = {
   [pool]                              # opponent = weight
   practice = 1                        # the seven practice bots with their usual weights
   league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. Needs args = "--pool-live --pool-keep 7 0.5": most against those it loses to, and half of the time for the practice bots (D218). Without that half, on purpose: NO_SHARE = "why" and args = "--pool-live"
+                                      # Or fixed shares for four groups (D303): args = "--pool-live --pool-split 0.35 0.35 0.2 0.1" = practice bots, strong ones (all flagships and the newest generation), the rest, and those we get worse against
   without = ["SK_117", "RR_1"]        # but not these of the league: they are the judges in [score]
   "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2      # pc: or laptop: = where the net is; it is copied if need be
 
@@ -260,6 +261,16 @@ def merged(*parts: list[str]) -> list[str]:
     return out
 
 
+def in_groups(arm: str, pool: dict[str, float]) -> tuple[dict[str, float], list[str]]:
+    """D303: the opponents in the order --pool-split wants: practice bots, strong ones, the rest; and how many of the first two"""
+    hard = _league().strong(); is_hard = {k for k in pool if re.sub(r"^past:(pc|laptop):", "past:", k) in hard}  # a plan may also name one with its machine
+    a, b = [k for k in pool if k in PRACTICE], [k for k in pool if k in is_hard]
+    c = [k for k in pool if k not in PRACTICE and k not in is_hard]
+    if not a or not b or not c:
+        raise Bad(f"[arms.{arm}] --pool-split needs practice bots, strong ones and others: here are {len(a)}, {len(b)} and {len(c)}. [pool] league = 1 has them all")
+    return {k: pool[k] for k in a + b + c}, ["--pool-groups", str(len(a)), str(len(b))]
+
+
 def read_plan(f: str | Path) -> dict:
     f = Path(f)
     if not f.exists():
@@ -340,15 +351,23 @@ def plan_of(d: dict) -> dict:
             e["IDEA"] = d["idea"]
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
         no_share = e.pop("NO_SHARE", None)
+        split = "--pool-split" in args0 + args  # D303
+        if "--pool-groups" in args0 + args:
+            raise Bad("--pool-groups is counted here, from league.toml: the plan says only --pool-split")
+        if split and ("--pool-keep" in args0 + args or "--pool-live" not in args0 + args or no_share is not None):
+            raise Bad('--pool-split PRACTICE STRONG REST SLIPPING says it all: args = "--pool-live --pool-split 0.35 0.35 0.2 0.1", without --pool-keep and NO_SHARE')
         if no_share is not None and (len(str(no_share).split()) < 3 or "--pool-keep" in args0 + args or "--pool-live" not in args0 + args):
             raise Bad('NO_SHARE = "why the practice bots get no share of their own here", in a few words, with --pool-live and without --pool-keep')
-        if no_share is None and "league" in {**d["pool"], **a.get("pool", {})} and "--pool-keep" not in args0 + args:  # D218, "in"; left out by mistake in ALN, ALW (D244) and in flagship 1, whose practice bots got 6%
+        if no_share is None and "league" in {**d["pool"], **a.get("pool", {})} and "--pool-keep" not in args0 + args and not split:  # D218, "in"; left out by mistake in ALN, ALW (D244) and in flagship 1, whose practice bots got 6%
             raise Bad(f'[arms.{arm}] with the league the practice bots get a few % of the time and the bot forgets everybody else (D218): args = "--pool-live --pool-keep 7 0.5". Another share is fine, but it has to be said; none at all on purpose: NO_SHARE = "why"')
         said = args0 + args
         if "--lstm" in said and int(said[said.index("--lstm") + 1]) >= 256 and not e.get("INIT") and "--arch" not in said:  # flag_new and flag2 were to be 4x and were 2x (D288)
             raise Bad(f'[arms.{arm}] from nothing --lstm 384 widens the memory only: 1.8M weights, twice the normal net. The 4x net of a flagship (3.8M): args = "--arch 768 64 128 2 --lstm 384". Twice on purpose: --arch 256 64 128 2')
+        foes, groups = opponents(a.get("pool", {}), pool), []
+        if split:
+            foes, groups = in_groups(arm, foes)
         for s in seeds:
-            runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=opponents(a.get("pool", {}), pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
+            runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=dict(foes), args=merged(base, args0, args, groups, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
     if not isinstance(d.get("cut", True), bool):
         raise Bad("cut = false: no run of this plan is ended early, however bad it looks. Without it obviously bad ones are")
     if (at := d.get("keep_best_at")) is not None and (type(at) is not int or at < 1_000_000 or at % 1_000_000 or at >= (d.get("stop_at") or d["steps"]) or len(d["arms"]) != 1 or not 2 <= len(runs) <= MOST_SEEDS):
@@ -425,7 +444,7 @@ def compare(plan: dict, args: dict[str, dict]) -> list[str]:
     one = {a: next(n for n, r in plan["runs"].items() if r["arm"] == a) for a in plan["arms"]}
 
     def full(n: str) -> dict:
-        f = {k: v for k, v in args[n]["flags"].items() if k not in T.APART - {"--init"} and not ("--pool" in plan["test"] and k in ("--pool-ckpts", "--pool-weights"))}
+        f = {k: v for k, v in args[n]["flags"].items() if k not in T.APART - {"--init"} and not ("--pool" in plan["test"] and k in ("--pool-ckpts", "--pool-weights")) and not ("--pool-split" in plan["test"] and k == "--pool-groups")}
         f.update({k: str(v) for k, v in plan["runs"][n]["env"].items() if k.startswith("ALLEN_") or "--ent" not in f and k != "INIT"})  # without xs.sh's answer: its settings by their own names
         return {**f, "--init": str(plan["runs"][n]["env"].get("INIT", "")), "--pool": ", ".join(sorted(f"{k.rsplit('/', 1)[-1]}*{w:g}" for k, w in plan["runs"][n]["pool"].items()))}
     first, out = plan["arms"][0], []

@@ -84,6 +84,37 @@ def test_keep_as_shares_the_kept_time_by_fixed_weights():
         with pytest.raises(AssertionError): pool.enable_live([.5] * 5, **bad)
 
 
+def four(p, split=(.35, .35, .2, .1), groups=(2, 3), n=9):
+    pool = SnapshotPool(None, "cpu", seed=1); pool.nets = [object()] * n; pool.enable_live(p, split=split, groups=groups); return pool
+
+
+def test_four_groups_keep_their_shares_of_the_time():
+    """D303: 35% practice, 35% strong ones, 20% the rest, 10% those we get worse against; nobody does: to the strong ones"""
+    p = [.9, .5, .4, .3, .5, .6, .7, .8, .5]; w = four(p).live_weights()
+    assert np.allclose([w[:2].sum(), w[2:5].sum(), w[5:].sum()], [.35, .45, .2]) and np.isclose(w[3] / w[2], .49 / .36)  # inside a group as before
+    big = four(p + [.1] * 60, n=69).live_weights(); assert np.allclose([big[:2].sum(), big[2:5].sum(), big[5:].sum()], [.35, .45, .2])  # 60 more that beat us change nothing for the others
+    for bad in (dict(split=(.5, .3, .1, .2)), dict(split=(.6, .5, -.1, 0)), dict(groups=(2, 7)), dict(groups=(0, 3)), dict(groups=(2, 9))):
+        with pytest.raises(AssertionError): four(p, **bad)
+    pool = four(p); pool.by_time, pool.avg_ticks = True, [240.0, 1800.0, 480.0, 600.0, 900.0, 300.0, 1200.0, 240.0, 600.0]; time = np.zeros(9)
+    for _ in range(20000): k = pool.sample_index(); time[k] += pool.avg_ticks[k]
+    assert np.abs(time / time.sum() - w).max() < .015  # shares of time, not of rounds
+
+
+def test_those_we_get_worse_against_get_their_own_share():
+    pool = four([.5] * 9); rng = np.random.default_rng(2)
+    for _ in range(600):
+        for k in range(9): pool.record(k, float(rng.random() < .7))
+    before, usual = list(pool.slip), pool.live_weights()
+    for _ in range(50): pool.record(6, 0.0)  # of the rest, and nothing but losses
+    w = pool.live_weights(); assert max(before) < .15 and pool.slip[6] > .3 and np.isclose(w.sum(), 1)
+    used = .1 * min(1, sum(pool.slip) / .3); assert np.isclose(w[2:5].sum(), .45 - used + used * sum(pool.slip[2:5]) / sum(pool.slip)) and w[6] > usual[6] + .07
+    for _ in range(300): pool.record(6, float(rng.random() < .75))  # learned again
+    assert pool.slip[6] < .1 and pool.live_weights()[6] < .1
+    again = four([.5] * 9); again.p_win, again.n_games = list(pool.p_win), list(pool.n_games); again.carry_slip((pool.p_last, pool.p_best)); assert np.allclose(again.live_weights(), pool.live_weights())  # resume.pt
+    again.carry_slip(None); assert max(again.slip) == 0  # of a run that had no such groups
+    few = four([.9] * 9); [few.record(1, 0.0) for _ in range(40)]; assert max(few.slip) == 0  # met too little to know a best
+
+
 if __name__ == "__main__":
     test_live_pfsp()
     test_by_time_shares_time_not_rounds()

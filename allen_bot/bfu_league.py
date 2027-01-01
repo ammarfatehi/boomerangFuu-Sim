@@ -35,6 +35,16 @@ def pool(f: Path = LIST) -> dict[str, float]:
     return {f"past:{AT}/{n}.pt": 1 for n in read(f)}
 
 
+def strong(f: Path = LIST, least: int = 10) -> set[str]:
+    """D303: every flagship, and the newest generation of meta bots; with the one before it while the newest has under `least` bots"""
+    L = read(f); out = {n for n, x in L.items() if x["kind"] == "flagship"}; new: set[str] = set()
+    for g in sorted({x.get("gen", 0) for x in L.values() if x["kind"] == "meta"}, reverse=True):
+        if len(new) >= least:
+            break
+        new |= {n for n, x in L.items() if x["kind"] == "meta" and x.get("gen", 0) == g}
+    return {f"past:{AT}/{n}.pt" for n in out | new}
+
+
 def lacks(m: str, B, f: Path = LIST) -> list[str]:
     """whose file is not on machine m, or is another one"""
     got = dict(x.split()[::-1] for x in B.text(B.on(m, f"mkdir -p {AT} && cd {AT} && for f in *.pt; do [ -e $f ] && echo $( (sha256sum $f 2>/dev/null || shasum -a 256 $f) | cut -c1-16) ${{f%.pt}}; done")).splitlines() if len(x.split()) == 2)

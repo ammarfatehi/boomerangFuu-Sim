@@ -135,6 +135,7 @@ class SnapshotPool:
         self.live_floor = 0.05
         self.p_win: list[float] = []
         self.n_games: list[int] = []
+        self.keep = self.keep_as = self.split = None
         # D93: the learner trains on decisions, not rounds. by_time: the weights are shares of time played, so the
         # chance to be drawn is weight / average round length (4 s vs Mick, 20-30 s vs a net that hides).
         self.by_time = False
@@ -215,7 +216,7 @@ class SnapshotPool:
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest
 
-    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None, keep_as=None) -> None:
+    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None, keep_as=None, split=None, groups=None) -> None:
         """D66: sampling weights follow the learner's CURRENT win rate vs each pool net (updated every game)."""
         n = len(self.nets); self.keep = (int(keep[0]), float(keep[1])) if keep else None; self.keep_as = None if keep_as is None else np.asarray(keep_as, np.float64)
         assert self.keep_as is None or (self.keep and len(self.keep_as) == self.keep[0] and (self.keep_as > 0).all()), "--pool-keep-as: one weight for every one of the N"
@@ -223,13 +224,41 @@ class SnapshotPool:
         self.live, self.live_window, self.live_floor = True, float(window), float(floor)
         self.p_win = list(init_p) if init_p is not None and len(init_p) == n else [0.5] * n
         self.n_games = [0] * n
+        self.split = None if split is None else tuple(map(float, split))
+        if self.split is not None:  # D303
+            a, b = map(int, groups)
+            assert self.keep is None, "--pool-split and --pool-keep both say how the time is shared"
+            assert len(self.split) == 4 and min(self.split) >= 0 and abs(sum(self.split) - 1) < 1e-6, "--pool-split: practice, strong, rest, slipping, together 1"
+            assert a >= 0 and b > 0 and a + b <= n, "--pool-groups: how many practice bots and how many strong ones the pool begins with"
+            self.groups = [slice(0, a), slice(a, a + b), slice(a + b, n)]
+            assert all(s == 0 or g.stop > g.start for s, g in zip(self.split, self.groups)), "--pool-split: a group without bots gets 0"
+        self.carry_slip()
+
+    SLIP_GAMES, SLIP_GAP, SLIP_FULL, SLIP_FROM = 50, 0.05, 0.3, 60  # D303, simulated: see there
+
+    def carry_slip(self, was=None) -> None:
+        """D303: the win rate over the last games and the best one ever, per member; was: from resume.pt. Without it from p_win as it is now"""
+        ok = was is not None and len(was[0]) == len(self.p_win)
+        self.p_last = list(was[0]) if ok else list(self.p_win)
+        self.p_best = list(was[1]) if ok else [p if g >= self.SLIP_FROM else 0.0 for p, g in zip(self.p_win, self.n_games)]
+        self.slip = self.slipping()
+
+    def slipping(self) -> list[float]:
+        """How far we fell back against each member, beyond what luck does"""
+        return [max(0.0, b - q - self.SLIP_GAP) for b, q in zip(self.p_best, self.p_last)]
 
     def record(self, idx: int, win: float) -> None:
         if not self.live or idx >= len(self.p_win):
             return
         a = 1.0 / min(self.live_window, self.n_games[idx] + 20.0)  # prior of ~20 games at the start
         self.p_win[idx] += a * (float(win) - self.p_win[idx])
+        if self.split is not None:
+            self.p_last[idx] += (float(win) - self.p_last[idx]) / min(self.SLIP_GAMES, self.n_games[idx] + 20.0)
         self.n_games[idx] += 1
+        if self.split is not None:
+            if self.n_games[idx] >= self.SLIP_FROM:
+                self.p_best[idx] = max(self.p_best[idx], self.p_win[idx])
+            self.slip[idx] = max(0.0, self.p_best[idx] - self.p_last[idx] - self.SLIP_GAP)
 
     def note_ticks(self, idx: int, ticks: float) -> None:
         """D93: running average round length (sim ticks) per pool member, over ~100 rounds; starts at 10 s."""
@@ -254,6 +283,12 @@ class SnapshotPool:
         if self.keep:  # D218: the first k members keep their share of the time together, however many bots join behind them
             k, s = self.keep; w = w if self.keep_as is None else np.concatenate([self.keep_as, w[k:]])  # D222: among themselves by fixed weights, however often we beat them
             w = np.concatenate([w[:k] * s / w[:k].sum(), w[k:] * (1 - s) / w[k:].sum()])
+        if self.split:  # D303: every group its share, however many bots join one of them
+            e = np.asarray(self.slip, np.float64); used = self.split[3] * min(1.0, e.sum() / self.SLIP_FULL)
+            share = [self.split[0], self.split[1] + self.split[3] - used, self.split[2]]
+            w = np.concatenate([w[g] * s / w[g].sum() if g.stop > g.start else w[g] for g, s in zip(self.groups, share)])
+            if used > 0:
+                w = w + used * e / e.sum()
         return w
 
     def _draw(self, w: np.ndarray, fit: np.ndarray | None = None) -> int:

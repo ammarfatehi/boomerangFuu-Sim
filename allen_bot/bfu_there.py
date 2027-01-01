@@ -421,7 +421,7 @@ APART = {"--out", "--seed", "--total", "--stop-at", "--no-resume", "--init", "AL
 
 def not_the_test(test: list[str], differs: list[str]) -> list[str]:
     """What differs although it is not the test. Other opponents ("--pool") are two arguments of the training, and how many there is room for follows from them"""
-    return [k for k in differs if k not in test and not ("--pool" in test and k in ("--pool-ckpts", "--pool-weights", "--snapshot-max"))]
+    return [k for k in differs if k not in test and not ("--pool" in test and k in ("--pool-ckpts", "--pool-weights", "--snapshot-max")) and not ("--pool-split" in test and k == "--pool-groups")]
 
 
 def not_as_asked(want: dict[str, str], a: dict) -> list[str]:

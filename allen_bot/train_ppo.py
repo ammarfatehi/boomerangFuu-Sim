@@ -560,6 +560,8 @@ def main() -> None:
     ap.add_argument("--pool-live-window", type=float, default=200.0)
     ap.add_argument("--pool-keep", type=float, nargs=2, default=None, metavar=("N", "SHARE"), help="D218: with --pool-live, the first N members of the pool keep SHARE of the time together")
     ap.add_argument("--pool-keep-as", type=float, nargs="+", default=None, metavar="W", help="D222: and those N share it among themselves by these fixed weights, not by who beats us (N numbers)")
+    ap.add_argument("--pool-split", type=float, nargs=4, default=None, metavar=("PRACTICE", "STRONG", "REST", "SLIPPING"), help="D303: with --pool-live, fixed shares of the time for four groups of opponents, together 1. SLIPPING: for those we lose to more than we once did; what they do not need goes to STRONG")
+    ap.add_argument("--pool-groups", type=int, nargs=2, default=None, metavar=("N", "M"), help="D303: the pool begins with N practice bots, then M strong ones; the others are the rest. `bfu start` fills it in")
     ap.add_argument("--allow-unweighted-pool", action="store_true")
     ap.add_argument("--pool-weights", type=float, nargs="*", default=[],
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
@@ -764,6 +766,8 @@ def main() -> None:
         raise SystemExit("--mid-starts with --opp-ramp: a saved moment does not hold the slowed enemy's last decisions; not supported")
     if args.pool_keep and not args.pool_live:
         raise SystemExit("--pool-keep goes with --pool-live")
+    if bool(args.pool_split) != bool(args.pool_groups) or args.pool_split and (not args.pool_live or args.pool_keep):
+        raise SystemExit("--pool-split goes with --pool-groups and --pool-live, and not with --pool-keep")
     if args.pool_keep_as and (not args.pool_keep or len(args.pool_keep_as) != int(args.pool_keep[0])):
         raise SystemExit("--pool-keep-as wants --pool-keep N SHARE and N weights")
     if "self" in args.pool_ckpts and not (args.rollout_workers and args.workers > 1 and args.no_resume and not args.pool_live):
@@ -1117,9 +1121,10 @@ def main() -> None:
             pool.by_time, pool.ramp_start, pool.active = args.pool_by_time, args.opp_ramp, args.pool_active
             if args.pool_live:  # D66: init p_win from the measured weights (w = (1-p)^2), then update every game
                 init = [1.0 - min(1.0, max(0.0, w)) ** 0.5 for w in args.pool_weights] if args.pool_weights else None
-                pool.enable_live(init, window=args.pool_live_window, keep=args.pool_keep, keep_as=args.pool_keep_as)
+                pool.enable_live(init, window=args.pool_live_window, keep=args.pool_keep, keep_as=args.pool_keep_as, split=args.pool_split, groups=args.pool_groups)
                 if was.get("pool_live") and len(was["pool_live"][0]) == len(pool.p_win):
                     pool.p_win, pool.n_games = map(list, was["pool_live"])
+                    pool.carry_slip(was.get("pool_slip"))
                 print(f"pool: LIVE PFSP on, init p_win {[round(p, 2) for p in pool.p_win]}", flush=True)
             else:
                 assert args.pool_weights or args.allow_unweighted_pool, \
@@ -1133,7 +1138,7 @@ def main() -> None:
         if args.workers > 1 and not look:
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
-                                "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
+                                "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "split": args.pool_split, "groups": args.pool_groups, "slip": list(pool.slip) if pool.live else None, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
                                 "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "card": card_plays(args, policy, device) and foes_too(), "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
         else:
             env.pool, env.snapshot_prob = pool, args.snapshot_prob
@@ -1162,7 +1167,7 @@ def main() -> None:
     if args.pull_to:  # D249
         if not (args.lstm and args.menu and args.pool_ckpts) or args.goals or args.rewind or args.mid_starts > 0 or args.pull_coef <= 0:
             raise SystemExit("--pull-to needs --lstm, --menu, a pool and a --pull-coef above 0, and does not go with --goals, --rewind or --mid-starts")
-        first = args.pull_first or int(args.pool_keep[0] if args.pool_keep else 0)
+        first = args.pull_first or int(args.pool_keep[0] if args.pool_keep else args.pool_groups[0] if args.pool_groups else 0)
         if first > len(args.pool_ckpts):
             raise SystemExit(f"--pull-first {first}: the pool has {len(args.pool_ckpts)} members")
         old_self = OldSelf(args.init if args.pull_to == "init" else args.pull_to, first, env.obs_dim, device, args.pull_coef)
@@ -1266,6 +1271,7 @@ def main() -> None:
                     "best_score": best_score, "next_eval": next_eval, "next_save": next_save,
                     "next_resume": next_resume, "next_snap": next_snap, "elapsed": time.time() - t0,
                     "pool_live": (list(pool.p_win), list(pool.n_games)) if pool is not None and pool.live else None,
+                    "pool_slip": (list(pool.p_last), list(pool.p_best)) if pool is not None and pool.live else None,
                     "pool_ticks": (list(pool.avg_ticks), list(pool.n_timed)) if pool is not None else None,
                     "recent": (recent, recent_opp, recent_mid, mid_ticks, all_ticks)}, tmp)
         tmp.replace(resume_path)  # atomic: a crash mid-write never corrupts the last good resume point
@@ -1287,6 +1293,7 @@ def main() -> None:
         t0 -= rs.get("elapsed", 0.0)  # so steps/s covers the whole run
         if rs.get("pool_live") and pool is not None and pool.live and len(rs["pool_live"][0]) == len(pool.p_win):
             pool.p_win, pool.n_games = list(rs["pool_live"][0]), list(rs["pool_live"][1])
+            pool.carry_slip(rs.get("pool_slip"))
             if hasattr(env, "sync_pool"):
                 env.sync_pool()
         print(f"resume: continuing {out} from step {global_step} (update {update})", flush=True)
@@ -1329,7 +1336,7 @@ def main() -> None:
             w = pool.live_weights()
             print(json.dumps({"step": rec["step"], "pool/p_win": [round(p, 2) for p in pool.p_win],
                               "pool/share": [round(x, 3) for x in (w / w.sum()).tolist()],
-                              "pool/games": pool.n_games}), flush=True)
+                              **({"pool/slip": [round(x, 3) for x in pool.slip]} if pool.split else {}), "pool/games": pool.n_games}), flush=True)
 
     after = held = None  # graphed.Later: the critic's steps of the last update, and its line in the log, which waits for them
     put_off = os.environ.get("ALLEN_CRITIC_LATER", "1") != "0" and plain and torch.device(device).type != "cpu" and not args.overlap

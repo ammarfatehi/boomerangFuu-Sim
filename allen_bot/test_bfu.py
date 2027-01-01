@@ -489,6 +489,29 @@ def test_a_league_without_a_share_for_the_practice_bots_is_refused():
     assert "--pool-keep" not in r["args"] and "--pool-live" in r["args"] and "NO_SHARE" not in r["env"] and list(r["pool"]) == pool
 
 
+def test_four_groups_of_opponents_are_sorted_and_counted():
+    """D303, row 215"""
+    d = dict(name="spl", where="pc", why="w", title="Four groups", about="Who gets how much time", steps=1_000_000, pool={"league": 1}, test=["--pool-keep", "--pool-split"], all={"args": "--pool-live"},
+             arms={"OLD": {"seeds": [1], "args": "--pool-keep 7 0.5"}, "NEW": {"seeds": [1], "args": "--pool-split 0.35 0.35 0.2 0.1"}})
+    r = bfu.plan_of(d)["runs"]; L = bfu._league(); a, b = r["OLD_1"], r["NEW_1"]; pool = list(b["pool"]); i = b["args"].index("--pool-groups"); n, m = map(int, b["args"][i + 1:i + 3])
+    assert sorted(pool) == sorted(a["pool"]) and "--pool-groups" not in a["args"] and pool[:7] == list(bfu.PRACTICE) and n == 7
+    all_ = L.read(); newest = max(x.get("gen", 0) for x in all_.values()); strong = {k[len("past:~/.bfu/league/"):-3] for k in pool[7:7 + m]}
+    assert strong == {k[len("past:~/.bfu/league/"):-3] for k in L.strong()} and {k for k, x in all_.items() if x["kind"] == "flagship" or x.get("gen", 0) == newest} <= strong and len(pool) > 7 + m
+    named = {"practice": 1, "past:laptop:~/.bfu/league/flag4x.pt": 1, "past:laptop:~/src/x/other.pt": 1}; x = bfu.plan_of({**d, "pool": named, "arms": {"A": d["arms"]["NEW"]}})["runs"]["A_1"]
+    assert list(x["pool"])[7].endswith("flag4x.pt") and x["args"][x["args"].index("--pool-groups") + 1:][:2] == ["7", "1"]
+    for bad, why in (("--pool-split 0.35 0.35 0.2 0.1 --pool-keep 7 0.5", "says it all"), ("--pool-split 0.35 0.35 0.2 0.1 --pool-groups 7 3", "counted here")):
+        with pytest.raises(bfu.Bad, match=why): bfu.plan_of({**d, "arms": {"A": {"seeds": [1], "args": bad}}})
+    with pytest.raises(bfu.Bad, match="needs practice bots"): bfu.plan_of({**d, "pool": {"practice": 1}, "arms": {"A": d["arms"]["NEW"]}})
+    f = lambda g: {"flags": {"--pool-live": "", **g}}; bfu.compare(bfu.plan_of(d), {"OLD_1": f({"--pool-keep": "7 0.5"}), "NEW_1": f({"--pool-split": "0.35 0.35 0.2 0.1", "--pool-groups": "7 27"})})
+
+
+def test_the_newest_generation_counts_as_strong_with_the_one_before_while_it_is_small(tmp_path):
+    L = bfu._league(); row = lambda n, g: f'{n} = {{ gen = {g}, sum = "{"0" * 16}" }}\n'; f = tmp_path / "l.toml"; names = lambda: {k.rsplit("/", 1)[1][:-3] for k in L.strong(f)}
+    head = f'[flagship]\nF = {{ sum = "{"0" * 16}" }}\n[meta]\n' + row("a0", 0) + "".join(row(f"b{i}", 1) for i in range(12))
+    f.write_text(head + row("c0", 2)); assert names() == {"F", "c0"} | {f"b{i}" for i in range(12)}
+    f.write_text(head + "".join(row(f"c{i}", 2) for i in range(10))); assert names() == {"F"} | {f"c{i}" for i in range(10)}
+
+
 def test_a_plan_that_moved_to_the_other_machine(monkeypatch):
     p = lambda state, alive: {"plans": [{"name": "x", "state": state, "alive": alive}], "look": [], "runs": []}
     for pc, lap, want in ((p("failed", False), p("runs", True), "laptop"), (p("runs", True), p("failed", False), "pc"), (p("failed", False), p("done", False), "laptop"), (p("runs", False), p("runs", True), "laptop"), (p("done", False), "asleep", "pc")):
