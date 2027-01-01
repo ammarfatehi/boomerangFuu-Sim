@@ -6985,6 +6985,16 @@ FWR_3 is ahead against those it trained with and behind against strangers. The s
 
 **Residual layers: out** (04:12). RS_1 70.8, RS_3 71.7, mean 71.3 against 75.1 at the strangers, 3.8 under; 71.0 and 67.6 in the league, mean 69.3 against 72.8. So the answer of D235 holds from nothing too (row 134).
 
+**Told the playstyle: out** (06:12). Same nets, 480 rounds a pair against the strangers:
+| told | PS_1 | PS_3 | mean | controls |
+|---|---|---|---|---|
+| the right style | 71.6 | 68.6 | **70.1** | 75.1 |
+| nothing | 71.5 | 68.3 | 69.9 | |
+| another bot's | 70.0 | 68.7 | 69.4 | |
+In the league, told right, 71.6 and 71.7 against 72.8. Under in both looks, and being told right is worth .2 over being told nothing (3 were asked) and .7 over being told wrong. So also from nothing the net learns to play without it: one way of playing that does for all 79 comes first, and nothing pays it for a second one. Rows 153 and 206.
+
+**So nothing of the five goes into flagship 2** (no half for the practice bots, bigger batches, residual layers, the playstyle, `--hold`): it is flag4x again, and only the league is new. By the count of section 1 one in four would have passed by luck; none did.
+
 **3. The rest of Gen 1.** Of the boxes that can be (D268, D281), these have no Gen 1 bot: direct few close wall, few far open, few far wall, many close open, many close wall, many far wall; map few close open, few close wall, many close open; recall few close open, few far open; slash few close open, few close wall, many close open, many close wall. Fifteen, four of them in the test. A new one enters by the rules of D289; nobody is thrown out for being alike (Allen: "might as well keep").
 **S_slash, the first style bot from scratch (04:12): keeps its style, misses the mark for strength.** Mean of 18, 19 and 20M: 89% of its kills against PC_s55 by slash, 20 dashes a minute, all from close, so its box; but it wins 11% against PC_s55 (mark: 45), 23% against the four foes of `boxes.py`, where PC_s55 itself has 16%. So 3 of 3 is out of reach.
 How it loses: PC_s55 beats it 86% with 68% straight throws, from afar in two kills of three; GP_far 73%, nearly all straight throws. SA_118 (also a slasher, holder of the box) only 56%, but that one beats PC_s55, whom it was trained against alone. ANALYSIS, medium: it has not learned to get past a thrower.
