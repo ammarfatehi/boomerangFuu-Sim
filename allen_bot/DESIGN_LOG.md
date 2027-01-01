@@ -6229,6 +6229,15 @@ Allen: "teach our bot different play styles so it can generalize to multiple dif
 - **Use:** to pick among runs of ONE recipe when a good net is wanted (start several, keep the best at 3M). **Not in a comparison of two recipes:** cutting the weak ones of an arm hides what the arm does.
 - Flagship from scratch (NEW_1, `flag_new`), only looked at: bounce and recall 40, 34, 59, 67, 51, 72% at 1 to 6M; 57% wins at 3M, 65% at 6M against the two, which it trains against. No kill with the slash in any of the six.
 
+**Flagships from scratch: start 3, keep the best at 3M (Allen, 2026-12-31: "sure").** `seeds = [1, 2, 3]`, `keep_best_at = 3_000_000`; `bfu start` refuses a single big one from nothing. Best = % won + % of kills by bounce or recall, against GA_walk and SA_119, two seeds of rounds. Costs 6M more steps, 15% of 40M.
+What the pick would have brought, on nets that were all trained to the end (every three of one recipe; wins at the end):
+| | mean | picked | the best there was |
+|---|---|---|---|
+| P13, MIX, FADE (router), 30 threes of 15 nets | 52.2 | 59.9 | 60.1 |
+| the 24 older nets (no router), 8 threes | 32.5 | 35.5 | 37.5 |
+Picked by bounce and recall kills alone 59.9 and 33.2, by wins alone 59.7 and 33.4. The sum was chosen after seeing this, so expect less. Inside one older recipe the sign says little: its rank r .60 over the 24 came mostly from differences between the recipes.
+Real try `best_try` (laptop, 3 x 1M, then to 1.5M): works, the best went on from step 1,001,472 with its curve in one piece. Not tried: with the whole league and the router.
+
 ## D283 (2026-12-31): A router put into a finished net (widen.py router), for flagship 2
 Allen: "Why doesn't a flagship one have a router?", then "yeah build it and give flagship 2 the router".
 **Built.** `python -m allen_bot.widen OUT.pt IN.pt router enemy_or_disc.pt`: a finished net with an LSTM gets the auto router of D278 (the enemy, or its own disc when it has none). It is shown the places, the way there and where the router sends it; the weights of all that start at 0, in the actor and in the critic. So it plays and values as before, move for move, until training finds a use for the arrow (`test_widen.py`, in torch and in Rust, with and without the standard inputs, the prediction net, the two-step menu and residual blocks).
