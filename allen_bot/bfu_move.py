@@ -168,9 +168,9 @@ def move(a, B) -> int:
 
 
 # steps/s of one training: alone on the machine, and beside another one. Whole league, code of Speed 37 and 38, 2027-01-01. Each number says where it is from; a guess is called one.
-# 1x: our usual net; 4x: the flagships' net; 4x512 and 4x256: that one with minibatches of 512 and 256. Two usual 4x never train at once on the PC (trainq.wide): there the second number is beside a 1x.
+# 1x: our usual net; 4x: the flagships' net; 4x512 and 4x256: that one with minibatches of 512 and 256.
 RATE = {"pc": {"1x": (6400, 6500),  # real runs, middle of 5-minute pieces; alone no faster than beside another
-               "4x": (7800, 4200),  # short test; real runs beside a 1x
+               "4x": (8000, 5100),  # a real run; two at once: one of Speed 40 (4,826) beside one from before it (5,400), 90 s. Beside a 1x 4,200
                "4x512": (5300, 4200),  # a guess between its neighbours; real runs, two at once
                "4x256": (3300, 2700)},  # real runs
         "laptop": {"1x": (6700, 5800),  # real runs
@@ -186,11 +186,7 @@ def takes(m: str, runs: list[tuple[float, str]]) -> float:
     t, now, wait = 0.0, [], list(runs)
     while now or wait:
         while wait and len(now) < 2:
-            beside = lambda k: not (m == "pc" and now and k[:2] == now[0][1][:2] == "4x" and "4x" in (k, now[0][1]))
-            i = next((i for i, (_, k) in enumerate(wait) if beside(k)), None)
-            if i is None:
-                break
-            now.append(wait.pop(i))
+            now.append(wait.pop(0))
         v = [RATE[m][k][len(now) - 1] for _, k in now]
         dt = min(n / x for (n, _), x in zip(now, v))
         t += dt

@@ -130,9 +130,8 @@ def test_how_long_the_rest_takes():
     r = M.RATE["pc"]["1x"]
     assert M.takes("pc", []) == 0 and M.takes("pc", [(6e6, "1x")]) == pytest.approx(6e6 / r[0]) and M.takes("pc", [(6e6, "1x")] * 2) == pytest.approx(6e6 / r[1])
     assert M.takes("pc", [(6e6, "1x")] * 3) == pytest.approx(6e6 / r[1] + 6e6 / r[0])
-    assert M.takes("pc", [(6e6, "4x")] * 2) == pytest.approx(2 * 6e6 / M.RATE["pc"]["4x"][0])  # one after the other on the PC's card
-    assert M.takes("laptop", [(6e6, "4x")] * 2) == pytest.approx(6e6 / M.RATE["laptop"]["4x"][1])
-    assert M.takes("pc", [(6e6, "4x"), (6e6, "4x"), (6e6, "1x")]) < M.takes("pc", [(6e6, "4x")] * 2) + 6e6 / r[0]  # the small one goes beside a big one
+    for m in ("pc", "laptop"):  # two flagships at once, on the PC's card since Speed 40
+        assert M.takes(m, [(6e6, "4x")] * 2) == pytest.approx(6e6 / M.RATE[m]["4x"][1]) and 2 * M.RATE[m]["4x"][1] > M.RATE[m]["4x"][0]
 
 
 def test_what_a_plan_has_still_to_train():

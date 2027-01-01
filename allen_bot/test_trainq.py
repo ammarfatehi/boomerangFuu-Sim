@@ -83,13 +83,24 @@ def test_a_trial_needs_room_on_the_card_too(monkeypatch):
 def test_two_wide_nets_with_small_batches_share_the_card(monkeypatch):
     """Speed 38: what a 4x net takes on the card goes by its minibatches (flagships with 256 and 512 of them, plans smallbatch2 and smallbatch4)"""
     monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False); monkeypatch.setattr(q.sys, "platform", "linux")
-    gb = {n: q.wide(f"--arch 768 64 128 2 --minibatch-size {n}".split()) for n in (256, 512, 1024)}
-    assert gb == {256: 3.0, 512: 3.9, 1024: 5.6} and q.wide(["--arch", "768", "64", "128", "2"]) == 5.6 and q.wide(["--arch", "1024", "64"]) == q.CARD
+    gb = {n: q.wide(f"--arch 768 64 128 2 --minibatch-size {n}".split(), was=True) for n in (256, 512, 1024)}  # code from before Speed 40
+    assert gb == {256: 3.0, 512: 3.9, 1024: 5.6} and q.wide(["--arch", "768", "64", "128", "2"], True) == 5.6 and q.wide(["--arch", "1024", "64"]) == q.CARD
     w = lambda n, *a, **k: {**ticket(*a, **k), "wide": gb[n]}
     assert nexts([w(256, 9, "run"), w(256, 1)]) == [1] and nexts([w(512, 9, "run"), w(512, 1)]) == [1] and nexts([w(1024, 9, "run"), w(256, 1)]) == [] == nexts([w(256, 9, "run"), w(1024, 1)])
     assert nexts([w(512, 9, "run"), w(1024, 1, t=1), w(256, 2, t=2)]) == [2]  # the one that fits goes past the big one
     old = {**ticket(9, "run"), "wide": True}; cmd = lambda n: {77: (9, 0.0, f"python -m allen_bot.train_ppo --arch 768 64 128 2 --minibatch-size {n} --envs 96")}
     assert nexts([old, w(512, 1)], cmd(256)) == [1] and nexts([old, w(512, 1)], cmd(1024)) == [] == nexts([old, w(512, 1)])  # a ticket of an older copy: the command says it
+
+
+def test_any_two_wide_nets_share_the_card_with_speed_40(monkeypatch, tmp_path):
+    """The learning step's own LSTM and no second copies: half the card's memory. It goes by the folder a run trains in: what was started before takes as much as ever"""
+    monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False); monkeypatch.setattr(q.sys, "platform", "linux")
+    big, small = ([*"--arch 768 64 128 2 --minibatch-size".split(), n] for n in ("1024", "256"))
+    assert (q.wide(big), q.wide(small)) == (3.2, 2.1)
+    w = lambda gb, *a, **k: {**ticket(*a, **k), "wide": gb}
+    assert nexts([w(3.2, 9, "run"), w(3.2, 1)]) == [1] and nexts([w(3.2, 8, "run"), w(2.1, 9, "run"), w(2.1, 4, total=150_000)]) == [4]
+    assert nexts([w(5.6, 9, "run"), w(3.2, 1)]) == [] == nexts([w(3.2, 8, "run"), w(3.2, 9, "run"), w(3.2, 4, total=150_000)])
+    monkeypatch.setattr(q, "__file__", str(tmp_path / "trainq.py")); assert (q.wide(big), q.wide(small)) == (5.6, 3.0)  # a folder without it
 
 
 @unix

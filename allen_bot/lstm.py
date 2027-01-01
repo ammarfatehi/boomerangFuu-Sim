@@ -64,6 +64,21 @@ class Runner:
             self.state[:, torch.as_tensor(np.asarray(ended), dtype=torch.bool)] = 0.0
 
 
+def _push(all_: torch.Tensor | None, new: torch.Tensor, n: int, had: int) -> tuple:
+    """new (T, ...) goes behind the `had` rollouts in all_, which has room for n of them and never moves; when it is full, the oldest goes -> all_, the one before new, new itself.
+    (Every rollout lay on the card three times before Speed 40.)"""
+    T = len(new)
+    if all_ is None:
+        all_ = new.new_empty(n * T, *new.shape[1:])
+    at = [all_[k * T:(k + 1) * T] for k in range(n)]
+    if had == n:
+        for a, b in zip(at, at[1:]):
+            a.copy_(b)
+    k = min(had, n - 1)
+    at[k].copy_(new)
+    return all_, at[k - 1] if k else None, at[k]
+
+
 class Replay:
     """The parent's side: the last rounds' trunk outputs per seat, and the sequences one PPO update learns from."""
 
@@ -72,9 +87,12 @@ class Replay:
             raise ValueError(f"--lstm-context {context} must be a multiple of --num-steps {T}")
         self.p, self.T, self.keep = policy, T, context // T
         self.player = policy  # the net that played what `add` is given: with --overlap a copy, one update older than the one that learns
-        self.past: list[tuple] = []  # (trunk outputs, fresh, state at its start) of earlier rollouts, oldest first
-        self.obs = self.old_obs = self.facts = self.truth = self.aux = None
-        self.metal = metal_lstm.available(next(policy.actor_enc.parameters()).device, policy.actor_enc.core.w)  # Apple's chip: the LSTM as one job, over the rows that count
+        self.past: list[tuple] = []  # (fresh, state at its start) of the last rollouts, oldest first
+        self.x = self.last_x = self.old_x = None  # their trunk outputs, one after the other in one piece that stays where it is; the last one's and the one's before
+        self.look = self.obs = self.old_obs = self.facts = self.truth = self.aux = None  # look: what the last one saw, with --foresee the last two
+        dev = next(policy.actor_enc.parameters()).device
+        self.packed = metal_lstm.available(dev, policy.actor_enc.core.w)  # the LSTM in programs of our own, over the rows that count
+        self.sizes = (32, 2) if dev.type == "cuda" and self.packed else (16, 1)  # sequences in whole 32s, rows in whole 2,048s: every other size is a recording of its own there (graphed.py)
         self.coef = foresee  # D159: weight of guessing what happens next (foresee.py)
         if foresee:
             if context < T:
@@ -91,51 +109,51 @@ class Replay:
         x (T, B, hidden): the trunk outputs, where the net that played still has them (cardplay.py)."""
         T, B = fresh.shape
         f = obs.reshape(T * B, -1)
-        x = x.clone() if x is not None else torch.cat([self.player.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
-        self.past.append((x, fresh.copy(), state.clone()))
-        self.past = self.past[-(self.keep + 1):]
+        x = x if x is not None else torch.cat([self.player.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1)
+        had = len(self.past)
+        self.x, self.old_x, self.last_x = _push(self.x, x, self.keep + 1, had)
+        self.past = [*self.past, (fresh.copy(), state.clone())][-(self.keep + 1):]
         self.truth = None
         if self.coef:  # the answers for the rollout before this one are known now
             if self.facts is not None:
                 both = np.concatenate([self.facts, facts[:Q.H]])
                 self.truth = [torch.as_tensor(a.astype(np.float32), device=obs.device) for a in Q.answers(both) + (Q.more_answers(both) if self.more else ())]
-                self.old_obs = self.obs
             self.facts = facts.copy()
-            obs = obs.clone()  # the caller reuses its buffer
-        self.obs = obs
+        n = 2 if self.coef else 1
+        self.look, self.old_obs, self.obs = _push(self.look, obs, n, min(n, had))  # a copy: the caller reuses its buffer, or has another one each time
         self.new = self._plan([self.past[-1]], T)
         self.full = self._plan(self.past, T if self.truth is None else 2 * T)
 
     @torch.no_grad()
     def behaviour(self) -> list[torch.Tensor]:
         """Logits of every row (T*B, n) as the worker had them."""
-        return self._whole(self.player, self.past[-1][0])
+        return self._whole(self.player, self.last_x)
 
     @torch.no_grad()
     def today(self) -> list[torch.Tensor]:
         """--overlap: what the net that learns says to the same rows, before this update."""
-        T, B = self.past[-1][1].shape
+        T, B = self.past[-1][0].shape
         f = self.obs.reshape(T * B, -1)
         return self._whole(self.p, torch.cat([self.p.actor_enc(f[i:i + 16384]) for i in range(0, T * B, 16384)]).reshape(T, B, -1))
 
     def _whole(self, net, x: torch.Tensor) -> list[torch.Tensor]:
-        T, B = self.past[-1][1].shape
-        x = self._run(self.new, self._sent([self._cut(self.new, np.arange(B), self.metal)])[0], x, net)
+        T, B = self.past[-1][0].shape
+        x = self._run(self.new, self._sent([self._cut(self.new, np.arange(B), self.packed, self.sizes)])[0], x, net)
         return net.heads(x.reshape(T * B, -1), self.obs.reshape(T * B, -1))
 
     def _plan(self, rolls: list[tuple], rows: int) -> dict:
         """Cut the last `rows` rows into sequences that never cross the start of a round. A seat's first one begins at the start of its
         round, or as far back as `rolls` go, with the state it had there; the others begin inside those rows, at zero."""
-        fresh = np.concatenate([r[1] for r in rolls])
+        fresh = np.concatenate([r[0] for r in rolls])
         R, B = fresh.shape
         W = R - rows
         row = np.arange(R)[:, None]
         begin = np.maximum.accumulate(np.where(fresh, row, -1), 0)[W:]  # (rows, B): where the round of each row began, -1 = before all this
-        return dict(x=torch.cat([r[0] for r in rolls])[:W] if W else None, state=rolls[0][2], begin=begin, W=W, R=R)
+        return dict(x=self.x[:W] if W else None, state=rolls[0][1], begin=begin, W=W, R=R)
 
     @staticmethod
-    def _cut(plan: dict, seats: np.ndarray, packed: bool = False) -> dict[str, np.ndarray]:
-        """Which rows of these seats go into which sequence of the LSTM (all whole numbers). packed: for metal_lstm."""
+    def _cut(plan: dict, seats: np.ndarray, packed: bool = False, sizes: tuple[int, int] = (16, 1)) -> dict[str, np.ndarray]:
+        """Which rows of these seats go into which sequence of the LSTM (all whole numbers). packed: for metal_lstm.run. sizes: how evenly the sequences and, in 1,024s, the rows are made up."""
         bg = plan["begin"][:, seats]
         T, n = bg.shape
         first = np.ones((T, n), bool)  # where a round begins, seat by seat and down the rows: one sequence each
@@ -143,7 +161,7 @@ class Replay:
         seq = (np.cumsum(first.T.reshape(-1)) - 1).reshape(n, T).T
         who = np.nonzero(first.T)[0]
         b0 = bg.T[first.T]
-        m = -(-len(who) // 16) * 16  # few different sizes: a new one costs the Mac's GPU a compile
+        m = -(-len(who) // sizes[0]) * sizes[0]  # few different sizes: a new one costs the Mac's GPU a compile
         who, b0 = np.pad(who, (0, m - len(who))), np.pad(b0, (0, m - len(b0)))
         start, L = np.maximum(b0, 0), plan["R"]
         cut = dict(seats=seats, who=who, seat=seats[who], early=b0 < 0, seq=seq, pos=plan["W"] + np.arange(T)[:, None] - start[seq])
@@ -151,7 +169,7 @@ class Replay:
             return cut | dict(at=np.minimum(start[None] + np.arange(L)[:, None], L - 1))
         need = np.zeros(len(who), np.int64)  # time steps up to the last row anybody asks for
         np.maximum.at(need, seq.reshape(-1), cut["pos"].reshape(-1) + 1)
-        lay = metal_lstm.layout(need)
+        lay = metal_lstm.layout(need, 1024 * (sizes[1] if n > 32 else 1))
         o = lay["order"]
         row, w = start[lay["who"]] + lay["step"], who[lay["who"]]
         rows = np.minimum(row, plan["W"] - 1) * plan["begin"].shape[1] + seats[w] if plan["W"] else row * n + w  # of plan["x"], where there is one; `_run` lays the rows of now over it
@@ -176,7 +194,7 @@ class Replay:
                 x = (now if plan["x"] is None else plan["x"]).reshape(-1, now.shape[-1])[cut["rows"]]
                 if plan["x"] is not None:
                     x[cut["out"].reshape(-1)] = now.reshape(-1, now.shape[-1])
-            h = metal_lstm.run(core.lstm, x, s0[0], s0[1], cut["runs"], cut["prev"], now, cut["out"])
+            h = metal_lstm.run(core.lstm, x, s0[0], s0[1], cut["runs"], cut["prev"], now, cut["out"], plan["R"])
             return now + core.out(h[cut["out"]])
         x = now if plan["x"] is None else torch.cat([plan["x"][:, cut["seats"]], now])
         y, _ = (net or self.p).actor_enc.core(x[cut["at"], cut["who"][None].expand(cut["at"].shape)], s0)
@@ -201,7 +219,7 @@ class Replay:
 
     def prepare(self, batches: list[tuple[np.ndarray, np.ndarray]]) -> list[dict[str, torch.Tensor]]:
         """What `logits` needs for these batches, drawn and sent before the first one."""
-        return self._sent([dict(self._cut(self.full, s, self.metal), picks=picks, **({} if self.truth is None else {"half": np.random.permutation(self.T * len(s))[:self.T * len(s) // 2]}))
+        return self._sent([dict(self._cut(self.full, s, self.packed, self.sizes), picks=picks, **({} if self.truth is None else {"half": np.random.permutation(self.T * len(s))[:self.T * len(s) // 2]}))
                            for s, picks in batches])
 
     def logits(self, cut, picks: np.ndarray | None = None) -> list[torch.Tensor]:
@@ -217,7 +235,7 @@ class Replay:
         else:  # half of the rollout before goes through the encoder again and answers the questions
             half = cut["half"]
             e = self.p.actor_enc(torch.cat([o, self.old_obs[:, who].reshape(T * n, -1)[half]]))
-            old = self.past[-2][0][:, who].reshape(T * n, -1).index_put((half,), e[T * n:])
+            old = self.old_x[:, who].reshape(T * n, -1).index_put((half,), e[T * n:])
             y = self._run(self.full, cut, torch.cat([old, e[:T * n]]).reshape(2 * T, n, -1)).reshape(2 * T * n, -1)
             self.aux = Q.loss(self.head(y[half]), *[a[:, who].reshape(T * n, -1)[half] for a in self.truth])
             x = y[T * n:]

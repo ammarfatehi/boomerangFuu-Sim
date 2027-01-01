@@ -42,13 +42,16 @@ def foes_too() -> bool:
     return os.environ.get("ALLEN_CARD_FOES", "1") != "0"
 
 
-def let_go(net) -> None:
+def let_go(net, only: str = "") -> None:
     """An opponent in a worker whose moves come from the card: how it plays (its rules, its widths) stays, its weights go. They were 10 MB a net and worker (the weights, their
-    twin in Rust, a critic nobody asks), 2.6 GB for a league of 46. Asked all the same, such a net raises an error."""
+    twin in Rust, a critic nobody asks), 2.6 GB for a league of 46. Asked all the same, such a net raises an error.
+    only: the weights whose name begins like this; the net still plays."""
     if isinstance(net, torch.nn.Module):
-        net.fast, net.gone = None, True
-        for p in net.parameters():
-            p.data = torch.empty(0)
+        if not only:
+            net.fast, net.gone = None, True
+        for k, p in net.named_parameters():
+            if k.startswith(only):
+                p.data = torch.empty(0)
 
 
 def light(net) -> None:
@@ -133,14 +136,19 @@ def _kind(net) -> tuple:
 class Together:
     """Opponents' nets of one kind, answered in one go: 20 nets take little longer than one (2026-12-29: 24 nets 11.3 -> 2.6 ms on the 3080)."""
 
-    def __init__(self, keys: list[int], nets: list, seats: int):
+    def __init__(self, keys: list[int], nets: list, seats: int, made: dict | None = None):
+        """made: what another group of workers put together already, by its keys: the weights lie on the card once"""
         self.keys, self.nets, self.mem_w = keys, nets, nets[0].mem_w if getattr(nets[0], "lstm", 0) else 0
         self.dim, self.w, self.room, self.dev = nets[0].obs_dim, sum(widths(nets[0])), ROOM, next(iter(nets[0].actor_parameters())).device
         self.mem = torch.zeros(2, len(keys), seats + 1, self.mem_w, device=self.dev) if self.mem_w else None  # one seat more, for rows nobody asked about
         self.which = torch.arange(len(keys), device=self.dev)[:, None]
         self.one = None
+        made = {} if made is None else made
         if len(keys) > 1:
-            self._stack()
+            if tuple(keys) not in made:
+                self._stack()
+                made[tuple(keys)] = self.one
+            self.one = made[tuple(keys)]
 
     def _stack(self) -> None:
         from torch.func import functional_call, stack_module_state, vmap
@@ -229,8 +237,8 @@ class Reads:
 class Card:
     reads = Reads()  # none: everything is copied
 
-    def __init__(self, policy, nets: dict, box: dict[str, np.ndarray]):
-        """nets: {place in the pool: net on the card}; box: the arrays of `buffers`"""
+    def __init__(self, policy, nets: dict, box: dict[str, np.ndarray], made: dict | None = None):
+        """nets: {place in the pool: net on the card}; box: the arrays of `buffers`; made: see Together"""
         self.p, self.nets, self.box = policy, nets, box
         self.dev = next(iter(policy.actor_parameters())).device
         n, d = box["say"].shape[0], policy.obs_dim
@@ -242,7 +250,7 @@ class Card:
         kinds: dict = {}
         for k, m in nets.items():
             kinds.setdefault(_kind(m) if os.environ.get("ALLEN_CARD_TOGETHER", "1") != "0" else k, []).append(k)
-        self.sets = [Together(ks, [nets[k] for k in ks], self.seats) for ks in kinds.values()]
+        self.sets = [Together(ks, [nets[k] for k in ks], self.seats, made) for ks in kinds.values()]
         self.new = gpu(self.seats + 1, dtype=torch.bool)
         self.freshpin, self.newpin = (torch.zeros(k, dtype=torch.bool).pin_memory() for k in (n, self.seats))  # from other memory a copy waits for the card: 1.3 ms each
         if nets:
@@ -391,12 +399,15 @@ class Cards:
     """The workers in groups that take turns: while the card answers one, the others play. Every group has its own `Card`: its matches, its recording, its memory."""
 
     def __init__(self, policy, nets: dict, box: dict[str, np.ndarray], groups: list[tuple[range, slice, slice]]):
-        """groups: (its workers, their agents, their opponents' seats)"""
-        self.p = policy
-        self.parts = [(Card(policy, nets, {k: v[agents if k in OURS else seats] for k, v in box.items()}), list(workers), agents) for workers, agents, seats in groups]
+        """groups: (its workers, their agents, their opponents' seats). The weights of `nets` are let go as far as nobody asks for them any more"""
+        self.p, made = policy, {}
+        self.parts = [(Card(policy, nets, {k: v[agents if k in OURS else seats] for k, v in box.items()}, made), list(workers), agents) for workers, agents, seats in groups]
         self.reads = Reads()
         for card, _, _ in self.parts:
             card.reads = self.reads
+        for s in self.parts[0][0].sets:  # the critics, and every net that now answers together with others: 500 MB of the card for 25 wide ones (Speed 40)
+            for net in s.nets:
+                let_go(net) if s.one is not None else let_go(net, "critic")
         for k in ("x", "spots", "foe_spots"):
             if k in box:
                 self.reads.add(box[k])

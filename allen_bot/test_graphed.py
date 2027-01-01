@@ -107,6 +107,23 @@ def test_same_learning(overlap, temp, pull, hold, style, places):
         assert (flat(new) - flat(play(3, 4, overlap, temp, True)[0])).norm() > 1e-2 * (flat(new) - flat(start)).norm()
 
 
+@pytest.mark.parametrize("temp", [False, True])  # with temp nothing is asked about the next rounds (foresee), so the replay keeps other buffers
+def test_recordings_are_kept_and_can_be_made_anew(temp):
+    """Speed 40: the rollouts lie where they lay, so each step is recorded once and for all; and when something did move, torch wants a new pool for the new recordings"""
+    p, _, _, steps = play(4, 4, False, temp, True)
+    first = {k: d[1] for k, d in steps.done.items() if d is not None}
+    assert {k[0] for k in first} == {"critic", "actor"}
+    at = steps.rnn.obs.data_ptr()
+    steps.rnn.add(torch.rand(T, B, p.obs_dim).cuda(), np.zeros((T, B), bool), torch.zeros(2, B, W).cuda(), np.zeros((T, B, Q.N_FACTS), np.float32))
+    assert steps.rnn.obs.data_ptr() == at
+    given = next({k: v.clone() for k, v in d[0].items()} for k, d in steps.done.items() if k[0] == "critic" and d is not None)
+    steps._here("obs", steps.fix["obs"].clone())
+    assert not steps.done
+    for _ in range(3):  # as it is, recorded, replayed
+        assert steps._run("critic", steps._critic, given).isfinite()
+    assert next(iter(steps.done.values())) is not None
+
+
 def test_one_replayed_step_is_the_step():
     """From the very same weights and optimizers: recorded against job by job."""
     p, _, _, steps = play(4, 6, False, False, True)

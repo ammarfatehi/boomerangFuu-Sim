@@ -7378,3 +7378,29 @@ Tests: 555 pass on the laptop; the one that fails (`test_status_and_page_say_the
 3. One look up and the other more than 2 but less than 4.4 under, mean above: cannot tell. Then two more copies of both, not a decision.
 4. Shown, decides nothing: the 72 of the league, the worst five opponents, what the slipping group found and whether those bots came back, and the shares as played.
 The outside bots are a test, so the shares are not tuned with them afterwards.
+
+
+## Speed 40 (2027-01-01): the learning step's memory in programs of our own on the PC's card, and half the card's memory for a flagship: any two flagships train at once there
+PC only. The laptop has had the same kind of program since Speed 31 and 8; of the rest it gets the smaller buffers.
+**What took the time:** the LSTM, 16 of the 24 ms of an actor step of a flagship (minibatches of 1,024 rows, 64 seats with up to 256 ticks each). cuDNN takes every sequence to the length of the longest, and rounds last about 6 seconds: of 24,576 time steps 9,409 belong to a round.
+**And what kept the card from more:** a flagship took 5.3 GB of it at its peak, so two never fit (trainq.CARD). Of 2.4 GB in steady use over half was copies: the opponents' weights twice (once for each group of workers) and a third time as the nets they came from, with critics nobody asks (758 of 1,011 MB); the trunk outputs of the last 256 ticks three times (860 MB, 290 needed); what the last two rollouts saw twice (120 MB). cuDNN set aside 1 to 1.3 GB more for its way back, and torch kept 1 GB from the updates before the recording.
+**Now:**
+1. `cuda_lstm.py`: two small programs (compiled at the start by the card's own compiler, NVRTC, in torch already), one job for each tick, only over the rows that count. 32 threads work out 8 gates of 8 sequences together; each takes its share of the cells before, so it reads 16 numbers for 64 products, and the shares are added up inside the group. Recorded (graphed.py), a job costs 1.4 us to start. The big products and the layout of the rows are those of `metal_lstm.py`.
+2. `lstm.Replay`: each rollout lies on the card once, in one piece that never moves; the recorded steps read it there. `cardplay.Cards`: the weights once for all groups; the nets they came from are let go. `graphed.py`: what the unrecorded steps took goes back after every new recording.
+3. `trainq.wide`: 3.2 GB for a 4x net with minibatches of 1,024 and 2.1 with 256 (was 5.6 and 3.0), by the code in the folder of the run. Two of any kind fit into the 8 GB.
+
+| smallest time of many, beside other trainings | cuDNN | now |
+|---|---|---|
+| LSTM both ways, 64 seats (flagship) | 16.2 ms, 1.0 to 1.3 GB | 9.7 ms, .3 GB |
+| 16 seats (flagship with minibatches of 256) | 7.8 ms, .5 GB | 3.7 ms, .1 GB |
+| memory of 128, 64 seats / 16 seats | 3.8 / 2.0 ms | 3.0 / 1.8 ms |
+
+| whole training | before | now |
+|---|---|---|
+| SQ_2 (minibatches of 256) beside SQ_3: decisions/s, learning in an update, its peak on the card | 2,613, .176 s, 2.9 GB | 2,724, .136 s, 1.9 GB |
+| two flagships with minibatches of 1,024 at once: decisions/s, peak of the whole card | had to take turns: 8,000 in all (SAME_12 alone) | 10,300 in all: 4,826 with this code, 5,480 SAME_12 with the code before it; 9.6 GB, with two of this code 2.4 less (ANALYSIS) |
+
+The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 each (bfu_move.RATE).
+**The same?** Point 2: to the bit. 26 updates on 18 recorded rollouts of SQ_2, the card in its repeatable mode: old code (twice) and new code with cuDNN all end in the weights 34c205bd817803f3. The same again without `--foresee` (fdbe9fb41fcae06c). Point 1: the same sums in another order, so other last digits, and closer to the true ones: cuDNN is off by 7e-4 of the largest number (torch lets it use the card's 10-bit products), ours by 1e-6, against 64-bit sums on the processor (`test_metal_lstm.py`). At the start of every run the programs are held against such sums; if they are off by more than 1e-5, or do not compile, cuDNN goes on and the log says so. `ALLEN_CUDA_LSTM=0`: cuDNN. The net after those 26 updates (it moved 3.37 from its start): .096 from the old code's. Two runs of the old code whose starting weights differ by 1e-7: .01 to .23.
+**Tried, slower:** each thread a gate for 8 or 16 sequences (18 and 28 ms for 16 seats: it reads 9 numbers for 8 products), the same with the weights in bursts and the sum in four parts (6.1). The big products in the card's short format would give another .8 of 9.7 ms and the old error back: left.
+**Where the time is now:** actor step of a flagship 16.6 ms: memory 10.7 (ticks 5.8, big products 3.4), map pictures 4.7; the critic 2.3.

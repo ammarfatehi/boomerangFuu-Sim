@@ -316,6 +316,10 @@ _units: dict = {}  # cells -> (the programs with the matrix unit, threads of a g
 
 
 def available(device, w: int) -> bool:
+    """Whether `run` has programs of its own for this device. On an NVIDIA card: cuda_lstm.py."""
+    if torch.device(device).type == "cuda":
+        from allen_bot import cuda_lstm
+        return cuda_lstm.available(w)
     if torch.device(device).type != "mps" or w > WIDEST or w % 4 or os.environ.get("ALLEN_METAL_LSTM", "1") == "0" or not hasattr(torch.mps, "compile_shader"):
         return False
     return all(getattr(_metal(w), f).max_threads_per_threadgroup >= w for f in ("lstm_forward", "lstm_backward"))  # the chip's own word for these programs: one thread a cell
@@ -420,39 +424,47 @@ def _steps_back(lib, dh, w, c0, seq, gates, cs):
     return dz
 
 
-def _forward(z, w, h0, c0, seq):
+def _forward(z, w, h0, c0, seq, steps=None):
+    if z.device.type == "cuda":
+        from allen_bot import cuda_lstm
+        return cuda_lstm.forward(z, w, h0, c0, seq, steps)
     return _steps(unit(w.shape[1]), z, w.contiguous(), h0, c0, seq) if z.device.type == "mps" else _loop_forward(z, w, h0, c0, seq)
 
 
-def _backward(dh, w, c0, seq, gates, cs):
+def _backward(dh, w, c0, seq, gates, cs, steps=None):
+    if dh.device.type == "cuda":
+        from allen_bot import cuda_lstm
+        return cuda_lstm.backward(dh, w, c0, seq, gates, cs, steps)
     return _steps_back(unit(w.shape[1]), dh, w.contiguous(), c0, seq, gates, cs) if dh.device.type == "mps" else _loop_backward(dh, w, c0, seq, gates, cs)
 
 
 class _Run(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, now, x, wi, wr, bi, br, h0, c0, seq, prev, at):
+    def forward(ctx, now, x, wi, wr, bi, br, h0, c0, seq, prev, at, steps):
         """x (M, inputs), h0 and c0 (N, H) in the order of seq, prev (M,): the row before each, or M + n where sequence n begins -> h (M, H).
         now (..., inputs), at (...): the rows of x that want a gradient, and which ones they are; only they get one. Most rows of learning are play of long ago that wants none."""
         z = torch.addmm(bi + br, x, wi.t())
-        gates, h, c = _forward(z, wr, h0, c0, seq)
+        gates, h, c = _forward(z, wr, h0, c0, seq, steps)
+        ctx.steps = steps
         ctx.save_for_backward(x, wi, wr, h0, c0, seq, prev, at, gates, h, c)
         return h
 
     @staticmethod
     def backward(ctx, dh):
         x, wi, wr, h0, c0, seq, prev, at, gates, h, c = ctx.saved_tensors
-        dz = _backward(dh.contiguous(), wr, c0, seq, gates, c)  # nought in the rows that only fill up
+        dz = _backward(dh.contiguous(), wr, c0, seq, gates, c, ctx.steps)  # nought in the rows that only fill up
         db = dz.sum(0)
         dx = None
         if ctx.needs_input_grad[0]:
             dx = dz @ wi if at is None else (dz[at.reshape(-1)] @ wi).reshape(*at.shape, -1)
-        return (dx, None, dz.t() @ x, dz.t() @ torch.cat([h, h0])[prev], db, db, None, None, None, None, None)
+        return (dx, None, dz.t() @ x, dz.t() @ torch.cat([h, h0])[prev], db, db, None, None, None, None, None, None)
 
 
 def run(lstm: torch.nn.LSTM, x: torch.Tensor, h0: torch.Tensor, c0: torch.Tensor, seq: torch.Tensor, prev: torch.Tensor, now: torch.Tensor | None = None,
-        at: torch.Tensor | None = None) -> torch.Tensor:
-    """All sequences of a `layout`: x (M, inputs) its rows, h0 and c0 (N, H) already in its order -> what the LSTM says in every row. now, at: only these rows of x get a gradient."""
-    return _Run.apply(x if at is None else now, x.detach(), lstm.weight_ih_l0, lstm.weight_hh_l0, lstm.bias_ih_l0, lstm.bias_hh_l0, h0.contiguous(), c0.contiguous(), seq, prev, at)
+        at: torch.Tensor | None = None, steps: int | None = None) -> torch.Tensor:
+    """All sequences of a `layout`: x (M, inputs) its rows, h0 and c0 (N, H) already in its order -> what the LSTM says in every row. now, at: only these rows of x get a gradient.
+    steps: no sequence is longer than this (cuda_lstm.forward)."""
+    return _Run.apply(x if at is None else now, x.detach(), lstm.weight_ih_l0, lstm.weight_hh_l0, lstm.bias_ih_l0, lstm.bias_hh_l0, h0.contiguous(), c0.contiguous(), seq, prev, at, steps)
 
 
 def before(lay: dict[str, np.ndarray]) -> np.ndarray:

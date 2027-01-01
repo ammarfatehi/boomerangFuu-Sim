@@ -98,8 +98,7 @@ class Steps:
         self.p, self.ao, self.co, self.rnn = policy, actor_opt, critic_opt, rnn
         self.clip, self.ent, self.norm, self.button_ent = clip_coef, ent_coef, max_grad_norm, button_ent
         self.fix: dict[str, torch.Tensor] = {}
-        self.done: dict = {}  # size -> (inputs, recording, outputs) or, seen once, None
-        self.pool = torch.cuda.graph_pool_handle()
+        self._forget()
         for o in (actor_opt, critic_opt, *([rnn.head_opt] if rnn.coef else [])):
             _ready(o)
         rnn.aux = None  # see _actor
@@ -110,14 +109,26 @@ class Steps:
         """Only once the replay reaches back as far as it ever will: before that its sizes change with every rollout."""
         return len(rnn.past) == rnn.keep + 1 and rnn.full["x"] is not None and (not rnn.coef or rnn.truth is not None)
 
+    def _forget(self) -> None:
+        self.done: dict = {}  # size -> (inputs, recording, outputs) or, seen once, None
+        self.pool = torch.cuda.graph_pool_handle()  # torch closes one for good with its last recording
+
     def _put(self, name: str, x: torch.Tensor) -> torch.Tensor:
         """x into its buffer; a buffer that has to change its size takes the recordings with it."""
         if name not in self.fix or self.fix[name].shape != x.shape or self.fix[name].dtype != x.dtype:
             self.fix[name] = x.detach().clone()
-            self.done.clear()
+            self._forget()
         else:
             self.fix[name].copy_(x)
         return self.fix[name]
+
+    def _here(self, name: str, x: torch.Tensor) -> torch.Tensor:
+        """Something of the run's that stays where it is: used there, without a copy. If it did move, the recordings go."""
+        was = self.fix.get(name)
+        if was is None or (was.data_ptr(), was.shape) != (x.data_ptr(), x.shape):
+            self._forget()
+        self.fix[name] = x
+        return x
 
     @torch.no_grad()
     def load(self, obs, priv, act, logp, now, adv, ret, temp, old=None, free=None, goals=None) -> None:
@@ -128,17 +139,17 @@ class Steps:
         flat = lambda x: x.reshape((-1,) + tuple(x.shape[2:]))
         had = "temp" in self.fix
         if had != (temp is not None):
-            self.fix.pop("temp", None), self.done.clear()
-        for k, v in dict(obs=obs, priv=priv, act=act, logp=logp, now=now, adv=adv, ret=ret, temp=temp, old=old, free=free, g_logp=g_logp, g_walk=g_walk).items():
+            self.fix.pop("temp", None), self._forget()
+        r, me, T = self.replay, self.rnn, self.rnn.T
+        self._here("obs", flat(me.obs))  # the same rows as obs, which add() was given
+        for k, v in dict(priv=priv, act=act, logp=logp, now=now, adv=adv, ret=ret, temp=temp, old=old, free=free, g_logp=g_logp, g_walk=g_walk).items():
             if v is not None:
                 self._put(k, flat(v))
-        r, me, T = self.replay, self.rnn, self.rnn.T
         r.obs = self.fix["obs"].reshape(obs.shape)
-        r.full = dict(me.full, x=self._put("x", me.full["x"]), state=self._put("state", me.full["state"]))
+        r.full = dict(me.full, x=self._here("x", me.full["x"]), state=self._put("state", me.full["state"]))
         r.truth = None
         if me.truth is not None:
-            r.old_obs = self._put("old_obs", me.old_obs)
-            r.past = [(self._put("old_x", me.past[-2][0]),), (None,)]
+            r.old_obs, r.old_x = self._here("old_obs", me.old_obs), self._here("old_x", me.old_x)
             r.truth = [self._put(f"truth{i}", a) for i, a in enumerate(me.truth)]
 
     def _run(self, kind: str, fn, given: dict[str, torch.Tensor]) -> torch.Tensor:
@@ -155,6 +166,7 @@ class Steps:
             for o in (self.ao, self.co, *([self.rnn.head_opt] if self.rnn.coef else [])):
                 o.zero_grad(set_to_none=True)  # those live in the recording's memory
             self.done[key] = fixed, g, out
+            torch.cuda.empty_cache()  # what the steps before this one needed unrecorded: torch would keep it for nothing, 1 GB (Speed 40)
         fixed, g, out = self.done[key]
         for k, v in given.items():
             fixed[k].copy_(v)

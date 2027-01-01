@@ -42,7 +42,7 @@ BEFORE_TAKES = {4: 3.2, 2: 1.9}  # the check before a run, which measures the op
 SPARE = 0.5  # GB of memory that a check leaves
 BUSY = 7  # processes of a training: 6 workers and the trainer
 OVER = 1.0  # GB of memory and swap that have to stay free
-CARD, WIDE, ROW = 8.0, 2.2, 0.0033  # GB of the desktop's card for all 4x nets (10, less Windows and a margin), what one takes, and each row of its minibatches: 1,024 of them 5.6 GB, 256 3.0 (2027-01-01)
+CARD, WIDE, WAS = 8.0, (1.75, 0.0014), (2.2, 0.0033)  # GB of the desktop's card for all 4x nets (10, less Windows and a margin); what one takes, and each row of its minibatches: 1,024 of them 3.2 GB, 256 2.1 (3.05 and 1.91 seen); before Speed 40: 5.6 and 3.0
 SMALL, FULL = 2.2, 9.0  # GB of that card: one training with a smaller net (1.96 to 2.5 seen), and all that is on it, trials too. Above it the card loses a job now and then, and who waits for that one hangs (D304)
 GAMES, GAME = 384, 0.0005  # GB a game beyond these: 1,536 of them took .5 GB more in the trainer (TRY_BIG_1, which the kernel killed on 2026-12-31)
 SHARES = 0.19  # GB a worker holds by itself where all are copies of one process (cores.crew): 6 workers and 14 bots 3.2 GB in all instead of 4.4 (Speed 12)
@@ -115,20 +115,22 @@ def whole(args: list[str]) -> bool:
     return g.isdigit() and int(g) > 1024
 
 
-def wide(args: list[str]) -> float:
+def wide(args: list[str], was: bool = False) -> float:
     """GB of the desktop's card that a 4x net (a trunk of 768) takes, 0 for a smaller one. Two with minibatches of 1,024 want more than it has: they waited ten times as long for it and made 4,500 steps a
-    second together, one alone 5,000 to 5,600 (D294). Beside a smaller net one is fine, and two with small batches are too: 5,260 together, one alone 3,300 (Speed 38). A Mac's card uses the machine's own memory."""
+    second together, one alone 5,000 to 5,600 (D294). Beside a smaller net one is fine, and two with small batches are too: 5,260 together, one alone 3,300 (Speed 38). With the code of Speed 40 any two
+    have room: 10,500 together. A Mac's card uses the machine's own memory."""
     after = lambda f: args[args.index(f) + 1] if f in args[:-1] else ""
     a, m = after("--arch"), after("--minibatch-size")
     if sys.platform != "linux" or not a.isdigit() or int(a) < 768:
         return 0
-    return round(WIDE + ROW * (int(m) if m.isdigit() else 1024), 1) if int(a) == 768 else CARD
+    base, row = WAS if was or not Path(__file__).with_name("cuda_lstm.py").exists() else WIDE  # this copy of the file lies in the folder that trains
+    return round(base + row * (int(m) if m.isdigit() else 1024), 1) if int(a) == 768 else CARD
 
 
 def on_card(t: dict, ps: dict) -> float:
     """What the net of a ticket takes there. The tickets of older copies of this file only say that it is a 4x one: their command says the rest"""
     w = t.get("wide") or 0
-    return max((wide(c.split()) for c in cmds(t["pid"], ps) if "--minibatch-size" in c), default=0) or round(WIDE + ROW * 1024, 1) if w is True else w
+    return max((wide(c.split(), True) for c in cmds(t["pid"], ps) if "--minibatch-size" in c), default=0) or round(WAS[0] + WAS[1] * 1024, 1) if w is True else w
 
 
 def has_room(me: dict, run: list[dict], ps: dict) -> bool:
@@ -307,6 +309,8 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     told = None
     while True:
         ps = processes()
+        if me.get("wide"):
+            me["wide"] = wide(args)  # a speedup that came while it waited may make it smaller
         with locked():
             all_ = tickets(ps)
             if all(t["pid"] != pid or t["kind"] != kind for t in all_):

@@ -1,4 +1,4 @@
-"""metal_lstm.py is nn.LSTM: outputs and all gradients. The plain version runs anywhere, the Metal one needs an Apple chip."""
+"""metal_lstm.py is nn.LSTM: outputs and all gradients. The plain version runs anywhere, the Metal one needs an Apple chip, cuda_lstm.py an NVIDIA card."""
 import numpy as np
 import pytest
 import torch
@@ -6,6 +6,7 @@ import torch
 from allen_bot import metal_lstm as L
 
 mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="Apple's graphics chip")
+cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="an NVIDIA card")
 
 
 def both(device, dtype, H, N, seed, longest=60):
@@ -98,6 +99,65 @@ def test_wrong_programs_are_not_used(H, right, wrong, monkeypatch, capfd):
     close(a, b, 1e-4)
 
 
+@cuda
+@pytest.mark.parametrize("H,N,seed,longest", [(64, 5, 1, 60), (128, 19, 2, 60), (128, 96, 3, 256), (256, 40, 4, 100), (384, 19, 5, 60), (384, 70, 6, 256)])
+def test_the_card_s_version(H, N, seed, longest, monkeypatch):
+    """Against torch's own in 64 bits on the processor: closer than 1e-5 of the largest number"""
+    from allen_bot import cuda_lstm as C
+    assert C.available(H)
+    calls = []
+    for f in ("forward", "backward"):
+        monkeypatch.setattr(C, f, lambda *a, was=getattr(C, f), f=f: calls.append(f) or was(*a))
+    draw = torch.randn
+    monkeypatch.setattr(torch, "randn", lambda *s, device=None, dtype=None: draw(*s).to(device, dtype))  # the same numbers on both
+    a, b = both("cpu", torch.float64, H, N, seed, longest)[0], both("cuda", torch.float32, H, N, seed, longest)[1]
+    assert calls == ["forward", "backward"]
+    close([x.float() for x in a], [x.cpu() for x in b], 1e-5)
+
+
+@cuda
+@pytest.mark.parametrize("right,wrong", [("const float cn = keep * was + in * what", "const float cn = keep * was + in * what * 1.001f"), ("*dcp = all * keep;", "*dcp = all * keep * 1.001f;"), ("SWAP(32, 16)", "SWAP(32, 17x)")])
+def test_wrong_programs_for_the_card_are_not_used(right, wrong, monkeypatch, capfd):
+    from allen_bot import cuda_lstm as C
+    assert right in C.SOURCE
+    monkeypatch.setattr(C, "_made", {}), monkeypatch.setattr(C, "SOURCE", C.SOURCE.replace(right, wrong))
+    assert not C.available(128) and "with cuDNN, slower" in capfd.readouterr().err
+
+
+@cuda
+def test_the_card_s_version_can_be_recorded():
+    """Recorded once (graphed.py), then other numbers and other lengths in the same buffers: what an unrecorded run says, to the bit"""
+    from allen_bot import cuda_lstm as C
+    assert C.available(128)
+    g, t = np.random.default_rng(1), lambda a: torch.from_numpy(np.ascontiguousarray(a)).cuda()
+    lstm = torch.nn.LSTM(24, 128).cuda()
+
+    def draw():
+        lay = L.layout(g.integers(0, 40, 32), 1024)
+        return [torch.randn(len(lay["who"]), 24).cuda(), torch.randn(32, 128).cuda(), torch.randn(32, 128).cuda(), t(lay["seq"]), t(L.before(lay))]
+
+    def go(x, h0, c0, seq, prev):
+        for p in lstm.parameters():
+            p.grad = None
+        h = L.run(lstm, x, h0, c0, seq, prev, steps=40)
+        h.square().sum().backward()
+        return [h.detach(), *[p.grad for p in lstm.parameters()]]
+
+    fixed = draw()
+    go(*fixed)
+    torch.cuda.synchronize()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        out = go(*fixed)
+    for _ in range(3):
+        new = draw()
+        for a, b in zip(fixed, new):
+            a.copy_(b)
+        graph.replay()
+        said = [x.clone() for x in out]
+        assert all(torch.equal(a, b) for a, b in zip(said, go(*new)))
+
+
 def test_layout():
     ln = np.array([3, 0, 7, 1, 7])
     lay = L.layout(ln, 8)
@@ -107,7 +167,7 @@ def test_layout():
         assert (lay["who"][r] == n).all() and (lay["step"][r] == np.arange(k)).all()
 
 
-@pytest.mark.parametrize("device", ["cpu", pytest.param("mps", marks=mps)])
+@pytest.mark.parametrize("device", ["cpu", pytest.param("mps", marks=mps), pytest.param("cuda", marks=cuda)])
 @pytest.mark.parametrize("foresee", [0.0, 0.05])
 def test_a_batch_of_learning(device, foresee):
     """Replay with rounds that end anywhere: the same logits, question losses and gradients as with nn.LSTM."""
@@ -115,7 +175,7 @@ def test_a_batch_of_learning(device, foresee):
     from allen_bot.lstm import Replay
     from allen_bot.policy import REC_W, TOTAL_FEAT_DIM_PATH, AllenPolicy
     torch.manual_seed(5), np.random.seed(5)
-    g, T, B, W = np.random.default_rng(5), 16, 12, 16
+    g, T, B, W = np.random.default_rng(5), 16, 12, 64 if device == "cuda" else 16
     p = AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, lstm=W, menu=True).to(device)
     torch.nn.init.normal_(p.actor_enc.core.out.weight, std=0.1)
     rnn = Replay(p, T, 3 * T, foresee)
@@ -124,7 +184,7 @@ def test_a_batch_of_learning(device, foresee):
                 g.random((T, B, Q.N_FACTS)).astype(np.float32))
     ends = []
     for packed in (False, True):
-        rnn.metal = packed
+        rnn.packed = packed
         np.random.seed(6)
         p.zero_grad()
         cut = rnn.prepare([(np.arange(1, 9), np.arange(T * 8))])[0]
