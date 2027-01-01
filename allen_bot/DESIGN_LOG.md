@@ -7366,3 +7366,15 @@ Why these numbers, simulated with the 88 opponents and the games of flagship 3 (
 The gap is the start, and not new: each of the 6 workers learns by itself how long a round against each bot takes, and begins at 600 ticks (practice bots take 339, strong ones 695). `--pool-keep 7 0.5` has it too. Over 20M it is gone, so nothing was changed. **Short runs do not have the shares they ask for.**
 Slipping named 0 to 2 bots and used at most 3.1 of the 10%. That it finds a real drop is shown in the test and the simulation only, not yet in a training.
 Tests: 555 pass on the laptop; the one that fails (`test_status_and_page_say_the_same`) fails without this change too.
+
+## D305 (2027-01-01): Four groups against today's half, from flagship 3 at 20M
+**Question** (row 215): does `--pool-split` (D303) make a stronger flagship than half of the time for the practice bots?
+**Test, plan `split`** (laptop): F3G_2 goes on from its whole saved state from 20M to 40M, two copies, against the same 88 opponents. **The control is there already:** SAME_11 and SAME_12 went from the same state to 40M (D300). Win rates, game counts and round lengths of the saved state are put into the new order of the opponents, so the shares are right from the start.
+**Not the same as the control:** the code is some hours newer (Speed 38, 39), SAME_12 made its last 15M on the PC.
+**The shares** are written here before the start, after the last of the 40M runs; nothing of `split` is seen before.
+**Marks, before the runs** (nets made of the last three saves, at 25M and at 40M; the two looks of D300: outside bots seed 9900000, strangers seed 9944000; 2.2 is the luck of one run, so 4.4 would be shown for two against two):
+1. In for the next flagship, as "more likely good than bad" (Allen takes small gains): at 40M the mean of the two looks is above SAME, and neither look more than 2 under.
+2. Out: the mean of the two looks under SAME, or one look 4.4 or more under.
+3. One look up and the other more than 2 but less than 4.4 under, mean above: cannot tell. Then two more copies of both, not a decision.
+4. Shown, decides nothing: the 72 of the league, the worst five opponents, what the slipping group found and whether those bots came back, and the shares as played.
+The outside bots are a test, so the shares are not tuned with them afterwards.
