@@ -6557,8 +6557,17 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 3. Nobody else goes in. No file is deleted: the last league, for the net that is handed in, can take all generations (Allen's row 8).
 4. Both flagships (flagship 1 and the one from scratch) go in as flagships: Allen, "both Gen 0, Gen 1, and the old flagships".
 
+**Result, Gen 1** (57 nets and all 63 of the league, 192 games a pair, draws half; the league on the laptop, the children on the PC, same seeds):
+- In their parent's place, 9: CR_many 58 to 65, GA_far 36 to 42, GP_walk 39 to 44, RR_3 23 to 35, RW_26 51 to 58, RW_52 47 to 62, RW_53 40 to 50, RW_68 49 to 55, RW_81 58 to 64. Several are near the line of 5: one or two of them may be luck.
+- Another style, in: 1 of 35 looked at. ST_far, made as a far slasher, is a recaller now: 69 against 64 for RMFO, the best of that box, in SB_119's place (26). The best of many, so its 5.5 flatter it.
+- **Not as written in rule 1:** MFCO (+16), MK_plain (+9.5) and MMCO2 (+10) had kept their style in `bfu style`, but on these rounds their map kills fell from 49, 45 and 91% to 22, 16 and 28%, so the parents stay (D287 counts the box on fresh rounds). RW_44 (+8.5) the same: dashes 19 to 40. None of the four beats the best of its new box by 5.
+- **Gen 1 makes bots alike:** 31 of the 57 nets are now "recall many far open" against PC_s55. The pay for the own style did not hold it. ANALYSIS, likely: it is what wins against this league.
+- The league has 72: 9 flagships, 52 Gen 0, 11 Gen 1 (EDGE_1 was one already). All replaced files are kept.
+**Why N3, RW_3 and N1 fell:** they stopped trying anything. The randomness of their moves (loss/entropy) went from .13, .12 and .21 to .001 or less, and their wins (style check) 62 to 10, 45 to 2, 61 to 50. C2, SK_117 and N2 were frozen from the start (under .01): -12, +6, +6. The 49 that kept more than .02: +8 on average. Seen side by side, not tested: freezing may be the cause or go along with it. All 55 had the same settings (ent .003, lr 3e-4, target-kl .01). For Gen 2: look at the entropy at 1M, and do not go on from a frozen net without a remedy (a test first).
+
 **Flagship 2, plan `flag2`** (Allen, 17:29: "yes"): the recipe of the flagship from scratch (D288), 20M, now with Gen 1 and both flagships in the league, 3 start and the best at 3M goes on. Exam as before, 480 rounds a pair.
 **Marks, before the run:** 65.5 or more: healthy. 56.5 or less: not. Against the 71.9 that the flagship from scratch had at 20M: one run each, scatter 5.5, so only a gap of 15 would show; whether Gen 1 in the league helps, this run cannot say.
+**Started 18:07 PC time** on the laptop, a9c8e3a, 79 opponents with the seven practice bots.
 
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
