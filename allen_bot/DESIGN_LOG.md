@@ -7062,6 +7062,24 @@ The weapon is right in all ten: no bot with another weapon comes near. Few or ma
 - **Against `flag2g`** (08:30, 150 to 330 rounds a net): SMCO 48 and 50 against 34, CR_many 45 and 50 against 43, WT_near 32 and 40 against 31, DMCW 37 against 34, MFCW 42 against 32, SA_119 29 against 15: 6 of 6 ahead, **+9** in the mean. **All marks met: Gen 2 practices on the flagships.** Half of the gain on the four (+17) is knowing those four.
 - **`flag2g` is done: healthy, not better.** 72.4 against the three outside bots (controls 76.4, 73.8), 70.1 over the 72 of the league (74.2, 71.4). In the league as the flagship of this generation.
 - **The door to the league for Gen 2, set before the scores (08:31):** the four flagships are the sparring partners now, so they cannot judge. Panel = the five big nets no candidate and no parent has met (FWR_2, FWR_3, RS_1, RS_3, `flag2g`; `en.sh`), parents and box holders on the same rounds. Else the rule above: 5 or more above the parent in its box takes its place, 5 or more above the best holder of another box goes in beside. Of two copies the one that is stronger on the four flagships.
+- **Gen 2 is done (08:58): 20 styles trained, 13 in the league.** Over the five unknown nets, strongest first, 470 to 1,500 rounds a net:
+| takes the place of | parent | child | goes in beside | best holder of the box | bot |
+|---|---|---|---|---|---|
+| DMCO | 30 | **53** | CR_many, recalls from afar too | 41 | **53** |
+| G1_SMCO | 31 | **48** | BMFO, bounce | 35 | **42** |
+| G1_ST_far | 41 | **48** | DMFW, direct many far open | 32 | **38** |
+| WT_near | 35 | **45** | WT_far, direct few far | 20 (parent) | **30** |
+| MFCO | 20 | **38** | | | |
+| G1_GA_far | 27 | **34** | | | |
+| SA_119 | 22 | **31** | | | |
+| WS_pat | 18 | **29** | | | |
+| SA_118 | 13 | **24** | | | |
+- WT_far stays beside its child: both play in the open over this panel, but the league lists the parent at walls, and that box would be empty.
+- **Out:** DMCW 37 (parent 38), MFCW 35 (31; U_MFCO is stronger in its box), RW_81 44 (46), CR_many few 51 (47), MMCO2 26 and MK_push 29 throw instead of pushing, main2 42 recalls without the button instead of slashing.
+- **Pushing stays the weak spot:** of four pushers two kept it, with 29 to 38% of the kills; the two with many dashes threw.
+- The pool of flagship 3 is 13 flagships and practice bots and 68 meta bots.
+
+**Plan `flag3g`** (laptop, 09:00; written before the run): flag4x again, only the league is new. Question: does a league whose bots beat flagships make a better flagship? One run, so **yes, likely** if 77 or more against the three outside bots (the best control 76.4) and it beats `flag2g` directly 55 or more; **healthy** from 65.5. Less tells nothing, the luck of one run is 5.5. Then a second copy on the PC decides.
 - **Gen 2 starts before the last two and `flag2g`**, so that the PC does not stand still: plan `gen2a`, DMCO, WS_pat, DMFW, SA_118, MMCO2, WT_far, main2, MFCO, against the four flagships of today. Flagship 2 stays a stranger to them and judges them. The boxes with bounce and recall come after it, with flagship 2 among the opponents. If the trial fails on `flag2g`, these eight are judged by the entry rule all the same.
 - **Changed (07:56): bounce and recall do not wait for flagship 2 either**, plan `gen2b` on the laptop beside it: CR_many, RW_81, ST_far (recall), BMFO (bounce), GA_far (direct many far), MK_push (map many wall). Same four opponents, so flagship 2 is a stranger to the whole of Gen 2 and judges it. No Gen 1 control: parent and entry rule.
 

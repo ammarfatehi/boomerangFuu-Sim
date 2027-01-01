@@ -1,0 +1,24 @@
+name  = "flag3g"
+where = "laptop"
+title = "Flagship 3, on Gen 2"
+about = "The same recipe once more, now that the league has style bots that really beat our flagships."
+why   = "Allen's loop: meta bots that beat ours join the league, then our bot trains against all. D298: Gen 1 brought nothing to flag2g, but Gen 2 wins 30 to 70% against the flagships. Only the league differs from flag2g"
+idea  = 211
+steps = 20_000_000
+keep_best_at = 3_000_000
+cut   = false
+
+[pool]
+league = 1
+
+[all]
+QUEUE_FIRST = 1
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.F3G]
+seeds = [1, 2, 3]
