@@ -229,6 +229,20 @@ def test_status_and_page_say_the_same(monkeypatch, capsys):
     assert "Speed 5,000 steps/s" in s and "3.00 of 6M, 5,000/s, done " in s and "GPU 48%" in s and s.count(bfu.clock(r["ends"])) == 3  # the machine, the run, the plan
 
 
+def test_a_laptop_that_is_too_hot_says_so(monkeypatch):
+    """both forms are what macOS prints, 2027-01-01"""
+    say = dict(notifyutil="com.apple.system.thermalpressurelevel 2\n", ioreg='    |   "AppleClamshellState" = Yes\n')
+    monkeypatch.setattr(bfu_there, "MAC", True); monkeypatch.setattr(bfu_there, "sh", lambda cmd, *a, **k: say.get(cmd, ""))
+    assert bfu_there.heat() == dict(level=2, shut=True)
+    full = {**dict(mac=True, empty=False, battery=None, awake=True, free_gb=None, disk_gb=500), **rep(), "hot": bfu_there.heat()}
+    assert any("too hot" in x and "level 2 of 4, its lid is closed" in x for x in bfu_there.trouble(full))
+    assert "Its lid is closed: please open it" in (t := B.page(state({}, laptop=rep(hot=None) | dict(hot=full["hot"])))) and t.count("Too hot") == 1
+    say["ioreg"] = '"AppleClamshellState" = No'; assert bfu_there.heat()["shut"] is False
+    for quiet in ("com.apple.system.thermalpressurelevel 1\n", "com.apple.system.thermalpressurelevel 0\n", ""):
+        say["notifyutil"] = quiet; assert bfu_there.heat() is None
+    assert "Too hot" not in B.page(state({})) and not any("hot" in x for x in bfu_there.trouble({**full, "hot": None}))
+
+
 def test_the_tab_of_meta_bots():
     """everybody of the league once, in the box he plays in, with his generation; only who is in the game can be clicked, and the name there is the one the game knows"""
     L = bfu_league.read()

@@ -67,6 +67,15 @@ def battery() -> int | None:
     return int(m.group(1)) if b and "AC Power" not in b and (m := re.search(r"(\d+)%", b)) else None
 
 
+def heat() -> dict | None:
+    """Is the laptop so hot that it slows itself down? macOS tells everybody its level: 0 fine, 1 moderate, 2 heavy, 3 and 4 worse. 2027-01-01: at 2 with the lid closed its fast cores ran at 1.4 to 2.0 of
+    4.5 GHz and two flagships made 1,650 steps/s each instead of 3,500, for half an hour before anybody saw it"""
+    m = re.search(r"thermalpressurelevel (\d+)", sh("notifyutil", "-g", "com.apple.system.thermalpressurelevel")) if MAC else None
+    if not m or int(m[1]) < 2:
+        return None
+    return dict(level=int(m[1]), shut='"AppleClamshellState" = Yes' in sh("ioreg", "-r", "-k", "AppleClamshellState", "-d", "1"))
+
+
 def empty() -> bool:
     b = battery()
     return b is not None and b <= LOW
@@ -243,7 +252,7 @@ def report(hours: float = 24) -> dict:
     ps = q.processes()
     with q.locked():
         tickets = q.tickets(ps)
-    out: dict = dict(mac=MAC, battery=battery(), empty=empty(), runs=[], ended=[], plans=[], jobs=[], look=[])
+    out: dict = dict(mac=MAC, battery=battery(), empty=empty(), hot=heat(), runs=[], ended=[], plans=[], jobs=[], look=[])
     mem, swap = q.free_gb()
     out["free_gb"] = None if mem > 900 else round(mem, 1)
     out["use"] = {**busy(RUNS / "machine/use.json"), "memory": memory(), "cores": os.cpu_count()}
@@ -340,6 +349,8 @@ def trouble(r: dict) -> list[str]:
     go = [x for x in r["runs"] if x["state"] == "trains" and not x.get("halted")]
     if go and r["empty"]:
         out.append(f"the battery is at {r['battery']}% and {', '.join(x['name'] for x in go)} still {'train' if len(go) > 1 else 'trains'}: older folders do not pause by themselves")
+    if h := r.get("hot"):
+        out.append(f"the laptop is too hot and slows itself down (heat level {h['level']} of 4{', its lid is closed' if h['shut'] else ''}): everything on it takes longer. Only Allen can help: lid open, on something hard, air around it")
     if go and r["mac"] and not r.get("awake"):
         out.append("no keep-awake command runs: the laptop falls asleep when nobody uses it")
     for x in go:

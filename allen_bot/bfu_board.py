@@ -151,6 +151,8 @@ def page(S: dict) -> str:
         r, w = ([j for j in js if j["machine"] == m] for js in (run, wait))
         x = S["machines"].get(m)
         off = tiles(x) if isinstance(x, dict) else f"<p class=bad>{'No answer right now: asleep or offline' if 'asleep' in str(x) or 'no answer' in str(x) or not x else 'Asking it went wrong, a Claude session has to fix that'}. Below is how it was last seen.</p>"
+        if h := isinstance(x, dict) and x.get("hot"):
+            off = f"<p class=bad>Too hot: it slows itself down and everything here takes longer. {'Its lid is closed: please open it and' if h['shut'] else 'Please'} put it on something hard with air around it.</p>{off}"
         return (f"<div><h2>{name}</h2><div class=d>{till(end(r + w), 'Everything here is')}</div>{off}<h3>Running ({len(r)})</h3>{''.join(map(card, r)) or '<p class=d>Nothing is running.</p>'}"
                 f"<h3>Waiting in line ({len(w)})</h3>{''.join(map(card, w)) or '<p class=d>Nothing is waiting.</p>'}</div>")
     over = sorted(part("done"), key=lambda j: -j["at"])

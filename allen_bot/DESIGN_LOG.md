@@ -7533,3 +7533,19 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 2. **Still winning?** Mean win rate against the league not more than 5 under U0. Shown worse only at 11 or more.
 3. **Real?** `bfu style`: another main weapon, pace or distance than U0's. If only charge or recall is held more and the kills are the same: no new style, whatever mark 1 says.
 4. An arm that passes 1 to 3: its better bot goes on to 20M, gets the look-alike test of D296 (nobody within 5 points) and goes into the league. Whether a flagship gains by it is another test.
+
+
+## D313 (2027-01-01): The laptop slows itself down when it is too hot: two flagships at half speed
+**Seen:** SAME3_11 and SAME3_12 (plan split) began at 2,900 steps/s each and came down to 1,650 in 25 minutes. Two nets of that size made 3,500 each there at 15:00 (long40: SAME_11 and STRONG_11).
+**Measured with powermetrics, laptop clock 17:44 to 17:46, lid closed:**
+| | now | top |
+|---|---|---|
+| macOS' heat level | heavy (2 of 4) | |
+| fast cores | 1.4 to 2.0 GHz | 4.5 |
+| graphics chip | 0.95 to 1.0 GHz, 90 to 96% busy | 1.74 |
+
+**What it is not:** the processor was 45% idle; the swap was full (15 of 16 GB) but little went in and out.
+**Since when** (ANALYSIS): the speed fell from the start at 17:18; the display went off at 17:27, and with the lid closed less heat gets out. macOS keeps no history of the level that could be read.
+**What was done:** `bfu status` has a LOOK line and the page a red one while the level is 2 or more. macOS tells it without admin rights: `notifyutil -g com.apple.system.thermalpressurelevel`. Allen got a message on the phone: lid open, on something hard.
+**For comparisons of speed on the laptop:** look at the heat level first.
+
