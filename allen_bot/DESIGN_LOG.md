@@ -6908,9 +6908,10 @@ The flagships share the first: the 4x flagship recalled once in 30 throws agains
 
 **Test, plan `holdrec`** (laptop): the 4x flagship (`flag4x`) 5M on against the league without eight judges, with the question (HOLD) and without (DRAW), two seeds each. D168 found .628 against .633 from nothing, with a fixed handful of practice opponents, and two bugs since repaired (a dash threw a charged disc away, D170; a recall after a dash did not start, D180).
 **Marks, before the runs:**
-1. **Does it learn to recall?** Against the judges (`playstyle.py`): HOLD recalls in at least 10% of the time its boomerang is out, both seeds, and DRAW in under 3%. Missed: the question is not enough, and the recipe stays.
+1. **Does it learn to recall?** Against the judges (`recallworth.py`, counted as in `playstyle.py`): HOLD recalls in at least 10% of the time its boomerang is out, both seeds, and DRAW in under 3%. Missed: the question is not enough, and the recipe stays.
 2. **Does it win more?** Mean over the eight judges, 240 rounds a pair, `bfu judge`. Better: `--hold` goes into the recipe (the net that is handed in, and every bot paid for recalls). Worse: out. Cannot tell: mark 3 decides whether more seeds are worth it.
 3. **Is it the recall that wins?** HOLD on the same seeds with recall blocked. If that costs it 3 points or more with a 95% interval above 0, three more seeds an arm; if not, it stays an option.
+Marks 1 and 3 come from `recallworth.py` (new): the same starts played as the net is and with recall taken away. Tried before the runs on the start net: 0.0% recall now, .4% right after it is taught the question; the button's pull is counted right from both sides (no pull without the button; held .3 s without a pull only while a slash still carried him).
 **Limit known now:** 5M from a finished net shows whether it can add the skill, not what a bot would become that had it from the start.
 
 ## D298 (2027-01-01): Overnight: what stays from the experiments, four styles from scratch, the rest of Gen 1, flagship 2, Gen 2
