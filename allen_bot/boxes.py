@@ -5,7 +5,6 @@ Four foes that fight unlike each other, not PC_s55 alone, whom the boxes in leag
 import argparse
 import json
 import os
-from multiprocessing import get_context
 from pathlib import Path
 
 import numpy as np
@@ -18,13 +17,17 @@ LINES = dict(dashes=(25.0, 5.0), close=(50.0, 15.0), wall=(45.0, 15.0))
 HALF = 0.5  # it keeps at least this much of its parent's main weapon: Edge bot 2 went from 82% map kills to 37% and the map was still first (D269)
 
 
-def play(job) -> dict:
-    net, foe, steps, seed, n = job
+def play(job) -> list[dict]:
+    """One net against all foes side by side, n matches each that are its own to the end -> the counts against each.
+    One world of 128 matches takes less than half the time of four of 32 (Speed 27)."""
+    net, foes, steps, seed, n = job
+    N, who = n * len(foes), np.repeat(np.arange(len(foes)), n)
     import torch
     torch.set_num_threads(1)
     torch.manual_seed(seed)
     from allen_bot import env as E
     from allen_bot import preflight as F
+    from allen_bot.cardplay import light
     from allen_bot.lstm import Runner
     old = E.AllenVecEnv.__init__
 
@@ -32,25 +35,33 @@ def play(job) -> dict:
         old(self, *a, **{**k, "bias": dict.fromkeys(E.BOXES, 1.0)})
     E.AllenVecEnv.__init__ = init
     try:
-        env, p = F._duel(net, foe, n, seed)
+        env, p = F._duel(net, foes, N, seed, each=n)
     finally:
         E.AllenVecEnv.__init__ = old
-    was = [np.zeros(n, bool)]
-    run, real, q = Runner(p, n), env._bias_pay, dict(net=net, foe=foe, seed=seed, rounds=0, won=0, drawn=0, ticks=0, dashes=0, game_kills=0, kills=[])
+    for x in env.pool.nets:
+        light(x)
+    was = [np.zeros(N, bool)]
+    run, real = Runner(p, N), env._bias_pay
+    Q = [dict(net=net, foe=foe, seed=seed, rounds=0, won=0, drawn=0, ticks=0, dashes=0, game_kills=0, kills=[]) for foe in foes]
+
+    def count(k: str, on: np.ndarray) -> None:
+        for q, m in zip(Q, np.bincount(who[on], minlength=len(foes))):
+            q[k] += int(m)
 
     def spy(stats, obs2, up, alive_now, live, wh, fin):
         env.kill_box = None
         pay = real(stats, obs2, up, alive_now, live, wh, fin)
         kill = (stats[:, 0, 0] > 0) & live
-        q["ticks"] += int(live.sum())
+        count("ticks", live)
         on = obs2[:, 0, 9] > 0.5
-        q["dashes"] += int((live & (~fin & on & ~was[0] | fin & (stats[:, 0, 13] > 0))).sum())  # when a round ends, obs2 is of the next one
+        count("dashes", live & (~fin & on & ~was[0] | fin & (stats[:, 0, 13] > 0)))  # when a round ends, obs2 is of the next one
         was[0] = on & ~fin
-        q["game_kills"] += int(kill.sum())
+        count("game_kills", kill)
         if kill.any() and env.kill_box is not None:
             how, far, wall = env.kill_box
             for w in WEAPONS:
-                q["kills"] += [(w, round(float(far[e]), 2), round(float(wall[e]), 2)) for e in np.nonzero(how[w] & kill)[0]]
+                for e in np.nonzero(how[w] & kill)[0]:
+                    Q[who[e]]["kills"].append((w, round(float(far[e]), 2), round(float(wall[e]), 2)))
         return pay
     env._bias_pay = spy
     with torch.no_grad():
@@ -58,10 +69,21 @@ def play(job) -> dict:
             env.step(np.stack([torch.multinomial(torch.softmax(x, -1), 1)[:, 0].numpy() for x in run.logits(torch.from_numpy(np.array(env.learner_obs())))], -1))
             run.reset(env.ended)
             for x in env.pop_infos():
+                q = Q[who[x["env"]]]
                 q["rounds"] += 1
                 q["won"] += int(x["win"])
                 q["drawn"] += int(x["draw"])
-    return q
+    return Q
+
+
+def inside(f: str):
+    """What a saved net holds, whatever its file is called (torch writes the name into it): the last save of a run is its final.pt once more"""
+    import zipfile
+    try:
+        with zipfile.ZipFile(f) as z:
+            return tuple(sorted((i.filename.partition("/")[2], i.file_size, i.CRC) for i in z.infolist() if "/.data/" not in i.filename))
+    except (OSError, zipfile.BadZipFile):
+        return f
 
 
 def summed(rows: list[dict]) -> dict:
@@ -111,10 +133,15 @@ def main() -> None:
     os.environ.setdefault("ALLEN_ARENAS", MAPS); os.environ.setdefault("ALLEN_MENU_OPEN", "0"); os.environ.setdefault("ALLEN_RUST_BOTS", "1")
     foes = [f.replace("~", str(Path.home()), 1) for f in a.foes]
     nets = [os.path.expanduser(x) for x in a.nets]
-    jobs = [(n, foe, a.steps, s, a.envs) for s in a.seeds for n in nets for foe in foes]
-    with get_context("spawn").Pool(a.procs) as p:
-        rows = p.map(play, jobs, chunksize=1)
-    R = {n: {**summed([r for r in rows if r["net"] == n]), "first": box(summed([r for r in rows if r["net"] == n and r["foe"] == foes[0]]))} for n in nets}
+    what, one = {n: inside(n) for n in nets}, {}
+    for n in nets:
+        one.setdefault(what[n], n)  # each net once: the same dice would give the same numbers again
+    jobs = [(n, foes, a.steps, s, a.envs) for s in a.seeds for n in one.values()]
+    from allen_bot.cores import CHECKS, crew
+    with crew(*CHECKS).Pool(min(a.procs, len(jobs))) as p:
+        rows = [r for rs in p.map(play, jobs, chunksize=1) for r in rs]
+    of = {n: [r for r in rows if r["net"] == one[what[n]]] for n in nets}
+    R = {n: {**summed(of[n]), "first": box(summed([r for r in of[n] if r["foe"] == foes[0]]))} for n in nets}
     parent = R[nets[0]]
     kids = {n: R[n] for n in nets[1:]}
     best = pick(parent, kids)

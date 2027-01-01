@@ -6574,3 +6574,12 @@ Numbers of a quarter are printed with "sure after a quarter of the time". For th
 3. `gate.py`: the 48 rounds in the harness begin while the training side still plays, the longest first. The same rounds.
 **Measured on the PC:** the match check (100 rounds) of three finished nets: 331 s one by one, 194 s at once, the same numbers. Four of 400 rounds (two nets, old and new code): 127 + 117 + 125 + 104 = 473 s one by one, 155 s at once, and old and new say the same in every line. One alone with the new packing: 127 -> 117 s and 125 -> 104 s.
 Parts of a match check of 400 rounds on the PC (G1_RW_44_1 / G1_C2_1): side by side 19 / 18 s, training side 56 / 52, 48 rounds in the harness 40 / 81. 32 games at once instead of 16 on the training side: 39 / 90 s, so no gain. The match bot in the harness has no single slow spot left (flat profile).
+
+## Speed 27 (2026-12-31): `bfu style` takes a bit more than half the time
+**Where the time went at 17:00:** the PC trained nothing; it measured the style of the 55 bots of gen 1, one after the other, about 90 s each with 9 or 10 processes.
+1. `boxes.play`: a net meets its four foes in one world of 128 matches instead of four of 32. With one foe old and new give the same counts to the last kill. With four the dice fall otherwise, the rounds are as many.
+2. Each net once: the save at the end of a run and its final.pt are the same net (`boxes.inside` compares what is in the files), so 7 instead of 8 a run. The result file is the same to the byte.
+3. `bfu style` puts four runs into the machine's line at once; the line lets as many go as it has room for (Speed 26). `--procs N` is one after the other, as before.
+**Measured on the PC:** old about 90 s a run (times of its files, 16:49 to 16:54). New: 66 to 70 s alone with 8 processes, 52 s a run with four at once (208 s for 4 runs of 7 nets, 4 processes each). Laptop, 8 measurements, 4 processes: 118 -> 93 s from point 1 alone.
+**Do the verdicts hold?** PC, 4 runs of gen 1: the same pick in all four (none), 27 of 32 boxes the same, the wins 0 to 6 points apart. Laptop, 4 nets with 2 seeds: the same box in 8 of 8; the wins are up to 4.4 points apart between old and new, and up to 3.8 between two seeds of the old way.
+So the box of a bot near a line (G1_CT_many_1: 4 of 8 changed) is luck in one measurement of about 500 rounds, as it was.

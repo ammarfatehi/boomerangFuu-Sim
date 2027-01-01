@@ -127,10 +127,10 @@ bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [-
 
 --replaces: a bot that ended in another box than it was made for and is better there than those who hold it takes their place (D287). Same box, same rounds, 5 points or more. They go to [out]; no file is deleted.
 allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for everybody in it. The nets lie in ~/.bfu/league on both machines. The tournament bots (Ian, Ammar, Chiraag) are the test and are refused.""",
-    "style": """bfu style NAME [--procs N]        N processes instead of the 2 or 4 of the line: only while nothing trains there
+    "style": """bfu style NAME [--procs N]        N processes instead of the 2 or 4 of the line, and then one run after the other: only while nothing trains there. Seldom needed, see below
 
-Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 5 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
-gives its box. A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.
+Every saved net of every run of the plan, and the net it started from, plays four bots that fight unlike each other (about 2 minutes a run). What it kills with, how often it dashes, from how far and from behind walls or not
+gives its box. Four runs stand in the machine's line at once, and the line lets as many go as it has room for: all four while nothing trains (Speed 27). A net KEEPS its style while its main weapon is its parent's, with at least half of its parent's share, and no other habit is clearly across the line. The strongest one that keeps it becomes n/RUN_kept.pt in the plan's folder. None: the parent stays.
 Only the runs whose training is done and that were not looked at yet: call it again for the next ones.""",
     "speedup": """bfu speedup [--on laptop|pc] [--folder bfu-NAME] [--check]
 
@@ -680,14 +680,19 @@ def style(a) -> int:
     ripe = {n: r for n, r in plan["runs"].items() if f"runs/xs/{n}/final.pt" in there_ and f"out/style_{n}.json" not in there_}
     done, young = (sum(f(n) in there_ for n in plan["runs"]) for f in (lambda n: f"out/style_{n}.json", lambda n: f"runs/xs/{n}/final.pt"))
     print(f"{len(ripe)} to look at now, {done} looked at before, {len(plan['runs']) - young} still in training", flush=True)
-    for n, r in ripe.items():
-        parent = r["env"].get("INIT")
-        if not parent:
-            raise Bad(f"{n} began from nothing: it has no parent whose style it could keep")
-        print(f"\n{n}, from {parent.split('/')[-1]}", flush=True)
-        o = text(on(m, STYLE.format(folder=folder, venv=VENV[m], run=n, parent=parent, m=m, procs=a.procs), t=3600)).strip()
-        print(o, flush=True)
-        left += "PICK" not in o
+    parent = {n: r["env"].get("INIT") for n, r in ripe.items()}
+    if none := [n for n, x in parent.items() if not x]:
+        raise Bad(f"{none[0]} began from nothing: it has no parent whose style it could keep")
+
+    def look(n: str) -> str:
+        try:
+            return text(on(m, STYLE.format(folder=folder, venv=VENV[m], run=n, parent=parent[n], m=m, procs=a.procs), t=7200)).strip()
+        except (Bad, subprocess.TimeoutExpired) as e:
+            return f"not measured: {e}"
+    with cf.ThreadPoolExecutor(1 if a.procs else 4) as X:  # trainq.py says how many of them may go
+        for n, o in zip(ripe, X.map(look, ripe)):
+            print(f"\n{n}, from {parent[n].split('/')[-1]}\n{o}", flush=True)
+            left += "PICK" not in o
     if left:
         raise Bad(f"{left} of {len(ripe)} could not be measured")
     return 0

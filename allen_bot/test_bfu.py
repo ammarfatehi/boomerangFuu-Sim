@@ -363,6 +363,18 @@ def test_style_takes_what_is_finished_and_not_yet_looked_at(monkeypatch, capsys)
     monkeypatch.setattr(bfu, "on", on); monkeypatch.setattr(bfu, "text", lambda x: x); monkeypatch.setattr(bfu, "find_plan", lambda n: ("pc", None))
     assert bfu.style(type("A", (), {"plan": "p", "procs": 10})) == 0 and len(asked) == 1 and "style_RIPE_1" in asked[0] and "[ 10 = 0 ] || P=10" in asked[0]
     assert "1 to look at now, 1 looked at before, 1 still in training" in capsys.readouterr().out
+    import threading  # Speed 27: several stand in the line at once, and what they say comes in the order of the plan
+    runs.clear(); runs.update({f"R{i}_1": {"env": {"INIT": f"/x/P{i}.pt"}} for i in range(4)}); together = threading.Barrier(4, timeout=20)
+
+    def on(m, cmd, **k):
+        if "plan.json" in cmd: return json.dumps({"runs": runs})
+        if "ls -d" in cmd: return "".join(f"runs/xs/{n}/final.pt\n" for n in runs)
+        together.wait(); n = next(n for n in runs if f"style_{n}" in cmd)
+        if n == "R2_1": raise bfu.Bad("gone")
+        return f"PICK {n}"
+    monkeypatch.setattr(bfu, "on", on)
+    with pytest.raises(bfu.Bad, match="1 of 4 could not be measured"): bfu.style(type("A", (), {"plan": "p", "procs": 0}))
+    said = capsys.readouterr().out; assert [said.index(x) for x in ("PICK R0_1", "PICK R1_1", "not measured: gone", "PICK R3_1")] == sorted(said.index(x) for x in ("PICK R0_1", "PICK R1_1", "not measured: gone", "PICK R3_1"))
 
 
 def test_judges_of_the_league_can_be_kept_out_of_the_training():

@@ -76,7 +76,10 @@ def test_a_real_match_is_counted(tmp_path, monkeypatch):
     torch.manual_seed(1)
     f = tmp_path / "n.pt"
     torch.save(taught(AllenPolicy(obs_dim=TOTAL_FEAT_DIM_PATH + REC_W, menu=True, rel=True, true=True, lstm=8, hidden=32).state_dict()), f)
-    q = B.play((str(f), f"past:{f}", 500, 3, 16))
+    other, same = tmp_path / "other.pt", tmp_path / "same.pt"; d = torch.load(f, weights_only=True); torch.save(d, same); d["zz"] = torch.ones(1); torch.save(d, other)
+    assert B.inside(str(f)) == B.inside(str(same)) != B.inside(str(other)) and B.inside("nothing.pt") == "nothing.pt"  # Speed 27: the last save and final.pt are measured once
+    a, b = B.play((str(f), [f"past:{f}", "mickbot"], 60, 3, 4)); assert (a["foe"], b["foe"]) == (f"past:{f}", "mickbot") and max(a["ticks"], b["ticks"]) <= 60 * 2 * 4 and min(a["ticks"], b["ticks"]) > 0
+    q, = B.play((str(f), [f"past:{f}"], 500, 3, 16))
     assert q["rounds"] > 5 and q["ticks"] > 5000 and q["dashes"] > 20 and q["won"] + q["drawn"] <= q["rounds"]
     assert q["game_kills"] >= 2 and len(q["kills"]) == q["game_kills"]  # each kill in one box, none in two
     assert all(w in B.WEAPONS and d >= 0 and 0 <= s <= 1 for w, d, s in q["kills"])
