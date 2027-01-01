@@ -1,0 +1,73 @@
+name  = "gen2a"
+where = "pc"
+title = "Gen 2, first eight bots"
+about = "Eight more styles train against our four best flagships instead of the whole league, as in the trial that made its bots stronger."
+metas = true
+why   = "D298: the first four bots of gen2try win 46, 45, 45, 48 against the flagships, their Gen 1 copies 27, 44, 34, 26, and are ahead on four big nets they never met too. Same starts, pay and steps as gen1b"
+idea  = 211
+steps = 5_000_000
+test  = ["--bias", "--init"]
+trial = 40_000
+cut   = false
+score = false                       # fl.sh and lg2.sh (D298)
+
+[pool]                              # equal time each
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --dash-right --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.U_DMCO]                       # direct many close open
+title = "DMCO: straight thrower, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMCO.pt"
+args = "--bias box_direct_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.U_WS_pat]                       # slash few close wall
+title = "WS_pat: slasher, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WS_pat.pt"
+args = "--bias box_slash_close_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.U_DMFW]                       # direct many far wall
+title = "DMFW: straight thrower, many dashes, from afar, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMFW.pt"
+args = "--bias box_direct_far_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.U_SA_118]                       # slash few close open
+title = "SA_118: slasher, few dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/SA_118.pt"
+args = "--bias box_slash_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.U_MMCO2]                       # map many close open
+title = "MMCO2: map killer, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MMCO2.pt"
+args = "--bias box_map_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.U_WT_far]                       # direct few far wall
+title = "WT_far: straight thrower, few dashes, from afar, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WT_far.pt"
+args = "--bias box_direct_far_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.U_main2]                       # slash many close wall
+title = "main2: slasher, many dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/main2.pt"
+args = "--bias box_slash_close_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.U_MFCO]                       # map few close wall
+title = "MFCO: map killer, few dashes, up close, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MFCO.pt"
+args = "--bias box_map_close_wall=0.9 pace_few=1 pace_now=0.4"

@@ -7057,6 +7057,8 @@ The weapon is right in all ten: no bot with another weapon comes near. Few or ma
 - Gain under 3: the opponents are not the reason, Gen 2 as `gen1b`. Between: both kinds in Gen 2, half each.
 - Against the league they may lose: a practice partner does not have to beat the other practice partners. Shown, not judged.
 - **Second copies of SMCO, CR_many and WT_near** (plan `gen2try2`, on the laptop beside the flagship, started 07:07 before any score): an arm with two copies counts with their mean.
+- **After four of six (07:29), trial against Gen 1 copy:** the four flagships SMCO 46 and 49 (two copies), 27; CR_many 45, 44; WT_near 45, 34; DMCW 48, 26. Four big nets nobody of them met (FWR_2, FWR_3, RS_1, RS_3, `st.sh`): SMCO 41 and 47, 32; CR_many 50, 44; WT_near 48, 34; DMCW 37, 30. Weapon and dashes as asked in all.
+- **Gen 2 starts before the last two and `flag2g`**, so that the PC does not stand still: plan `gen2a`, DMCO, WS_pat, DMFW, SA_118, MMCO2, WT_far, main2, MFCO, against the four flagships of today. Flagship 2 stays a stranger to them and judges them. The boxes with bounce and recall come after it, with flagship 2 among the opponents. If the trial fails on `flag2g`, these eight are judged by the entry rule all the same.
 
 ## Speed 33 (2027-01-01): the true rays, the clocks, the map as it stands and the arrow to the enemy in Rust
 **What took the time:** a training of the flagship on the PC waits for its workers. One decision took 86 ms on average: 60 of them a worker computes, 19 the card answers. Of the 39 ms a worker spends on its own core, these pieces were the biggest that were still numpy, a few microseconds of work in dozens of small calls.
