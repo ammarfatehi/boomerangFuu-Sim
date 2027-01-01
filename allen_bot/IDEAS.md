@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2026-12-31T18:47
+Read up to: 2027-01-01T06:59
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -211,3 +211,5 @@ Read up to: 2026-12-31T18:47
 | 198 | "Should 'start 3, keep the best at 3M' become the rule for flagships from scratch?" "sure" (23:55, Dec 31) | in | D284 | `keep_best_at = 3_000_000` in a plan with 3 seeds; `bfu start` refuses a single flagship from scratch; tried for real (plan `best_try`): 3 to 1M, the best went on from step 1,001,472 |
 | 199 | "and then train another flagship bot [...] with like every single bot except the tournament bot. So both Gen 0, Gen 1, and the old flagships", then "yes" once the flagship from scratch was healthy (17:29, Dec 31) | in | D289 | plan `flag2`: 20M, three start and the best at 3M goes on. 73.3 against the three outside bots, healthy |
 | 200 | "yes, train the real 4x flagship after that. [...] I think the Scratch is the big difference, but I'm curious if having extra parameters will help it" (Dec 31) | open | D291 | plan `flag4x`: flag2 with 3.83M weights instead of 1.79M. Cannot tell: two 4x nets 76.4 and 73.8, two 2x nets 73.3 and 71.9 (+2.5, 11 needed) |
+| 201 | "It seems equal or better. We should be using this for the final bot" (the 4x net; 06:59 UTC, Jan 1) | open | D291 | next: the plan of the net that is handed in gets `--arch 768 64 128 2 --lstm 384`, three start and the best at 3M goes on |
+| 202 | "but maybe I'm not sure about for these training flagship bots cuz maybe compute better spent on other bots" (06:59 UTC, Jan 1) | open | D291 | next: Allen's call. Size costs little on the free PC (58 min against 55 for 20M); what costs is a whole flagship, 26M steps with its three starts, as much as five meta bots of 5M |

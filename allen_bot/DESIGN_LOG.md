@@ -6582,6 +6582,8 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - All four went on rising against the league until 20M. Whether a 4x net needs longer (the 2x one was flat for strangers from 25M on, D288) is open; both have their resume.pt.
 - The rule at 3M took the better of the two that were trained on, by 2.6, which is within luck.
 - In the league as `flag4x` and `flag4xb` (75 now).
+- **Allen, 22:59:** "It seems equal or better. We should be using this for the final bot but maybe I'm not sure about for these training flagship bots cuz maybe compute better spent on other bots". So the net that is handed in is 4x (row 201). The size of the flagships in between is open (row 202).
+- **What the size costs:** 20M alone on the free PC 58 minutes against 55 (Speed 29). On the laptop, medians of the real runs: 3,494 steps/s (F4X_1) against 4,412 (F2_2), about 95 minutes against 76, before Speed 30 and with changing load. So a smaller flagship frees next to nothing on the PC. A whole flagship is 20M and two more starts of 3M, 26M steps: as much as five meta bots of 5M.
 
 ## D290 (2026-12-31): Do the bots that froze in Gen 1 stay alive with more randomness?
 **First, plan `again_ent` (D275, mark 2), scored:** practice, first and second exam, 240 rounds a pair, seed 9900000, all twelve nets on the PC with one code, draws half. RIGHT has six seeds now.
