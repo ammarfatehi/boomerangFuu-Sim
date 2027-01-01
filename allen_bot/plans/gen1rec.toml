@@ -1,0 +1,34 @@
+name  = "gen1rec"
+where = "pc"
+title = "Two bots that recall, few dashes"
+about = "The last two missing styles of Gen 1. They start from the two bots that really call the boomerang back, and only such kills pay."
+metas = true
+why   = "D298: the recaller of the 4-bot test. Quality (D297): G1_CR_many and G1_RW_81 hold recall 64 and 59% of the time the disc is out; nets with --hold do not recall, so the start has to"
+idea  = 211
+steps = 5_000_000
+test  = ["--bias", "--init"]
+trial = 40_000
+cut   = false
+score = false                       # bfu style gen1rec
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --pool-live --pool-keep 7 0.5 --dash-right --start-recalls --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.B_CR_many]                       # recall few close open
+title = "CR_many: recaller, few dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_CR_many.pt"
+args = "--bias box_recall_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_RW_81]                       # recall few far open
+title = "RW_81: recaller, few dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_RW_81.pt"
+args = "--bias box_recall_far_open=0.9 pace_few=1 pace_now=0.4"

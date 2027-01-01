@@ -7009,6 +7009,8 @@ The weapon is right in all ten: no bot with another weapon comes near. Few or ma
 
 **`--hold` stays out of flagship 2** (Quality, `holdrec`, D297): 5M from flag4x with it, and the net holds recall 0.1 and 0.0% of the time its boomerang is out (mark 10%); wins 66.9 against 64.9, cannot tell; with recall blocked it loses nothing. So S_recall is not built either until a start net is found that does hold recall. Limit: from a finished net, not from scratch.
 
+**The two recallers, plan `gen1rec`** (PC, behind `gen1b`): boxes recall few close open (from G1_CR_many) and recall few far open (from G1_RW_81). Quality found that these two really hold recall, 64 and 59% of the time the disc is out, without `--hold` (D297). So the guard in `train_ppo.py` now lets `box_recall_*` pay without `--hold` if the plan says `--start-recalls`. Counted before (pay a round, 280 to 590 rounds): near CR_many .100, RW_81 .066, the best of six others BMFO .044 without any style pay; far CR_many .080, RW_81 .064. Of the style pay itself .072 and .039 near, .053 and .037 far, all others .009 or less: this time the pay knows the recallers. It is small, one recall kill in ten paid kills, and both start at 23 to 27 dashes a minute, on the line of 25: a start on the right side it is not. Marks as for `gen1b`, and one more: at least half of the recall kills with the button (`bfu style`, "button %").
+
 **4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
 
 ## Speed 33 (2027-01-01): the true rays, the clocks, the map as it stands and the arrow to the enemy in Rust

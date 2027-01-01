@@ -629,6 +629,7 @@ def main() -> None:
                     help="D119: inputs for the throw button (held, how long, pulling) and for who is recalling which disc; works with an older --init")
     ap.add_argument("--menu", action="store_true", help="D140: the net picks one whole move relative to the enemy (menu.py); needs --recall-feats")
     ap.add_argument("--hold", action="store_true", help="D168, with --menu: while he charges or recalls, two outputs of their own say keep holding or stop (menu.py)")
+    ap.add_argument("--start-recalls", action="store_true", help="the --init net holds recall by itself, so box_recall_* may pay without --hold (G1_CR_many, G1_RW_81: D297)")
     ap.add_argument("--kill-input", action="store_true", help="D151, with --ready-inputs: one input is the time the enemy has to react to a slash now (killsense.py)")
     ap.add_argument("--goals", action="store_true", help="D177, with --menu: the net chooses where to walk (goals.py); its moves are paid for getting closer")
     ap.add_argument("--stop-at", type=int, default=0, metavar="N", help="end after N decisions, on the schedule of --total: comparable with a checkpoint of a full run")
@@ -892,8 +893,8 @@ def main() -> None:
         raise SystemExit("--hold: the --init net was trained the other way")
     if args.hold and not args.menu:
         raise SystemExit("--hold needs --menu")
-    if args.menu and not args.hold and any(x.startswith("box_recall") for x in args.bias):
-        raise SystemExit("box_recall_* pays only for a recall made with the button (D297), and nothing moves before it is down for .22 s: a net that draws anew 30 times a second never gets there. Add --hold")
+    if args.menu and not (args.hold or args.init and args.start_recalls) and any(x.startswith("box_recall") for x in args.bias):
+        raise SystemExit("box_recall_* pays only for a recall made with the button (D297), and nothing moves before it is down for .22 s: a net that draws anew 30 times a second never gets there. Add --hold, or --start-recalls if the --init net already holds it (recall (button %) in `bfu style`; D298)")
     arch["keep"] = args.hold
     if args.two_step and not args.menu:
         raise SystemExit("--two-step needs --menu")
