@@ -7242,6 +7242,18 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 3. Not picked by the outside bots alone: they stay a test.
 4. Added 12:20, before the results (D302): does STRONG forget the 62 league bots it has not met since 20M? Loss against SAME on them, `lg2`; forgetting = 4.4 or more under.
 
+**Result of the 40M runs (15:06).** Blended 38, 39 and 40M, 480 rounds a pair, six maps; in brackets the main three maps alone.
+| | outside bots, 25M | 40M | four strangers, 25M | 40M | league, 62 not met by STRONG, 40M |
+|---|---|---|---|---|---|
+| SAME_11 | 73.8 | 74.7 (74.4) | 52.0 | 56.6 (57.6) | 73.1 |
+| SAME_12 | 75.1 | 74.2 (73.9) | 51.7 | 56.9 (56.7) | 75.5 |
+| STRONG_11 | 72.8 | 70.9 (69.9) | 55.2 | 59.3 (59.2) | 73.9 |
+| STRONG_12 | 73.2 | 75.6 (75.7) | 55.3 | 61.4 (63.4) | 72.5 |
+
+- **Mark 1, longer helps: yes, flagships train 40M.** Mean of both looks +2.6 (2.2 asked). But all of it is at the strangers, +5.0 and up in all four; at the outside bots +.1, two up and two down. ANALYSIS, medium: the strangers are big nets made by our own recipe, so part of it may be learning that family.
+- **Mark 2, STRONG: out, the half stays.** Strangers +3.6, outside bots -1.2, mean +1.2 (under 2). On the main three +4.2 and -1.4, mean +1.4: the same.
+- **Mark 4, forgetting: no.** After 20M steps without them STRONG is 1.1 +- .9 under SAME on the 62 bots (4.4 asked).
+
 
 ## Speed 38 (2027-01-01): flagships on the PC: the opponents' nets run side by side on the card, and two flagships with small batches train at once
 **What took the time:** flagships with the 4x net. Alone on the PC one makes 7,800 steps/s now (two measurements, settings of F4X_3, the first 300,000 steps), on the laptop 4,400 (F3G_2 alone there), so a flagship of 20M is 43 minutes on the PC and 76 on the laptop. More workers on the PC bring nothing (6: 7,826 and 7,735, 8: 8,099, 12: 7,910): the card is the limit, two thirds of a round of play are its answers. An answer was eight small jobs one after the other: our net .5 ms, the router .7, six kinds of opponents 4.5 together, each too small to fill the card.
@@ -7348,7 +7360,7 @@ For FWR_2 the two beside it are taken from the plans' logs: RS_2's first try was
 | 4 | bots we are getting worse against 10%, the time goes to the strong ones if there are none | below |
 | 5 | inside a group the ones we lose to most | (1 - win rate) squared, at least .05, as before |
 | 6 | new bots do not push the other groups down | the shares are fixed, whatever the league's size |
-| 7 | the numbers are set after the 40M runs, then it trains against today's recipe | open |
+| 7 | the numbers are set after the 40M runs, then it trains against today's recipe | 35, 40, 15, 10: D305 |
 
 **Row 4, the rule.** Slipping = our best win rate ever against this bot (running over 200 games) minus the one over the last 50 games, minus .05. The 10% are used in full from a sum of .3 over all bots, below that in proportion, and shared by how far each one slipped, on top of what its group gives it; what is left goes to the strong ones. Any bot can slip, of any group.
 Why these numbers, simulated with the 88 opponents and the games of flagship 3 (`slipsim.py`, scratch): an easy bot is met about 200 times in 20M, so a drop of 20 points is hard to tell from luck. The first rule (best minus last 50, minus .15) saw next to nothing. This one: with nobody slipping 29% of the 10% goes to 4 bots by luck, which costs little; with ten easy bots down 20 points 75% is used and they get three times their games; one alone is called slipping 28% of the time and gets about twice its games.
@@ -7378,6 +7390,7 @@ Tests: 555 pass on the laptop; the one that fails (`test_status_and_page_say_the
 3. One look up and the other more than 2 but less than 4.4 under, mean above: cannot tell. Then two more copies of both, not a decision.
 4. Shown, decides nothing: the 72 of the league, the worst five opponents, what the slipping group found and whether those bots came back, and the shares as played.
 The outside bots are a test, so the shares are not tuned with them afterwards.
+**The shares: 35% practice, 40% strong, 15% the rest, 10% slipping.** Allen's table with 5 moved from the rest to the strong ones. Why (D300): a bot that never met the rest for 20M steps was no worse against them (-1.1 +- .9), so the rest can do with less; more time on the strong bots gave +3.6 at the strangers, the clearest gain of that test. Practice stays at Allen's 35: with 25% the outside bots came out 1.2 lower, within luck. Known to me when I chose: these results, outside bots included.
 **Changed before the start (14:30): the main three maps.** Allen: "are we training on all the maps or just the main 3? It should just be the main 3 right now." All flagships trained on six, the tournament has rooms, maze and enclosed (found by the Quality session). So both arms train on those three, and the control is made anew: SAME3, two copies, from the same state. Judged on the three maps, same marks with SAME3 for SAME.
 **Do the old results hold on the three?** Yes: every test game was saved with its map (`bymap.py`). Outside bots / strangers on the main three: SAME 73.6, 75.0 / 51.8, 52.9 at 25M and 74.4, 73.9 / 57.6, 56.7 at 40M; STRONG 71.9, 72.8 / 54.0, 55.8 at 25M and 69.9 / 59.2 at 40M (one copy so far); F3G_2 71.4 / 50.2. The other three maps are within 2.4 of these, and the order is the same.
 `--shaping-anneal 0.05`: the critic's input stays at .1, as in the control (D306).
