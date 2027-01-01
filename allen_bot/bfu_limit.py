@@ -15,6 +15,7 @@ from pathlib import Path
 from bfu_jobs import home, load, save
 
 PROJECTS = ("humanoid",)  # the robot sessions' folders, as Claude names them below ~/.claude/projects
+NOT_ROBOT = ("local_0e4498e3-add4-49ea-8981-f9a5ae1aaf98",)  # sessions in such a folder that do something else: the reels
 TOOLS = re.compile(r"(python|pythonw|bambu-studio|orca-slicer|ccx\w*|gmsh|openscad\w*|freecad\w*)\.exe$", re.I)
 THREADS, HEAVY, EVERY = 4, 0.5, 3.0  # threads they share, threads one takes to count, s between two looks
 OLD = 900  # s: an answer about the PC's trainings that is older says nothing any more
@@ -50,7 +51,9 @@ class Limit:
         self.sure = 0.0  # when the board last saw what trains here
 
     def _mine(self, p) -> bool:
-        s = p.environ().get("CLAUDE_CODE_SESSION_ID", "")
+        e = p.environ(); s = e.get("CLAUDE_CODE_SESSION_ID", "")
+        if e.get("CLAUDE_CODE_HOST_SESSION_ID") in NOT_ROBOT:
+            return False
         if s not in self.robot:
             self.robot[s] = bool(s) and theirs(s)
         return self.robot[s]
