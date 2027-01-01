@@ -27,7 +27,7 @@ else
 fi
 : "${POOL:=$D73 mickbot}" "${POOLW:=--pool-weights 0.001 1}" "${GATE_OPP:=mickbot}"
 export PYTHONPATH="$ROOT" ALLEN_BIAS_DIR=1 ALLEN_RUST_BOTS="${ALLEN_RUST_BOTS:-1}" ALLEN_WORKER_THREADS=1 OMP_NUM_THREADS=2 RAYON_NUM_THREADS="${RAYON_NUM_THREADS:-1}"  # one simulator thread per worker (was 16 on the PC): same rounds, 14% less CPU
-export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed,square,temple,pinball}" ALLEN_KEPT="${ALLEN_KEPT:-1}"  # Speed 14: the route tables of the maps from the disk (goals.kept)
+export ALLEN_ARENAS="${ARENAS:-rooms,maze,enclosed}" ALLEN_KEPT="${ALLEN_KEPT:-1}"  # Speed 14: the route tables of the maps from the disk (goals.kept)
 D=runs/xs/$NAME; [ "${ARGS_ONLY:-0}" = 1 ] && { D=$(mktemp -d); trap 'rm -rf "$D"' EXIT; }; mkdir -p "$D"
 # One line for all sessions (trainq.py): a check waits for the check before it, a training for a free place and free memory. Start all runs at once, they take their turns.
 QUEUE="python3 -I $ROOT/allen_bot/trainq.py"

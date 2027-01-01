@@ -38,6 +38,16 @@ SLOTS = 128  # matches side by side in one process
 LONE = 16  # of them with a bot that plays alone: each needs an object of its own (17 MB for some), and gains nothing from company
 CAP = 5400  # ticks, as SimBackend
 RUST_KINDS = "mick", "juker"  # bots with a compiled copy (sim_core/src/allen_mick.rs)
+
+
+def numbers_on(maps: str, n: int) -> list[int]:
+    """The numbers of the first n rounds that are on these maps ("" = all six): a round's number says its map, its seat and its dice, so these are rounds of the six-map exam, not new ones"""
+    want = [m for m in maps.split(",") if m] or MAPS
+    if odd := set(want) - set(MAPS):
+        raise SystemExit(f"--maps {', '.join(sorted(odd))}: the exam has {', '.join(MAPS)}")
+    return [k for k in range(n * len(MAPS) * 2) if MAPS[(k // 2) % len(MAPS)] in want][:n]
+
+
 UNIT = int(os.environ.get("ALLEN_EXAM_UNIT", "8"))  # Mac: rows from which on the nets' dense layers use Apple's matrix unit, where it gives the same bits; 0: never
 PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "style_gate.weight")]
 F32 = np.float32
@@ -784,6 +794,7 @@ def main() -> int:
     ap.add_argument("nets", nargs="+")
     ap.add_argument("--vs", default="ammar,chiraag,ian")
     ap.add_argument("--rounds", type=int, default=48, help="per pairing; multiples of 12 play all six maps from both sides")
+    ap.add_argument("--maps", default="", help="only these, as rooms,maze,enclosed: the same rounds as without it, those on other maps left out and later ones played instead")
     ap.add_argument("--procs", type=int, default=0, help="default: the cores nobody uses, 4 to 12")
     ap.add_argument("--seed", type=int, default=9700000)
     ap.add_argument("--field", default=os.environ.get("FLD") or os.environ.get("ALLEN_FIELD") or os.path.expanduser("~/bfu-field"))
@@ -799,7 +810,7 @@ def main() -> int:
     procs = a.procs or int(min(12, max(4, (os.cpu_count() or 4) - os.getloadavg()[0])))
     with tempfile.TemporaryDirectory() as d:
         who, mine, vs = players(a.nets, [v for v in a.vs.split(",") if v], a.field, d)
-        jobs = [(m, v, k, a.seed + 7 * k) for m in mine for k in range(a.rounds) for v in vs if m != v]
+        jobs = [(m, v, k, a.seed + 7 * k) for m in mine for k in numbers_on(a.maps, a.rounds) for v in vs if m != v]
         styles = None
         if a.style:
             from allen_bot.stylein import Bank

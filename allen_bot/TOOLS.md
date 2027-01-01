@@ -85,7 +85,7 @@ Trainings that wait in line then get this commit and nothing else of the newer c
 | `battery.sh` | the laptop trains above 50% battery, pauses there, goes on with its charger |
 | `pcsync.sh NAME sim`, `macsync.sh NAME` | a folder with the last commit, for tests by hand. Never into another session's folder |
 | `standard.py` | the inputs every net gets |
-| `league.toml`, `boxes.py` | the league, and the count of how a bot fights |
+| `league.toml`, `boxes.py` | the league, and the count of how a bot fights. recall = it calls its boomerang back, return = it comes back by itself (D307) |
 | `preflight.py`, `gate.py` | the checks around a training: does it play in the real match as in training |
 | `quickexam.py`, `avgnet.py` | the exam against the submitted bots, and the mean of a run's last nets |
 | `loop.sh`, `rwq.sh` | the league loop of D213 with randomly paid bots |

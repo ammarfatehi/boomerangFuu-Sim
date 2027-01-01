@@ -1,6 +1,6 @@
 # Who is in the league: the only list (Allen, 2026-12-31: "All the meta bots should always just be in the league"). In a plan: [pool] league = 1. Shown and copied by `bfu league`, added to by `bfu league add`.
 # The nets: ~/.bfu/league/NAME.pt on both machines; sum = the first 16 signs of the file's sha256. A name always means the same net: a retrained one gets a new name.
-# box = weapon, dashes (many from 25 a minute), distance (close within 4.5), behind walls or in the open: against PC_s55 (D266). win = rounds won against PC_s55, a draw = half.
+# box = weapon, dashes (many from 25 a minute), distance (close within 4.5), behind walls or in the open: against PC_s55 (D266). recall = it called the boomerang back in 15% of its kills or more, return = the boomerang came back by itself (row 217). win = rounds won against PC_s55, a draw = half.
 # exam = rounds won against Ian, Ammar and Chiraag (480 a pair); title = its name on Allen's page and in the game, where it is not the net's.
 # Never in here: Ian's, Ammar's and Chiraag's bots. They are the test ("leave out the tournament bots then. For all of this").
 
@@ -38,12 +38,12 @@ MK_push = { gen = 0, box = "map many close wall", win = 61, sum = "a32678cf7da85
 RR_1 = { gen = 0, box = "map many close wall", win = 48, sum = "7935453c3be65928" }
 SB_117 = { gen = 0, box = "map many close wall", win = 41, sum = "8d6642acafc6e8cc" }
 RQ_few = { gen = 0, box = "recall few close open", win = 63, sum = "031057d10299997d" }
-RW_49 = { gen = 0, box = "recall many far open", win = 67, sum = "6070a5555c7b3a9c" }
-RW_7 = { gen = 0, box = "recall many far open", win = 65, sum = "a2af108031321636" }
-RW_29 = { gen = 0, box = "recall many far open", win = 64, sum = "4611795c2a6e205c" }
-RW_42 = { gen = 0, box = "recall many far open", win = 58, sum = "3fdaecc47c36965f" }
-RW_38 = { gen = 0, box = "recall many far open", win = 56, sum = "ead0bd6ac2a1f2aa" }
-RW_55 = { gen = 0, box = "recall many far open", win = 46, sum = "b50aa92b5d229fb1" }
+RW_49 = { gen = 0, box = "return many far open", win = 67, sum = "6070a5555c7b3a9c" }
+RW_7 = { gen = 0, box = "return many far open", win = 65, sum = "a2af108031321636" }
+RW_29 = { gen = 0, box = "return many far open", win = 64, sum = "4611795c2a6e205c" }
+RW_42 = { gen = 0, box = "return many far open", win = 58, sum = "3fdaecc47c36965f" }
+RW_38 = { gen = 0, box = "return many far open", win = 56, sum = "ead0bd6ac2a1f2aa" }
+RW_55 = { gen = 0, box = "return many far open", win = 46, sum = "b50aa92b5d229fb1" }
 TH_s4 = { gen = 0, box = "recall many far open", win = 45, sum = "96ae53964cb3e0f7" }
 GA_pat = { gen = 0, box = "slash few close open", win = 69, sum = "84675e2257d84afe" }
 SK_119 = { gen = 0, box = "slash few close open", win = 32, sum = "d108e1ed97e64ac0" }
@@ -53,10 +53,10 @@ SK_116 = { gen = 0, box = "slash few close wall", win = 24, sum = "fa007249f609f
 RW_35 = { gen = 0, box = "slash many close open", win = 48, sum = "ccc0dab32f2d07d4" }
 RW_44 = { gen = 0, box = "slash many close open", win = 47, sum = "49ac51981407ab98" }
 C3 = { gen = 0, box = "direct few far open", win = 72, sum = "2311be2de882d6a4" }
-C1 = { gen = 0, box = "recall many far open", win = 62, sum = "4bd7424e01c177d7" }
+C1 = { gen = 0, box = "return many far open", win = 62, sum = "4bd7424e01c177d7" }
 N1 = { gen = 0, box = "bounce many far open", win = 61, sum = "53fde5ddc9037680" }
 N2 = { gen = 0, win = 50, sum = "10146eede5ed9447" }
-C2 = { gen = 0, box = "recall many far open", win = 47, sum = "05989f4f8d541946" }
+C2 = { gen = 0, box = "return many far open", win = 47, sum = "05989f4f8d541946" }
 MK_plain = { gen = 0, box = "map many close wall", sum = "ca12844718ff2d8c" }
 EDGE_1 = { gen = 1, box = "map many close wall", sum = "46eabc9b7c647c2d", note = "Edge bot 2: MK_push + 10M on the league (D264)" }
 MFCW = { gen = 0, box = "map few close open", win = 60, sum = "548e0c2250e54929" }
@@ -65,15 +65,15 @@ DMFW = { gen = 0, box = "direct many far wall", win = 81, sum = "d04948605d1f989
 MMCO2 = { gen = 0, box = "map many close open", win = 71, sum = "a903a071813e4271" }
 DMCW = { gen = 0, box = "direct many close wall", win = 81, sum = "db5002903d35db56" }
 BMFO = { gen = 0, box = "bounce many far open", win = 86, sum = "7c0989daa5b3cb65" }
-RMFO = { gen = 0, box = "recall many far open", win = 92, sum = "29bb9e33516f8b25" }
-RFFO = { gen = 0, box = "recall few far open", win = 68, sum = "cb4578ccb37c4c54" }
+RMFO = { gen = 0, box = "return many far open", win = 92, sum = "29bb9e33516f8b25" }
+RFFO = { gen = 0, box = "return few far open", win = 68, sum = "cb4578ccb37c4c54" }
 G1_CR_many = { gen = 1, box = "recall many close open", win = 68, sum = "4c5a2d83e16adecc" }
 G1_GP_walk = { gen = 1, box = "direct few close open", win = 60, sum = "c98efff9e18186ba" }
 G1_RR_3 = { gen = 1, box = "direct many far open", win = 47, sum = "a88e9b75fb97cb7b" }
 G1_RW_26 = { gen = 1, box = "bounce many far open", win = 74, sum = "fba070b7f67db59a" }
-G1_RW_52 = { gen = 1, box = "recall many far open", win = 86, sum = "23ea9b5ca949d3c4" }
+G1_RW_52 = { gen = 1, box = "return many far open", win = 86, sum = "23ea9b5ca949d3c4" }
 G1_RW_53 = { gen = 1, box = "bounce many far open", win = 60, sum = "fba176cd9de5cb11" }
-G1_RW_68 = { gen = 1, box = "recall many far open", win = 78, sum = "8f03568530115b3f" }
+G1_RW_68 = { gen = 1, box = "return many far open", win = 78, sum = "8f03568530115b3f" }
 G1_RW_81 = { gen = 1, box = "recall many far open", win = 75, sum = "f91de9d20996b9ee" }
 G1_CR_few = { gen = 1, box = "recall few far open", sum = "3a9b77ddfe420c37" }
 G2_SMCO = { gen = 2, box = "slash many close open", sum = "0866af3009f35cef" }
@@ -83,9 +83,9 @@ G2_DMCO = { gen = 2, box = "direct many close open", sum = "2f6321abdb852744" }
 G2_WS_pat = { gen = 2, box = "slash few close wall", sum = "40a50fd2f97b9233" }
 G2_SA_118 = { gen = 2, box = "slash few close open", sum = "091299b934fb8c17" }
 G2_MFCO = { gen = 2, box = "map few close wall", sum = "1bcb8115fb437733" }
-G2_ST_far = { gen = 2, box = "recall many far open", sum = "be7a05a8774d8a47" }
+G2_ST_far = { gen = 2, box = "return many far open", sum = "be7a05a8774d8a47" }
 G2_GA_far = { gen = 2, box = "direct many far open", sum = "b9fc66f714a8960d" }
-G2_CR_many = { gen = 2, box = "recall many far open", sum = "e8ce3b49db5cb4d9" }
+G2_CR_many = { gen = 2, box = "recall many close open", sum = "e8ce3b49db5cb4d9" }
 G2_BMFO = { gen = 2, box = "bounce many far open", sum = "b431a30722343e5f" }
 G2_DMFW = { gen = 2, box = "direct many far open", sum = "01440ac07827fa4f" }
 G2_WT_far = { gen = 2, box = "direct few far open", sum = "dd98a111fd0b42c4" }

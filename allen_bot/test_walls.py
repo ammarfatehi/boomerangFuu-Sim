@@ -66,7 +66,7 @@ def test_the_env_pays_the_right_kill(monkeypatch):
 
 def test_each_box_pays_its_own_kill_only(monkeypatch):
     monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot import env as E; from allen_bot.env import BOXES, AllenVecEnv
-    assert len(BOXES) == 20; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
+    assert len(BOXES) == 24; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
     #  0 slash 3 | direct: 1 from 7, 2 from 3 | bounced: 3 from 7, 4 from 3 | recalled: 5 from 7, 6 from 3 (it bounced before) | map: 7 far, 8 close by the zone | 9 his kill | 10 direct from 5 | 11 slash, no kill of mine
     dist = [3, 7, 3, 7, 3, 7, 3, 7, 3, 3, 5, 3]; col = [6, 5, 5, 5, 5, 5, 5, 3, 4, 6, 5, 6]; stats = np.zeros((n, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[[9, 11], 0, 0] = 0; stats[np.arange(n), 1, col] = 1
     extra, clocks = np.zeros((n, 6, 7)), np.zeros((n, 6, 6)); extra[[3, 4, 6], 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices(), get_clocks=lambda s: clocks))()
@@ -80,6 +80,8 @@ def test_each_box_pays_its_own_kill_only(monkeypatch):
         assert pays(f"box_{k}_wall", 0) == ({} if k.split("_")[0] in ("slash", "direct") else {i: round(.3 * v, 3) for i, v in w.items()})
     for k in ("recall_far", "recall_close"):  # D297: it flew back by itself, or was pulled too long ago: no pay, though it still counts as such a kill for the map of the styles
         assert pays(f"box_{k}_open", 0, E.PULLED) == want[k] and not pays(f"box_{k}_open", 0, E.PULLED + 1) and e.kill_box[0]["recall"].sum() == 2 and not e.by_button.any()
+        r = k.replace("recall", "return")  # row 217: the other box pays for just those, and for nothing the button brought
+        assert pays(f"box_{r}_open", 0, E.PULLED + 1) == pays(f"box_{r}_wall", 1, E.PULLED + 1) == want[k] and not pays(f"box_{r}_open", 0, E.PULLED)
     e.bias = dict(box_recall_far_open=1.0); e._pull_ago[:] = 50; clocks[:, 0, 3] = np.linspace(0, .11, n); live, fin = np.arange(n) != 11, np.arange(n) == 10
     e._bias_pay(np.zeros_like(stats), np.zeros_like(e.obs), up, np.ones((n, 1), bool), live, wh, fin); np.testing.assert_array_equal(e._pull_ago[:, 0], [51] * 6 + [0] * 4 + [99, 50])  # .0543 of the charge is .22 s; a new round starts from nothing; who waits stays as he was
     # a map kill began where the clashes began: up close behind a wall, though he falls 7 away in the open

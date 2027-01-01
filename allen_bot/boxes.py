@@ -10,6 +10,10 @@ from pathlib import Path
 import numpy as np
 
 WEAPONS = ("slash", "direct", "bounce", "recall", "map")
+# Row 217 (Allen, 2027-01-01: "one for killing on boomerangs coming back, and then one for actually recalling and controlling that"): a kill with the boomerang on its way back is a "recall" if the
+# button pulled it, as box_recall_* pays, else a "return". Who kills most with those two together is a recaller if he calls in at least CALLED % of all his kills: the league had 18 to 31% or under 9%
+KINDS = ("slash", "direct", "bounce", "recall", "return", "map")
+CALLED = (15.0, 5.0)  # and how far across it has to be to count as another style, as LINES
 FOES = tuple(f"past:~/.bfu/league/{n}.pt" for n in ("PC_s55", "ALW_1", "SA_118", "GP_far"))  # the first one is the one of league.toml
 MAPS = "rooms,maze,enclosed,square,temple,pinball"
 # side of the line, and how far it has to be across to count as another style: about three standard errors of 100 kills
@@ -91,14 +95,18 @@ def summed(rows: list[dict]) -> dict:
     q = {k: sum((r[k] for r in rows), [] if k == "kills" else 0) for k in ("rounds", "won", "drawn", "ticks", "dashes", "kills")}
     n = len(q["kills"])
     c = {w: sum(k[0] == w for k in q["kills"]) for w in WEAPONS}
+    kind = lambda k: "return" if k[0] == "recall" and not k[3] else k[0]
+    called = 100 * sum(kind(k) == "recall" for k in q["kills"]) / max(n, 1)
     main = max(WEAPONS, key=lambda w: c[w])
-    own = [k for k in q["kills"] if k[0] == main]
+    if main == "recall" and called < CALLED[0]:
+        main = "return"
+    own = [k for k in q["kills"] if kind(k) == main]
     pct = lambda x: round(100 * float(np.mean(x)), 1) if len(x) else 0.0
     r = dict(weapon=main, kills=n, own=len(own), share={w: round(100 * c[w] / max(n, 1), 1) for w in WEAPONS}, dashes=round(q["dashes"] / max(q["ticks"] / 3600, 1e-9), 1),
              close=pct([k[1] <= 4.5 for k in own]), wall=pct([k[2] >= 0.5 for k in own]), rounds=q["rounds"], win=round(100 * (q["won"] + 0.5 * q["drawn"]) / max(q["rounds"], 1), 1))
     r["button"] = pct([k[3] for k in q["kills"] if k[0] == "recall"])  # how many of the "recall" kills he called back himself. A disc also flies back by itself, and the column counts both, as ever (D297)
-    kinds = {w: [k for k in q["kills"] if k[0] == w] for w in WEAPONS if w != "recall"} | dict(called=[k for k in q["kills"] if k[0] == "recall" and k[3]], returned=[k for k in q["kills"] if k[0] == "recall" and not k[3]])
-    r["kinds"] = {w: dict(n=len(x), share=round(100 * len(x) / max(n, 1), 1), close=pct([k[1] <= 4.5 for k in x]), wall=pct([k[2] >= 0.5 for k in x])) for w, x in kinds.items()}  # "recall" in two: called back with the button, and come back by itself (row 217)
+    kinds = {w: [k for k in q["kills"] if kind(k) == w] for w in KINDS}
+    r["kinds"] = {w: dict(n=len(x), share=round(100 * len(x) / max(n, 1), 1), close=pct([k[1] <= 4.5 for k in x]), wall=pct([k[2] >= 0.5 for k in x])) for w, x in kinds.items()}
     return {**r, "box": box(r)}
 
 
@@ -110,10 +118,14 @@ def box(r: dict) -> str:
 def lost(parent: dict, r: dict) -> list[str]:
     """what of its parent's style a net has lost; empty: it keeps it"""
     out = [] if r["own"] >= 10 else [f"only {r['own']} kills of its main kind"]
-    if r["share"][parent["weapon"]] < max(r["share"].values()):
-        out.append(f"kills mostly by {r['weapon']}, no longer by {parent['weapon']} ({parent['share'][parent['weapon']]:.0f}% -> {r['share'][parent['weapon']]:.0f}%)")
-    elif r["share"][parent["weapon"]] < HALF * parent["share"][parent["weapon"]]:
-        out.append(f"kills by {parent['weapon']} less than half as much as its parent ({parent['share'][parent['weapon']]:.0f}% -> {r['share'][parent['weapon']]:.0f}%)")
+    was = parent["weapon"]
+    w = "recall" if was == "return" else was  # "share" has the two together
+    if r["share"][w] < max(r["share"].values()):
+        out.append(f"kills mostly by {r['weapon']}, no longer by {was} ({parent['share'][w]:.0f}% -> {r['share'][w]:.0f}%)")
+    elif r["share"][w] < HALF * parent["share"][w]:
+        out.append(f"kills by {was} less than half as much as its parent ({parent['share'][w]:.0f}% -> {r['share'][w]:.0f}%)")
+    elif w == "recall" and r["weapon"] != was and abs(r["kinds"]["recall"]["share"] - CALLED[0]) > CALLED[1]:
+        out.append(f"calls its boomerang back in {r['kinds']['recall']['share']:.0f}% of its kills, was {parent['kinds']['recall']['share']:.0f}%")
     for k, (line, slack) in LINES.items():
         a, b = parent[k] >= line, r[k] >= line
         if a != b and abs(r[k] - line) > slack:

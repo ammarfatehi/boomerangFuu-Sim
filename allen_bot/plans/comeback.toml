@@ -1,0 +1,37 @@
+name  = "comeback"
+where = "laptop"
+title = "Kills with the boomerang on its way back"
+about = "Two bots for the two empty boxes: they are paid for kills up close with a boomerang that comes back by itself, one with few dashes and one with many."
+metas = true
+why   = "D307, row 217: the recall box is split in two. Nobody kills up close with a boomerang that comes back by itself. Recipe of Gen 2 (D298): a finished bot that does it already, 5M against the four flagships"
+idea  = 217
+steps = 5_000_000
+test  = ["--bias", "--init", "--lstm", "--arch"]
+trial = 40_000
+cut   = false
+score = false                       # bfu style, then the door of D298
+
+[pool]                              # equal time each
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --dash-right --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.W_RFFO]                       # return few close open
+title = "Comes back by itself, few dashes, up close"
+seeds = [1, 2]
+INIT = "laptop:~/.bfu/league/RFFO.pt"
+args = "--bias box_return_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.W_flag4x]                     # return many close open; no meta bot with many dashes does it, flag4x earns most by this pay
+title = "Comes back by itself, many dashes, up close"
+seeds = [1, 2]
+INIT = "laptop:~/.bfu/league/flag4x.pt"
+args = "--lstm 384 --bias box_return_close_open=0.9 pace_many=1 pace_now=0.4"

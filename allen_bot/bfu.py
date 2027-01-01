@@ -43,10 +43,10 @@ ROOT = HERE.parent
 VENV = {"pc": "~/.venvs/bfu", "laptop": "~/src/bfu-train/.venv"}
 MACHINES = ("pc", "laptop")
 NET = re.compile(r"\b(pc|laptop):((?:~|/)[^\s,=]+\.(?:pt|npz))")
-SIX = "rooms,maze,enclosed,square,temple,pinball"
+MAIN3 = "rooms,maze,enclosed"  # what the tournament plays (docs/TOURNAMENT.md). Allen, 2026-12-19: "let's only train on those 3 maps", and again on 2027-01-01 (row 218); until then every plan had six
 
 # The settings every one of our launch scripts of December had in common: the main bot's recipe. A plan changes them by name; `bfu start` prints what a run really gets.
-KNOBS = dict(WORKERS=6, ENVS=384, EPOCHS=2, CRITIC_EXTRA=0, MB=1024, ENT=0.003, ARENAS=SIX, ALLEN_MENU_OPEN=0, PREFLIGHT="warn")
+KNOBS = dict(WORKERS=6, ENVS=384, EPOCHS=2, CRITIC_EXTRA=0, MB=1024, ENT=0.003, ARENAS=MAIN3, ALLEN_MENU_OPEN=0, PREFLIGHT="warn")
 RECIPE = "--pool-by-time --recall-feats --menu --rel-inputs --true-inputs --stick-lock --lstm 128 --lstm-context 240 --foresee 0.05".split()
 FIRST_SEEDS, MOST_SEEDS = 2, 5  # an arm of a test: `few_seeds`
 SCRATCH = "--shaping-anneal 0.3".split()  # only from nothing: a net that goes on has had it

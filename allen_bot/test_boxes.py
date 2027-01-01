@@ -37,6 +37,18 @@ def test_the_box_is_counted_as_the_grid_was():
     assert (r["box"], r["win"], r["dashes"], r["close"], r["own"]) == ("map many close wall", 60.0, 30.0, 60.0, 10)
 
 
+def test_called_back_and_come_back_are_two_styles():
+    """Row 217: a boomerang on its way back kills for a recaller only if he called it"""
+    def net(called, back, other=30):
+        k = [("recall", 1.0, 0.0, True)] * called + [("recall", 7.0, 0.0, False)] * back + [("direct", 7.0, 0.0, False)] * other
+        return B.summed([dict(net="x", rounds=99, won=50, drawn=0, ticks=3600 * 2, dashes=60, kills=k)])
+    a, b = net(25, 20), net(1, 40)
+    assert (a["box"], a["own"], a["close"]) == ("recall many close open", 25, 100.0) and (b["box"], b["own"], b["close"]) == ("return many far open", 40, 0.0)
+    assert a["share"]["recall"] == 60.0 and a["kinds"]["recall"]["share"] == 33.3 and a["kinds"]["return"]["n"] == 20
+    assert not B.lost(a, a) and not B.lost(b, b) and any("calls its boomerang back in 1%" in x for x in B.lost(a, b)) and any("was 1%" in x for x in B.lost(b, a))
+    assert net(0, 20)["weapon"] == "direct" and any("no longer by return" in x for x in B.lost(b, net(0, 20)))
+
+
 def test_the_list_holds_everybody_once_and_no_tournament_bot(tmp_path):
     x = L.read()
     assert len(x) >= 40 and {"PC_s55", "ALW_1", "EM_1"} <= {n for n, v in x.items() if v["kind"] == "flagship"}

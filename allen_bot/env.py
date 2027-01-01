@@ -60,7 +60,8 @@ FALL = "fall_kill"  # D262: per kill by water, a cliff or the border of the map;
 CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
 WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill after a second (of the last two) behind a wall with an opening close by: by slash, by our disc on its way out from afar (all of it from 6 on, nothing within 4), the same from up close (CLOSE), by our disc on its way out after a bounce (half of it for that, half for the wall)
 # one box of the playstyle grid each: a kill with this weapon, from this far, in the open or from behind a useful wall
-BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map") for r in ("far", "close") for p in ("open", "wall"))
+BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map", "return") for r in ("far", "close") for p in ("open", "wall"))
+# box_return_*: the other kills with the boomerang on its way back, those it makes by itself (row 217)
 # box_recall_* and the recall of "vary" pay only for a recall made with the button (D297). Every disc flies back by itself, and the bots that were paid for "recall" before (RFFO) pressed for 1/30 s at a time, which moves nothing.
 PULLS, PULLED = 1.0 - 0.8 ** 0.25, 30  # Disc.CalculateRetrieve: how far the button is charged (0 to 1.4 in 4 s each 1) before it pulls at all, .22 s; and a disc counts as recalled for this many ticks after it was last pulled
 CHAIN, THROWN = 90, 180  # ticks: stuns this close together are one chain; a map kill this soon after one began with it
@@ -850,10 +851,10 @@ class AllenVecEnv:
                 how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6))
                 span = dict(far=np.clip((far - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - far) / 2.5, 0.0, 1.0)); by = self._clash[:, 0] <= THROWN; at = np.where(by, self._clash[:, 1], far)
                 span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); fits = self._in_pace()
-                behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
+                behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, **{"return": 0.3 + 0.7 * throw}, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
                 self.kill_box = how, np.where(how["map"], at, far), np.where(how["map"], np.where(by, self._clash[:, 2], wall), np.where(how["slash"], slash, throw))  # for boxes.py: with what, how far apart, how much of a wall between
                 self.by_button = self._pull_ago[:, 0] <= PULLED
-                paid = how | dict(recall=how["recall"] & self.by_button)
+                paid = how | {"recall": how["recall"] & self.by_button, "return": how["recall"] & ~self.by_button}
                 for k in BOXES:
                     if k in b:
                         _, w, r, p = k.split("_"); add(k, (paid[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0) * fits)[:, None])
@@ -872,7 +873,7 @@ class AllenVecEnv:
             d = obs2[:, :L, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(self.N, L, N_DISC, V2_DISC_W)
             back = ((d[..., 6] > 0.5) & (d[..., 7] > 0.5) & (d[..., 9] > 0.5)).any(-1)
             self._was_back = np.where(live[:, None], back, self._was_back)
-            if "vary" in b or any(k.startswith("box_recall") for k in b):
+            if "vary" in b or any(k.startswith(("box_recall", "box_return")) for k in b):
                 pulled = self.vec.get_clocks()[:, :L, 3] > PULLS
                 self._pull_ago = np.where(fin[:, None], 99, np.where(live[:, None], np.where(pulled, 0, np.minimum(self._pull_ago + 1, 99)), self._pull_ago)).astype(np.int16)
             if set(PLACED) & set(b):

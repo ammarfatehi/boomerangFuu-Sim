@@ -20,6 +20,16 @@ FULL = F.TOTAL_FEAT_DIM_PATH + REC_W
 RECIPE = dict(menu=True, rel=True, true=True, lock=True, two_step=True, keep=True, lstm=128)
 
 
+def test_an_exam_on_some_maps_plays_the_same_rounds():
+    """Row 218: the main 3 maps are a part of the old exam, so that old scores can be set beside new ones"""
+    assert Q.numbers_on("", 48) == list(range(48))
+    k = Q.numbers_on("rooms,maze,enclosed", 24)
+    assert len(k) == 24 and k[:8] == [0, 1, 2, 3, 4, 5, 12, 13] and {Q.MAPS[(x // 2) % 6] for x in k} == {"rooms", "maze", "enclosed"}
+    assert all(sum((x // 2) % 6 == m and x % 2 == s for x in k) == 4 for m in range(3) for s in (0, 1))
+    with pytest.raises(SystemExit, match="volcano"):
+        Q.numbers_on("rooms,volcano", 12)
+
+
 def save(folder, name: str, seed: int, **kw) -> str:
     """A net that has learned nothing, but with a memory that counts and clear wishes, so that its rounds are not all alike."""
     torch.manual_seed(seed)

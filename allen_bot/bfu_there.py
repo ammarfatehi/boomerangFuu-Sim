@@ -714,6 +714,8 @@ class Runner:
             self.s["runs"][n]["net"] = [str(Path(net).resolve()), len(files)]
             nets.append(net)
         cmd = ["nice", "-n", "5", "python", "-W", "ignore", "-m", "allen_bot.quickexam", *nets, "--vs", ",".join(os.path.expanduser(x) for x in c["vs"].split(",")), "--rounds", str(c["rounds"]), "--seed", str(c["seed"]), "--procs", str(c["procs"] or scorers()), "--json", str(out)]
+        if len(maps := {r["env"].get("ARENAS", "") for r in self.p["runs"].values()}) == 1 and "" not in maps and '"--maps"' in Path("allen_bot/quickexam.py").read_text(encoding="utf-8"):
+            cmd += ["--maps", *maps]  # scored on the maps it trains on (row 218)
         q = queue()
         for _ in range(720):  # beside the trainings of others, never into the last memory
             if q.free_gb()[0] >= 2.5:

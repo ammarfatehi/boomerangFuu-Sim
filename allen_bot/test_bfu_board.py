@@ -224,12 +224,12 @@ def test_status_and_page_say_the_same(monkeypatch, capsys):
 def test_the_tab_of_meta_bots():
     """everybody of the league once, in the box he plays in, with his generation; only who is in the game can be clicked, and the name there is the one the game knows"""
     L = bfu_league.read()
-    some = next(n for n, x in L.items() if x["kind"] == "meta" and x.get("box") == "recall many far open")
+    some = next(n for n, x in L.items() if x["kind"] == "meta" and x.get("box") == "return many far open")
     t = M.tab(L, {n: x["sum"] for n, x in L.items() if n != some})
     assert t.count("<a class=") == len(L) - 1 and t.count("title='Not in the game yet'") == 1 and f"league-{some.lower()}'" not in t
     for g in {x["gen"] for x in L.values() if x["kind"] == "meta"}:
         assert t.count(f"data-gen={g}>") + t.count(f"data-gen={g} ") == sum(x.get("gen") == g for x in L.values()) and f"<button data-g={g}>" in t
-    assert f">{some}" in t[t.index("id='c-many-far-recall'"):].split("</button>")[0] and t.count("class=cell") == 20
+    assert f">{some}" in t[t.index("id='c-many-far-return'"):].split("</button>")[0] and t.count("class=cell") == 24
     assert not M.tab(L, {n: "another net" for n in L}).count("<a class=")
 
 

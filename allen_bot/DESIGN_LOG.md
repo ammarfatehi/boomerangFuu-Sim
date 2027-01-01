@@ -7422,3 +7422,26 @@ The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 e
 4. One look up and the other not (as from 20M to 40M) is said so, whatever the mean: then it learns this family of bots, not the game.
 5. It stops early only if it breaks: 5 or more under 65.6 at two looks in a row, or a training win rate that falls and stays down. Flat is an answer too, and the night is free.
 **One run:** it can show a big effect, not a small one.
+
+## D307 (2027-01-01): The recall box in two, and only the main 3 maps
+**Allen** (rows 217, 218): "I heard that we weren't actually scoring the recalls correctly. Does that mean we need to clear some boxes [...] maybe we need to add a new meta box for like one for killing on boomerangs coming back, and then one for actually recalling and controlling that." And: "are we training on all the maps or just the main 3? It should just be the main 3 right now."
+
+**1. Two boxes.** D297 mended the pay, not the count: `boxes.py` still called every kill with a boomerang on its way back a recall.
+- **recall:** the button pulled it within the last half second. **return:** it came back by itself. Who kills most with the two together is a recaller if he called in 15% of all his kills or more. Distance and walls are counted over that kind alone. `bfu style` says so when a bot goes from one to the other.
+- **Counted for the 19 "recall" bots**, against PC_s55 as all labels (two seeds, 200 to 1,400 rounds a bot), called kills in % of all kills: G1_CR_few 39, G1_CR_many 34, G2_CR_many 30, RQ_few 23, TH_s4 17, G1_RW_81 15, G2_ST_far 8, the other 12 none. Against four foes: 31, 25, 28, 6, 6, 18, 7, none (RFFO 1). So 6 recallers and 13 whose boomerang only comes back. On a line, and left where they were: G1_RW_81 (14.9), G1_CR_few (51% from close), TH_s4 (49%), RFFO (47%).
+- **Is it a style?** Against the four foes 12 of the 13 (all but RW_49) kill most in another way, mostly by straight throws; only against PC_s55 is the boomerang on its way back their first weapon. ASSUMPTION: a side effect of throwing. The two bots below test it.
+- Nobody is cleared or trained again: as opponents they are what they were, only the name was wrong. The Gen 1 bots had the old pay, the recallers of Gen 1 (second part) and Gen 2 the new one.
+- **Empty:** return, up close, few dashes and many dashes. All four recall boxes have somebody.
+- New pay `box_return_*`: what `box_recall_*` leaves out.
+
+**2. Plan `comeback`** (laptop): RFFO (few dashes) and flag4x (many), two copies each, 5M against the four flagships as Gen 2, on the main three maps. Pay a round before the training (`paycount.py`, the style's own part): few dashes RQ_few .078, G1_CR_many .069, RFFO .062; many dashes flag4x .073, RFFO .061, G1_CR_many .056, RW_49 .026. RQ_few and G1_CR_many call theirs back, so RFFO and flag4x. flag4x is no meta bot: none with many dashes does it.
+**Marks, before the runs**, mean of the last three saves:
+1. The box: return, close, the asked side for the dashes, against PC_s55. Of two copies the one that has it, if both the stronger. Then it goes in, as nobody holds the box (D298, rule 2).
+2. Is it a style of its own: against the four foes "return" is the biggest of the six kinds and 30% or more. If no bot gets there though it is paid for it, the box is a by-product of throwing and gets no more trainings.
+
+**3. Only the main 3 maps.** Allen said so on December 19 ("for future training sessions, let's only train on those 3 maps"), and docs/TOURNAMENT.md has said rooms, maze and enclosed since. D83 wrote "the six event maps", D93 "real runs need all six", and every plan took six from then on: **our mistake, for 11 days.** The reason given then, that three maps cost a lot on the other three, does not count where those are not played.
+- `bfu start` and xs.sh take the three by themselves. A plan is scored on the maps it trains on (`quickexam --maps`): the same rounds as in the exam on six, the others left out, so old score files can be read for the three.
+- **What did it cost?** Not known, no net of today's recipe trained on three. The old results stand nearly as they are: against the three outside bots F4X_1 wins 76.1 on the main three and 76.4 on all six, F2_2 73.1 and 73.3, F2G_1 71.0 and 72.4, F3G_2 71.4 and 71.3.
+- Still on six: `boxes.py` (the labels of the league), `field_eval.py` and what uses its list.
+
+**4. Does he know where he is?** His place on the map is an input (x and y, from the middle, in half map sizes). The number of the map is not (D173): he can read it off walls and water, a linear fit finds it in 64 to 84% of the looks. Row 219.

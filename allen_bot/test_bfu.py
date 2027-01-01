@@ -516,3 +516,18 @@ def test_a_plan_that_moved_to_the_other_machine(monkeypatch):
     p = lambda state, alive: {"plans": [{"name": "x", "state": state, "alive": alive}], "look": [], "runs": []}
     for pc, lap, want in ((p("failed", False), p("runs", True), "laptop"), (p("runs", True), p("failed", False), "pc"), (p("failed", False), p("done", False), "laptop"), (p("runs", False), p("runs", True), "laptop"), (p("done", False), "asleep", "pc")):
         monkeypatch.setattr(bfu, "ask_all", lambda what, pc=pc, lap=lap: {"pc": pc, "laptop": lap}); assert bfu.find_plan("x")[0] == want
+
+
+def test_a_plan_trains_and_is_scored_on_the_main_3_maps(tmp_path, monkeypatch):
+    """Row 218: unless it says other maps; and the scores are those of the maps it trains on"""
+    q = plan(); assert {r["env"]["ARENAS"] for r in q["runs"].values()} == {"rooms,maze,enclosed"} and "rooms,maze,enclosed}" in (Path(__file__).parent / "xs.sh").read_text(encoding="utf-8")
+    there = bfu._there(); said = []
+    monkeypatch.chdir(tmp_path); (tmp_path / "allen_bot").mkdir(); (tmp_path / "allen_bot/quickexam.py").write_text('"--maps"'); (tmp_path / "out").mkdir()
+    monkeypatch.setattr(there, "queue", lambda: type("Q", (), dict(free_gb=lambda s=None: (9.0, 9.0), MANY=8))); monkeypatch.setattr(there, "MAC", False)
+    monkeypatch.setattr(there.subprocess, "Popen", lambda cmd, **k: said.append(cmd)); monkeypatch.setattr(there.Runner, "all_of", lambda s, jobs, done: done("score", 1))
+    for maps in ("rooms,maze,enclosed", None):
+        p = {**q, "name": "p", "score": dict(vs="a", rounds=12, seed=1, procs=2, average=1)}
+        if maps is None:
+            next(iter(p["runs"].values()))["env"].pop("ARENAS")  # a plan of before: as it was
+        r = there.Runner.__new__(there.Runner); r.p, r.s = p, dict(runs={}); r.tell = lambda *a, **k: None; r.score()
+        assert (said[-1][-2:] == ["--maps", maps]) == bool(maps) and ("--maps" in said[-1]) == bool(maps)
