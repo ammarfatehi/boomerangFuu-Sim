@@ -7476,3 +7476,19 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 **What is known about a cure** ("Where the time of 30 December went"): low priority does not help (the two calculations above ran "below normal"), tying such programs to 4 of the 16 threads does: 34 ms against 32 alone and 50 free. They belong to other projects, so whether to do it is Allen's call: asked today.
 **Where the time of L300_12 goes on a quiet PC** (py-spy, 20 s): the trainer waits for the workers 43%, the card answers 23%, learning 19%. A worker: 58% of the time at work, 26% waits while the card learns, 15% for answers. Of its work about half is our Rust (goals 11%, tick 10, inputs 8, flights 6, map pictures 5, edges 5, pay 4, routes 4), the rest many small steps of Python. Memory is not handed back and fetched again (4 page faults a second).
 
+
+## D310 (2027-01-01): The robot sessions' calculations stay on 4 threads while bots train
+**Asked:** "Tie robot programs to 4 of the PC's 16 threads while bots train?" **Allen:** "Yes, limit them". Reason: D309.
+**What it does** (bfu_limit.py, in the board's process, a look every 3 s): while `bfu status` shows a training that runs on the PC, every Python, Bambu Studio, ccx or gmsh that takes half a thread or more and was started by a Claude session of the humanoid project is tied to threads 12 to 15. All of them share those four. With the last training each gets the threads back that it had. Nothing is stopped; Allen's own programs, windows of Bambu Studio opened by hand and our own programs are never touched.
+**How it knows them:** every program that a Claude session starts carries the session's number, and the folder that holds the session's notes names the project.
+**Measured on L300_12, the robot jobs going on all the time:**
+| 2027-01-01 | steps/s |
+|---|---|
+| 15:11:29 to 15:12:49, without the limit | 3,160 to 3,620 |
+| 15:12:59 to 15:13:39, with it | 5,390 to 6,280 |
+| quiet PC (D309) | 9,300 to 9,700 |
+
+**What is still missing to 9,700** (ANALYSIS): Linux uses those four threads too, and a program runs freely for its first 3 s, which a slicer that runs 20 s feels.
+**Price:** slicing and strength calculations take longer while bots train; how much was not measured.
+**Off and on:** `bfu limit off`, `bfu limit on`.
+
