@@ -95,7 +95,7 @@ HELP = {
 2 seeds an arm first, more only if it is close (Allen, 2026-12-31). `bfu judge` says BETTER or WORSE: done. CAN'T TELL: is the gap worth it and does the answer change what we do? Then add seeds to the SAME plan
 (5 an arm at most), say why in more = "...", commit, `bfu start` again: finished runs stay, the new ones train on the same code, all are scored together. Else leave it at CAN'T TELL.
 
-A flagship from scratch: seeds = [1, 2, 3] and keep_best_at = 3_000_000. All three train to 3M, the best goes on alone to the end (Allen, 2026-12-31). For one strong bot, not for comparing recipes.
+A flagship from scratch: seeds = [1, 2, 3] and keep_best_at = 3_000_000. All three train to 3M, the best goes on alone to the end (Allen, 2026-12-31). For one strong bot, not for comparing recipes. 4x the size (Allen): --arch 768 64 128 2 --lstm 384; --lstm 384 alone is 2x.
 
 It checks the machine (reachable, battery), makes the folder with exactly your last commit, copies the nets, shows what differs between the arms, trains every arm for a moment and
 looks whether it trained what was asked, then starts all runs in the line of the machine. The laptop is kept awake, and pauses at 50% battery until its charger is back. At the end it plays the exam.
@@ -334,6 +334,9 @@ def plan_of(d: dict) -> dict:
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
         if "league" in {**d["pool"], **a.get("pool", {})} and "--pool-keep" not in args0 + args:  # D218, "in"; left out by mistake in ALN, ALW (D244) and in flagship 1, whose practice bots got 6%
             raise Bad(f'[arms.{arm}] with the league the practice bots get a few % of the time and the bot forgets everybody else (D218): args = "--pool-live --pool-keep 7 0.5". Another share is fine, but it has to be said')
+        said = args0 + args
+        if "--lstm" in said and int(said[said.index("--lstm") + 1]) >= 256 and not e.get("INIT") and "--arch" not in said:  # flag_new and flag2 were to be 4x and were 2x (D288)
+            raise Bad(f'[arms.{arm}] from nothing --lstm 384 widens the memory only: 1.8M weights, twice the normal net. The 4x net of a flagship (3.8M): args = "--arch 768 64 128 2 --lstm 384". Twice on purpose: --arch 256 64 128 2')
         for s in seeds:
             runs[f"{arm}_{s}"] = dict(arm=arm, seed=s, env=dict(e), pool=opponents(a.get("pool", {}), pool), args=merged(base, args0, args, ["--seed", str(s)], ["--stop-at", str(d["stop_at"])] if d.get("stop_at") else []))
     if not isinstance(d.get("cut", True), bool):

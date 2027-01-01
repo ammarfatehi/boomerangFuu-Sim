@@ -442,6 +442,14 @@ def test_too_many_games_for_the_pc_are_refused():
     assert plan(where="laptop", all={"ENVS": 1536})["runs"]["L90_7"]["env"]["ENVS"] == 1536
 
 
+def test_a_big_net_from_nothing_says_its_whole_size():
+    d = dict(name="big", where="laptop", why="w", title="Big net", about="How big it is", steps=5_000_000, pool={"practice": 1}, all={"args": "--lstm 384"}, arms={"A": {"seeds": [1]}})
+    with pytest.raises(bfu.Bad, match="768 64 128 2"):
+        bfu.plan_of(d)
+    bfu.plan_of({**d, "all": {"args": "--lstm 384 --arch 768 64 128 2"}})
+    bfu.plan_of({**d, "all": {"args": "--lstm 384", "INIT": "laptop:~/x/PC_s55w.pt"}})  # as wide as the net it goes on from
+
+
 def test_a_league_without_a_share_for_the_practice_bots_is_refused():
     d = dict(name="lea", where="pc", why="w", title="Judges", about="Who may train", steps=1_000_000, pool={"league": 1}, all={"args": "--pool-live"}, arms={"A": {"seeds": [1]}})
     with pytest.raises(bfu.Bad, match="D218"):

@@ -6505,13 +6505,14 @@ So with half of the time it falls to about 60 and not to 50. Not all of that has
 BIG and SMALL are level here, one more reason not to call bigger batches worse.
 Checked on the way: `+right` in a name changes nothing for our own nets (SMALL_1 with and without it: 720 of 720 rounds the same), so the scores of flagship 1, made without it, stand.
 
-**Flagship from scratch, plan `flag_new`, marks before the run** (exam = Ammar, Chiraag, Self-play A, 480 rounds each, never trained on, at 20M and at 40M): 384 games, 4x net, 40M steps from nothing, half of the time for the practice bots.
+**Flagship from scratch, plan `flag_new`, marks before the run** (exam = Ammar, Chiraag, Self-play A, 480 rounds each, never trained on, at 20M and at 40M): 384 games, 4x net (**wrong, it was 2x: see the correction below**), 40M steps from nothing, half of the time for the practice bots.
 - Clearly better than flagship 1: 65.5 or more at 40M.
 - Clearly not healthy: 56.5 or less, that is under the 67.9 of the same recipe without a league (not picked).
 - Between: cannot tell from one run; a second seed before anything is concluded.
 - Where they come from: one run from nothing scatters by 5.5 on these exam bots, one from a trained net by 2.1 (D284); two standard errors of the difference are 11.8 to flagship 1 and 11.4 to the 67.9. (Changed 14:50, before the run started; the first marks, 64.3 and 57.3, took too small a scatter.)
 - 20M against 40M is the same run and has no scatter between seeds: 3.6 or more apart, or the second half is not needed.
-**What it cannot say:** it differs from flagship 1 in three things at once (start, practice share, navigator): it says whether the flagship is healthy, not which of them did it.
+**What it cannot say:** it differs from flagship 1 in many things at once (list below): it says whether the flagship is healthy, not which of them did it.
+**Correction (19:30; found by the main session, counted again in the nets):** `--lstm 384` from nothing widens the memory only. Weights without the critic: PC_s55 .93M, flagship 1 3.83M (trunk 768, memory 384, from PC_s55w), this flagship and flagship 2 **1.79M (trunk 256, memory 384): about 2x, not the 4x Allen ordered.** What differs from flagship 1, by both args.json: the start (nothing against PC_s55w), size (1.79M against 3.83M), practice share (54% against 6%), navigator (its input, its pay, --body-route), lambda (.80 against .95), shaping-anneal (.3 against .6), the league (74 against 70 bots). The 4x net from nothing is `--arch 768 64 128 2 --lstm 384` (3.83M, counted); nobody has trained one. `bfu start` refuses `--lstm 384` alone from nothing now.
 
 **Started 15:12. An early look, not one of the marks (15:39, 6M of 40M):** D284 found that from-scratch nets split into two groups by whether they learn to kill with bounced and recalled discs. `boxes.py`, the same four foes, about 500 rounds a net:
 | net | wins | slash | direct | bounce | recall | map |
@@ -6533,7 +6534,7 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 | PC_s55, where flagship 1 began (picked by this exam) | 90.6 | 69.4 | 54.8 | 71.6 |
 
 - Above the 65.5 that was the mark for "clearly better than flagship 1". The mark is for 40M, so the verdict waits for the end. One run.
-- It has never met the three outside bots, and 77 of our own did not pull it down. Which of the three changes did it (start from nothing, half of the time for practice bots, navigator) this run cannot say.
+- It has never met the three outside bots, and 77 of our own did not pull it down. Which of the changes did it (see the correction above) this run cannot say.
 - **Slashes** (asked by the main session): its own are 2.5% of its rounds (36 of 1,440), and 4% of its kills against the four foes of `boxes.py` (0% at 6M), so it has begun to use them. It dies by a slash in 8.3% of its rounds (119 of 1,440; Ammar 66, Chiraag 53, Self-play A 0); flagship 1 in 11.8% (170), its start net in 4.6% (20 of 432). Bounced and recalled: 36% of the kills.
 
 **Result at 40M (17:27; 480 rounds a pair, seed 9900000, `bfu-flag_new/out/score_flag_new.json`): 73.8. Healthy by the marks (65.5 or more: clearly better than flagship 1).**
@@ -6546,7 +6547,7 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 
 - **The first net trained against the whole league that does not lose to strangers.** 20.1 points over flagship 1; 11.8 was needed for two single runs. It is level with PC_s55, not shown to be better. GATE PASS, .951 against .965.
 - **20M against 40M: 1.9 apart, less than 3.6, so the second half is not needed** for the exam (one run). What it did bring: its own slash kills went from 36 to 268 of 1,440 rounds, and it is slashed less, 84 times instead of 119 (5.8%; flagship 1 11.8%).
-- **Not known:** which of the three changes did it (start from nothing, half of the time for practice bots, navigator), and how much is this one run; runs from nothing scatter by 5.5.
+- **Not known:** which of the changes did it (seven, see the correction above), and how much is this one run; runs from nothing scatter by 5.5.
 
 ## D290 (2026-12-31): Do the bots that froze in Gen 1 stay alive with more randomness?
 **First, plan `again_ent` (D275, mark 2), scored:** practice, first and second exam, 240 rounds a pair, seed 9900000, all twelve nets on the PC with one code, draws half. RIGHT has six seeds now.
@@ -6583,7 +6584,7 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - The league has 72: 9 flagships, 52 Gen 0, 11 Gen 1 (EDGE_1 was one already). All replaced files are kept.
 **Why N3, RW_3 and N1 fell:** they stopped trying anything. The randomness of their moves (loss/entropy) went from .13, .12 and .21 to .001 or less, and their wins (style check) 62 to 10, 45 to 2, 61 to 50. C2, SK_117 and N2 were frozen from the start (under .01): -12, +6, +6. The 49 that kept more than .02: +8 on average. Seen side by side, not tested: freezing may be the cause or go along with it. All 55 had the same settings (ent .003, lr 3e-4, target-kl .01). For Gen 2: look at the entropy at 1M, and do not go on from a frozen net without a remedy (a test first).
 
-**Flagship 2, plan `flag2`** (Allen, 17:29: "yes"): the recipe of the flagship from scratch (D288), 20M, now with Gen 1 and both flagships in the league, 3 start and the best at 3M goes on. Exam as before, 480 rounds a pair.
+**Flagship 2, plan `flag2`** (Allen, 17:29: "yes"): the recipe of the flagship from scratch (D288), **so its size too: 1.79M weights, 2x and not 4x**, 20M, now with Gen 1 and both flagships in the league, 3 start and the best at 3M goes on. Exam as before, 480 rounds a pair.
 **Marks, before the run:** 65.5 or more: healthy. 56.5 or less: not. Against the 71.9 that the flagship from scratch had at 20M: one run each, scatter 5.5, so only a gap of 15 would show; whether Gen 1 in the league helps, this run cannot say.
 **Started 18:07 PC time** on the laptop, a9c8e3a, 79 opponents with the seven practice bots. **The pick at 3M**: F2_1 39.5% wins and 31% bounce and recall kills, F2_2 66.9 and 64, F2_3 67.4 and 64. F2_2 goes on ("resume: continuing ... from step 3004416"). One of three starts came out bad: one start alone would have been a gamble.
 
