@@ -65,6 +65,41 @@ def test_two_wide_nets_do_not_share_the_card(monkeypatch):
     assert nexts([w(9, "run"), w(4, total=150_000)]) == [4] and nexts([w(4, "run", total=150_000), w(1)]) == [1]  # a trial is short
 
 
+def test_two_wide_nets_with_small_batches_share_the_card(monkeypatch):
+    """Speed 38: what a 4x net takes on the card goes by its minibatches (flagships with 256 and 512 of them, plans smallbatch2 and smallbatch4)"""
+    monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False); monkeypatch.setattr(q.sys, "platform", "linux")
+    gb = {n: q.wide(f"--arch 768 64 128 2 --minibatch-size {n}".split()) for n in (256, 512, 1024)}
+    assert gb == {256: 3.0, 512: 3.9, 1024: 5.6} and q.wide(["--arch", "768", "64", "128", "2"]) == 5.6 and q.wide(["--arch", "1024", "64"]) == q.CARD
+    w = lambda n, *a, **k: {**ticket(*a, **k), "wide": gb[n]}
+    assert nexts([w(256, 9, "run"), w(256, 1)]) == [1] and nexts([w(512, 9, "run"), w(512, 1)]) == [1] and nexts([w(1024, 9, "run"), w(256, 1)]) == [] == nexts([w(256, 9, "run"), w(1024, 1)])
+    assert nexts([w(512, 9, "run"), w(1024, 1, t=1), w(256, 2, t=2)]) == [2]  # the one that fits goes past the big one
+    old = {**ticket(9, "run"), "wide": True}; cmd = lambda n: {77: (9, 0.0, f"python -m allen_bot.train_ppo --arch 768 64 128 2 --minibatch-size {n} --envs 96")}
+    assert nexts([old, w(512, 1)], cmd(256)) == [1] and nexts([old, w(512, 1)], cmd(1024)) == [] == nexts([old, w(512, 1)])  # a ticket of an older copy: the command says it
+
+
+@unix
+def test_who_waits_goes_on_with_newer_rules(tmp_path):
+    """Speed 38: a new trainq.py reaches those that wait already. They keep their place, and one that does not even compile is left alone"""
+    at, text, env = tmp_path / "q.py", HERE.read_text(), {**os.environ, "ALLEN_QUEUE_DIR": str(tmp_path / "line"), "ALLEN_QUEUE_GB": "0", "ALLEN_QUEUE_SLOTS": "1"}
+    env.pop("ALLEN_QUEUE", None); at.write_text(text.replace("SETTLE = 90", "SETTLE = 0").replace("every: float = 5.0", "every: float = .2").replace("def strangers(", "def strangers(ps, mine): return []\ndef _unused("))  # no trainings of the machine in this line
+    ps_ = [subprocess.Popen(["sleep", "60"]) for _ in range(2)]
+    try:
+        take = lambda n: [sys.executable, "-I", str(at), "take", "train", f"r{n}", "--pid", str(ps_[n].pid), "--total", "5000000", "--", "--workers", "6"]
+        assert subprocess.run(take(0), env=env, capture_output=True, text=True, timeout=30).stdout.strip() == "1"
+        w = subprocess.Popen(take(1), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        f = lambda: [json.loads(x.read_text()) for x in (tmp_path / "line").glob("*-*.json") if f"{ps_[1].pid}" in x.name]
+        end = time.time() + 20
+        while not f() and time.time() < end:
+            time.sleep(.1)
+        was = f()[0]; time.sleep(.6); new = at.read_text().replace('"ALLEN_QUEUE_SLOTS", 2)) if kind', '"NOTHING", 2)) if kind')
+        assert new != at.read_text(); at.write_text("def (\n"); time.sleep(.8); assert w.poll() is None and f()[0] == was
+        at.write_text(new); out, err = w.communicate(timeout=30)
+        assert out.strip() == "1" and f()[0]["state"] == "run" and f()[0]["t"] == was["t"], err
+    finally:
+        for p in ps_:
+            p.kill(), p.wait()
+
+
 def test_a_trial_does_not_wait_for_a_long_run_to_end(monkeypatch):
     monkeypatch.delenv("ALLEN_QUEUE_SLOTS", raising=False); monkeypatch.delenv("ALLEN_QUEUE_GB", raising=False)
     full, a = [ticket(8, "run"), ticket(9, "run")], ticket(1, t=1)

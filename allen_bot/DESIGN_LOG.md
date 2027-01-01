@@ -7162,7 +7162,7 @@ The last inputs of a rollout are still completed by the worker, because PPO read
 | play an update | 1.42 s | 1.11 s | 1.17 s |
 | the two beside it, each | 5,243, 5,168 | 5,255, 5,272 | 5,148, 5,083 |
 
-So about 20% more. A second "before" is not in the table: one of the two beside it ended meanwhile. Two alone were not measured.
+So about 20% more. A second "before" is not in the table: one of the two beside it ended meanwhile. Two alone: real runs side by side at the same moment (08:24), U_MFCO_1 with this 7,699 decisions/s (play .68 s an update), U_main2_1, started just before it was delivered, 6,303 (.85 s): 22% more.
 **The same?** 187,200 picks in real play, our bot's and two opponents', on the card and in a worker: not one differs. The seven numbers are the same bits on both sides. `test_cardplay.py` checks both, and that rollouts with and without the card are alike.
 **Looked at, not done:** a third training at once on the PC gives 8% more in all (12,660 to 13,654 decisions/s) and leaves 1.1 GB of memory.
 
@@ -7207,3 +7207,22 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 2. STRONG above SAME in both looks, by less: "more likely good than bad", in (Allen takes small gains), and two more seeds.
 3. Under in the mean: out. Then time is not the reason, and the next question is whether these bots teach anything new (AURORA, D296: the flagships are nearly one opponent).
 4. Shown: Gen 2 (trained on, so no proof), the league of 72 (has SAME's own opponents), and both against F3G_2 at 20M.
+
+
+## Speed 38 (2027-01-01): flagships on the PC: the opponents' nets run side by side on the card, and two flagships with small batches train at once
+**What took the time:** flagships with the 4x net. Alone on the PC one makes 7,800 steps/s now (two measurements, settings of F4X_3, the first 300,000 steps), on the laptop 4,400 (F3G_2 alone there), so a flagship of 20M is 43 minutes on the PC and 76 on the laptop. More workers on the PC bring nothing (6: 7,826 and 7,735, 8: 8,099, 12: 7,910): the card is the limit, two thirds of a round of play are its answers. An answer was eight small jobs one after the other: our net .5 ms, the router .7, six kinds of opponents 4.5 together, each too small to fill the card.
+**Now:**
+1. `cardplay.py`: each kind of opponents' net runs in a lane (CUDA stream) of its own beside our net, all in the one recorded job. `ALLEN_CARD_LANES=0`: one after the other.
+2. A new recording hands back the memory of the one before. The lanes want .36 GB a training, this gives about as much.
+3. `trainq.py`: two 4x nets were never let onto the card together, a rule made for minibatches of 1,024 (5.6 GB each). Now it counts what each takes, 2.2 GB and .0033 for each row of its minibatches, up to 8 GB for all: two with 512 or 256 train at once (plans `smallbatch2`, `smallbatch4`), two with 1,024 still do not.
+4. A training that waits in the line goes on with newer rules by itself when `bfu speedup` brings them; until now only what started later read them.
+| PC, beside SQ_1 (small batches) | before | now |
+|---|---|---|
+| one answer of the card, recorded | 6.23 ms | 3.30 ms |
+| a flagship with the usual batch | 5,171 steps/s | 5,553 |
+| one with a quarter of the batch | 2,312 | 2,520 |
+| SQ_1 alone, and two of them together | 3,300 to 3,900 | 5,260 |
+
+In the last line only one of the two had the lanes.
+**The same?** `test_cardplay.py::test_side_by_side_says_the_same`: 200 decisions of twelve nets of five kinds, with lanes and without: all numbers and all memories are the same bits, also when a recording is made anew.
+**Looked at, nothing to gain:** building the Rust code with a recorded profile (PGO): same bits, 4 to 9% less time for league play on the laptop, nothing on the PC. One pool of memory for both groups' recordings: .04 GB.

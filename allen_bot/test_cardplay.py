@@ -183,6 +183,36 @@ def test_the_card_picks_the_places(monkeypatch):
     assert asked > 10000 and other <= asked // 2000 and gap < .05 and len(places) > 5  # .05 of SHARP = 200: .00025 of a rating
 
 
+def test_side_by_side_says_the_same(monkeypatch):
+    """Speed 38: the opponents' nets in lanes of their own beside ours. Every number, and every memory, is the same bits as one after the other, also when a net needs more rows and all is recorded anew"""
+    from allen_bot.cardplay import Card, buffers
+    from allen_bot.env import AllenVecEnv
+    monkeypatch.setenv("ALLEN_ARENAS", EVENT)
+    n, dim = 64, AllenVecEnv(num_envs=2, seed=3, **KW).obs_dim
+    foes = {k: net(dim, k + 2, w, "cuda") for k, w in enumerate((0, 64, 64, 64, 0, 128, 32, 0, 128, 64, 32, 384))}
+    cards, box = [], []
+    for lanes in ("0", "8", "2"):
+        monkeypatch.setenv("ALLEN_CARD_LANES", lanes)
+        me = net(dim, 1, 128, "cuda")
+        box.append({k: np.zeros(s, d) for k, (s, d) in buffers(me, foes, n, n).items()})
+        cards.append(Card(me, foes, box[-1]))
+    assert [len(c.lanes) for c in cards] == [0, len(cards[0].sets), 2] and len(cards[0].sets) == 5
+    r, rooms = np.random.default_rng(0), set()
+    for t in range(200):
+        obs, fresh, x = r.normal(0, .5, (n, dim)).astype(np.float32), r.random(n) < .05, r.normal(0, .5, (n, dim)).astype(np.float32)
+        few = r.integers(1, 13) if t % 20 == 0 else few if t else 12  # few nets for all seats: these need more room
+        who, new = np.where(r.random(n) < .2, -1, r.integers(0, few, n)), r.random(n) < .05
+        for c, b in zip(cards, box):
+            b["x"][:], b["net"][:], b["new"][:] = x, who, new
+            c.answer(obs, fresh)
+        rooms.add(tuple(cards[1].room.values()))
+        for c, b in zip(cards[1:], box[1:]):
+            on = who >= 0
+            assert np.array_equal(b["say"], box[0]["say"]) and np.array_equal(b["opp"][on], box[0]["opp"][on]), t
+            assert torch.equal(c.state, cards[0].state) and all(torch.equal(a.mem[:, :, :-1], z.mem[:, :, :-1]) for a, z in zip(c.sets, cards[0].sets) if a.mem is not None), t  # the last seat is nobody's
+    assert len(rooms) > 2 and np.abs(box[0]["opp"]).max() > .1
+
+
 def test_all_at_once_is_one_by_one(monkeypatch):
     """The worker's half: a dozen nets the card answered, their moves drawn in one go or net by net. The same dice, the same moves, the same buttons held."""
     import copy

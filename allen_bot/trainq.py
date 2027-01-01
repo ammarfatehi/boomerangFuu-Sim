@@ -42,6 +42,7 @@ BEFORE_TAKES = {4: 3.2, 2: 1.9}  # the check before a run, which measures the op
 SPARE = 0.5  # GB of memory that a check leaves
 BUSY = 7  # processes of a training: 6 workers and the trainer
 OVER = 1.0  # GB of memory and swap that have to stay free
+CARD, WIDE, ROW = 8.0, 2.2, 0.0033  # GB of the desktop's card for all 4x nets (10, less Windows and a margin), what one takes, and each row of its minibatches: 1,024 of them 5.6 GB, 256 3.0 (2027-01-01)
 GAMES, GAME = 384, 0.0005  # GB a game beyond these: 1,536 of them took .5 GB more in the trainer (TRY_BIG_1, which the kernel killed on 2026-12-31)
 SHARES = 0.19  # GB a worker holds by itself where all are copies of one process (cores.crew): 6 workers and 14 bots 3.2 GB in all instead of 4.4 (Speed 12)
 TRAINER, WORKER, NET, GONE = 1.85, 0.38, 0.0103, 0.0007  # GB: the trainer, a worker, and each net of the pool in each worker (measured with swap: 7 bots 4.3 GB, 46 bots 6.7, 6 workers); a net whose weights were let go
@@ -113,11 +114,20 @@ def whole(args: list[str]) -> bool:
     return g.isdigit() and int(g) > 1024
 
 
-def wide(args: list[str]) -> bool:
-    """The 4x net (a trunk of 768) takes about 5 GB of the desktop's card, which has 10: two of them waited ten times as long for it and made 4,500 steps a second together, one alone 5,000 to 5,600
-    (D294). Beside a smaller net it is fine (8.2 GB, 7,400 together). The laptop's card uses the machine's own memory."""
-    a = args[args.index("--arch") + 1] if "--arch" in args[:-1] else ""
-    return sys.platform == "linux" and a.isdigit() and int(a) >= 768
+def wide(args: list[str]) -> float:
+    """GB of the desktop's card that a 4x net (a trunk of 768) takes, 0 for a smaller one. Two with minibatches of 1,024 want more than it has: they waited ten times as long for it and made 4,500 steps a
+    second together, one alone 5,000 to 5,600 (D294). Beside a smaller net one is fine, and two with small batches are too: 5,260 together, one alone 3,300 (Speed 38). A Mac's card uses the machine's own memory."""
+    after = lambda f: args[args.index(f) + 1] if f in args[:-1] else ""
+    a, m = after("--arch"), after("--minibatch-size")
+    if sys.platform != "linux" or not a.isdigit() or int(a) < 768:
+        return 0
+    return round(WIDE + ROW * (int(m) if m.isdigit() else 1024), 1) if int(a) == 768 else CARD
+
+
+def on_card(t: dict, ps: dict) -> float:
+    """What the net of a ticket takes there. The tickets of older copies of this file only say that it is a 4x one: their command says the rest"""
+    w = t.get("wide") or 0
+    return max((wide(c.split()) for c in cmds(t["pid"], ps) if "--minibatch-size" in c), default=0) or round(WIDE + ROW * 1024, 1) if w is True else w
 
 
 def own_args() -> list[str]:
@@ -246,9 +256,11 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     if not trial and (big := [t["name"] for t in run if t["total"] > TRIAL and (me.get("whole") or t.get("whole"))] + [x[2] for x in other if me.get("whole")]):
         return 0, f"running: {', '.join(big)}, and one of the two needs the machine for itself"
     if not trial and (big := [t["name"] for t in run if t["total"] > TRIAL and t.get("wide")]):
-        if me.get("wide"):
+        full = sum(on_card(t, ps) for t in run if t["total"] > TRIAL)
+        fits = lambda t: not t.get("wide") or full + on_card(t, ps) <= CARD
+        if not fits(me):
             return 0, f"running: {', '.join(big)}, and two nets of this size do not fit on the card"
-        wait = [t for t in wait if t["total"] <= TRIAL or not t.get("wide")]  # a smaller one goes past them
+        wait = [t for t in wait if t["total"] <= TRIAL or fits(t)]  # a smaller one goes past them
     first = min(wait, key=lambda t: (t["total"] > TRIAL, not t["first"], sum(r["folder"] == t["folder"] for r in run), t["t"]))
     if first["pid"] != me["pid"]:
         return 0, f"{first['name']} is next"
@@ -263,8 +275,8 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
     return (1, "") if fixed or gb + free[1] >= least + OVER else (0, f"{gb:.1f} GB and {free[1]:.1f} of swap free, {least + OVER:.1f} needed")
 
 
-def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None = None, every: float = 5.0, gb: float = 0.0) -> int:
-    """Waits until it is this one's turn -> processes it may use. 0: its owner is gone. gb: a check that needs more memory than others. QUEUE_BEFORE=1: the check that measures the opponents (an older copy of this file does not know it and takes no harm)"""
+def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None = None, every: float = 5.0, gb: float = 0.0, again=None) -> int:
+    """Waits until it is this one's turn -> processes it may use. 0: its owner is gone. gb: a check that needs more memory than others. QUEUE_BEFORE=1: the check that measures the opponents (an older copy of this file does not know it and takes no harm). again: called now and then while it waits (`anew`)"""
     say = lambda s: print(f"queue {time.strftime('%H:%M')}: {name} {s}", file=sys.stderr, flush=True)
     ps = processes()
     if pid not in ps:
@@ -280,8 +292,10 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
     if kind == "train":
         args = args or own_args()
         me["need"] = round(need(args, GONE if lets_go(args) else NET, SHARES if shares() else WORKER), 2)
-        me |= ({"whole": True} if whole(args) else {}) | ({"wide": True} if wide(args) else {})
+        me |= ({"whole": True} if whole(args) else {}) | ({"wide": wide(args)} if wide(args) else {})
     with locked():
+        if old := next((t for t in tickets(ps) if t["pid"] == pid and t["kind"] == kind and t["state"] == "wait" and t["name"] == name), None):  # it waits already, and went on with a newer copy of this file
+            me, t0 = {**me, **{k: old[k] for k in ("t", "since", "first") if k in old}}, old["since"]
         save(me)
     told = None
     while True:
@@ -301,6 +315,8 @@ def take(kind: str, name: str, pid: int, total: int = 0, args: list[str] | None 
             say(f"waits ({kind}): {why}")
             told = time.time()
         time.sleep(every)
+        if again:
+            again()
 
 
 def first(kind: str, pid: int) -> None:
@@ -389,6 +405,23 @@ def status() -> str:
     return "\n".join(out + [f"work for about {max(x['ends'] - now for x in line) / 3600:.1f} h more" + (f" ({gb:.1f} GB free)" if (gb := free_gb()[0]) < 900 else "")])
 
 
+def anew():
+    """Whoever waits goes on with the newest rules: `bfu speedup` puts a newer trainq.py into folders that wait, and until Speed 38 only what started later read it. Same process, same place in the line."""
+    me = Path(__file__).resolve()
+    look = lambda: me.read_bytes() if me.is_file() else b""
+    was = look()
+
+    def again() -> None:
+        if (now := look()) and now != was:
+            try:
+                compile(now, str(me), "exec")
+            except (SyntaxError, ValueError):
+                return
+            sys.stdout.flush(), sys.stderr.flush()
+            os.execv(sys.executable, [sys.executable, "-I", str(me), *sys.argv[1:]])
+    return again
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="do")
@@ -407,7 +440,7 @@ def main() -> int:
     elif os.environ.get("ALLEN_QUEUE") == "off":
         print(4 if a.do == "take" else "")
     elif a.do == "take":
-        n = take(a.kind, a.name, a.pid, a.total, argv[cut + 1:])
+        n = take(a.kind, a.name, a.pid, a.total, argv[cut + 1:], again=anew())
         print(n)
         return 0 if n else 1
     else:

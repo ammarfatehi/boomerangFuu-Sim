@@ -255,6 +255,8 @@ class Card:
             from allen_bot.autorouter import CardRouter
             self.router = CardRouter(self.dev)
         self.graph = None
+        lanes = int(os.environ.get("ALLEN_CARD_LANES", 8)) if self.dev.type == "cuda" and len(self.sets) > 1 else 0
+        self.lanes = [torch.cuda.Stream(self.dev) for _ in range(min(len(self.sets), lanes))]
 
     def _send(self, a: np.ndarray, pin: torch.Tensor, to: torch.Tensor) -> None:
         """a -> to, on the card. `a` has to stay as it is until the card is done."""
@@ -281,8 +283,29 @@ class Card:
             nav.copy_(torch.where(s[:, -1:] > 0.5, lead(s, t), nav))
         return to
 
+    def _foes(self):
+        """The opponents' nets, each kind in a lane of its own beside our net: they are small, and one after the other leaves most of the card idle (Speed 38). Returns a call that waits for them"""
+        at, out, main = 0, [], torch.cuda.current_stream(self.dev) if self.lanes else None
+        for i, s in enumerate(self.sets):
+            n = len(s.keys) * s.room
+            who, at = self.who[at:at + n], at + n
+            if main is None:
+                out.append(s.say(self.ox[who], who, self.new))
+                continue
+            lane = self.lanes[i % len(self.lanes)]
+            lane.wait_stream(main)
+            with torch.cuda.stream(lane):
+                out.append(s.say(self.ox[who], who, self.new))
+
+        def done():
+            for lane in self.lanes:
+                main.wait_stream(lane)
+            return out
+        return done
+
     def _say(self) -> torch.Tensor:
         to = self._pick() if self.spots else None
+        foes = self._foes()
         if self.state is None:
             out = [torch.cat(self.p.actor_logits(self.x), -1).reshape(-1)]
         else:
@@ -290,12 +313,7 @@ class Card:
             lg, new = self.p.step(self.x, self.state.masked_fill(self.fresh[None, :, None], 0.0), self.e)
             self.state.copy_(new)
             out = [torch.cat(lg, -1).reshape(-1)]
-        at = 0
-        for s in self.sets:
-            n = len(s.keys) * s.room
-            who = self.who[at:at + n]
-            out.append(s.say(self.ox[who], who, self.new))
-            at += n
+        out += foes()
         if to is not None:
             out.append(to)
         return torch.cat([o.float() for o in out])
@@ -321,6 +339,7 @@ class Card:
         for m, w in zip(kept, was):
             m.copy_(w)
         self.graph, self.back = g, torch.zeros(self.out.shape).pin_memory()
+        torch.cuda.empty_cache()  # the recording before this one: torch keeps its memory and can use it for nothing (Speed 38)
 
     @torch.no_grad()
     def answer(self, obs: np.ndarray, fresh: np.ndarray) -> None:
