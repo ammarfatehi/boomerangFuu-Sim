@@ -21,6 +21,7 @@ for _k, _v in dict(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREAD
 
 import argparse
 import functools
+import hashlib
 import json
 import math
 import pickle
@@ -33,10 +34,12 @@ import numpy as np
 from allen_bot.dashright import ENDING, DashRight
 
 MAPS = ["rooms", "maze", "enclosed", "square", "temple", "pinball"]
-SLOTS = 64  # matches side by side in one process
+SLOTS = 128  # matches side by side in one process
 LONE = 16  # of them with a bot that plays alone: each needs an object of its own (17 MB for some), and gains nothing from company
 CAP = 5400  # ticks, as SimBackend
 RUST_KINDS = "mick", "juker"  # bots with a compiled copy (sim_core/src/allen_mick.rs)
+UNIT = int(os.environ.get("ALLEN_EXAM_UNIT", "8"))  # Mac: rows from which on the nets' dense layers use Apple's matrix unit, where it gives the same bits; 0: never
+PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "style_gate.weight")]
 F32 = np.float32
 
 
@@ -59,6 +62,7 @@ class World:
         from allen_bot.field_eval import sd_backend
         self.be = sd_backend(SimBackend(record_replays=False))
         self.free: dict[int, list] = {a: [] for a in range(len(MAPS))}
+        self.spots: dict = {}  # where the players of a round start, by map and seed
         self.info = []
         for a in range(len(MAPS)):
             e = self._new(a)
@@ -74,7 +78,21 @@ class World:
         return [ArenaWalls.from_map_info(mi) for mi in self.info]
 
     def _new(self, a: int):
-        return self.be._env_cls(arena_id=MAPS[a], active_players=2, powerups_enabled=False, combat_delay_at_start_s=self.be.combat_delay, obs_version=2)
+        e = self.be._env_cls(arena_id=MAPS[a], active_players=2, powerups_enabled=False, combat_delay_at_start_s=self.be.combat_delay, obs_version=2)
+        if hasattr(e, "_jitter_spawns"):
+            e._jitter_spawns = functools.partial(self._spots, e, e._jitter_spawns)
+        return e
+
+    def _spots(self, e, work_out, radius: float, obs: np.ndarray) -> np.ndarray:
+        """The start positions of a round: 12 ms of Python to work out, and every pairing plays the same rounds (Speed 35)"""
+        key = e.arena_id, e._seed, e.active_players, radius
+        if key not in self.spots:
+            obs = work_out(radius, obs)
+            self.spots[key] = [(int(p["id"]), {"x": float(p["x"]), "y": float(p["y"])}) for p in e._sim.get_snapshot()["players"] if p.get("alive")]
+            return obs
+        for i, at in self.spots[key]:
+            e._sim.set_player_state(i, at)
+        return np.asarray(e._sim.get_observations_version(e.obs_version))
 
     def tell(self, bot, dice: int, a: int) -> None:
         """The start of a round for a bot that plays alone, as SimBackend does it. Every bot gets its own copy of the map (pickle: a tenth of the time of deepcopy)."""
@@ -105,6 +123,12 @@ class World:
 
 
 # ---------------------------------------------------------------------------------------------------------------- our bot, for all matches at once
+def unit(net, pictures: bool = False) -> None:
+    """Apple's matrix unit for a net, only as far as it gives the same bits: a round must not depend on how many are played beside it"""
+    if UNIT and hasattr(net, "SAME"):
+        net.blas(UNIT, pictures, True)
+
+
 class Net:
     """The net of one of our bots: inputs of many rows -> what it would do. One with parts that are not written here (NotImplementedError) plays as an ordinary bot."""
 
@@ -121,52 +145,70 @@ class Net:
         self.core = b.w["actor_enc.core.out.weight"].shape[0] if b.core else 0
         self.router = fastbot.allen_net(b, own=True) if b._own and not exact else None  # Speed 15: places to walk to (goals.py), chosen by its second output or by a net of its own
         self.memory = self.core + (b._own[0]["actor_enc.core.out.weight"].shape[0] if b._own and "actor_enc.core.out.weight" in b._own[0] else 0)  # the router's behind its own
+        self.has = [k in b.w for k in PARTS] + [b.dash_ahead, b.goals_on]
+        self.team = f"alone {id(self)}"
+        if not exact:
+            unit(self.net)
+            unit(self.router)
+            said = None if b.seer is None else hashlib.sha1(b"".join(k.encode() + np.asarray(b.seer[k]).tobytes() for k in sorted(b.seer))).digest()
+            # Nets for which this is the same are asked together: all but the sums is done once for all their rows
+            self.team = hashlib.sha1(repr((self.old, None if b._obs_mask is None else b._obs_mask.tobytes(), b.rel, *self.has, *[f"actor_enc.{k}" in b.w for k in ("lock", "no_slash", "aim_lock", "two_step", "keep", "style_gate.weight")],
+                                           said, [b.w[f"actor_heads.{k}.bias"].shape[0] for k in range(1, 4)], self.router is None)).encode()).hexdigest()
 
     def logits(self, f: np.ndarray, state: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
         """f (R, inputs), state (2, R, memory) -> the 53 moves (R, 53), new state, the places (R, N_GOALS) of a net that chooses where to walk. An old net: its four outputs side by side (R, 23)"""
-        from allen_bot.fastbot import extras
-        from allen_bot.stylein import mix_heads, style_of
-        from allen_bot.submission_v2 import MENU_NVEC, block_np, keep_or_stop, two_step
         b, m = self.b, self.core
-        if self.net is None:  # the match bot's own net, row by row
-            out, to, state = [], [], state.copy()
-            for i, x in enumerate(f):
-                b._hc = (state[0, i, :m], state[1, i, :m]) if b.core else None
-                b._hc_place = (state[0, i, m:], state[1, i, m:]) if self.memory > m else None
-                z = b.logits_from_features(x)
-                out.append(np.concatenate(z) if self.old else z[0])
-                to.append(z[1])
-                if b.core:
-                    state[0, i, :m], state[1, i, :m] = b._hc
-                if self.memory > m:
-                    state[0, i, m:], state[1, i, m:] = b._hc_place
-            return np.stack(out), state, np.stack(to) if b.goals_on else None
-        seen = f if b._obs_mask is None else np.ascontiguousarray(f * b._obs_mask, F32)  # only the net itself does not see them, the rules of the menu do
-        gate = b.w.get("actor_enc.style_gate.weight")  # D255, stored turned round
-        more = extras(b, seen)
-        out, new = self.net.run(seen, more, np.ascontiguousarray(state[:, :, :m]) if b.core else None)
-        if self.old:
-            return out, state, None
-        new, to = state if new is None else new, None
-        if b.goals_on:
-            from allen_bot.goals import N_GOALS, block as only_there
-            w = b.w["actor_heads.0.bias"].shape[0]
-            if self.router is None:
-                to = out[:, w:w + N_GOALS]
-            else:
-                to, kept = self.router.run(seen, more, np.ascontiguousarray(state[:, :, m:]) if self.memory > m else None)
-                new = new if kept is None else np.concatenate([np.asarray(new)[:, :, :m], kept], -1)
-            to = only_there(to, f, np)
-        n, w0 = MENU_NVEC[0], b.w["actor_heads.0.bias"].shape[0]
-        if gate is not None:
-            z0 = mix_heads(out[:, :w0], style_of(f), gate.T, np)
-            out, w0 = np.concatenate([z0, out[:, w0:]], -1), z0.shape[1]
-        z = block_np(out[:, :n], f, "actor_enc.lock" in b.w, "actor_enc.no_slash" in b.w, "actor_enc.aim_lock" in b.w)
-        if "actor_enc.two_step" in b.w:
-            z = two_step(np.concatenate([z, out[:, n:w0]], -1), np)
-        if "actor_enc.keep" in b.w:
-            z = keep_or_stop(z, f, out[:, w0], out[:, w0 + b.w["actor_heads.1.bias"].shape[0]], np)
-        return z, new, to
+        if self.net is not None:
+            z, new, to = together([self], [len(f)], f, [state])
+            return z, new[0], to
+        out, to, state = [], [], state.copy()  # the match bot's own net, row by row
+        for i, x in enumerate(f):
+            b._hc = (state[0, i, :m], state[1, i, :m]) if b.core else None
+            b._hc_place = (state[0, i, m:], state[1, i, m:]) if self.memory > m else None
+            z = b.logits_from_features(x)
+            out.append(np.concatenate(z) if self.old else z[0])
+            to.append(z[1])
+            if b.core:
+                state[0, i, :m], state[1, i, :m] = b._hc
+            if self.memory > m:
+                state[0, i, m:], state[1, i, m:] = b._hc_place
+        return np.stack(out), state, np.stack(to) if b.goals_on else None
+
+
+def together(nets: list[Net], ends: list[int], f: np.ndarray, states: list) -> tuple[np.ndarray, list, np.ndarray | None]:
+    """`Net.logits` of several nets of one team, each with its own rows of f (the n-th up to ends[n]) -> moves, what each remembers, places. What is worked out before and after the
+    sums took as long as the sums when every net did it for its own few rows (Speed 35)"""
+    from allen_bot.fastbot import extras
+    from allen_bot.goals import N_GOALS, block as only_there
+    from allen_bot.stylein import mix_heads, style_of
+    from allen_bot.submission_v2 import MENU_NVEC, block_np, keep_or_stop, two_step
+    b, s, Z, news, T = nets[0].b, 0, [], [], []
+    seen = f if b._obs_mask is None else np.ascontiguousarray(f * b._obs_mask, F32)  # only the net itself does not see them, the rules of the menu do
+    more = extras(b, seen)
+    for q, e, state in zip(nets, ends, states):
+        m, gate, w = q.core, q.b.w.get("actor_enc.style_gate.weight"), q.b.w["actor_heads.0.bias"].shape[0]  # gate: D255, stored turned round
+        out, new = q.net.run(seen[s:e], more[s:e], np.ascontiguousarray(state[:, :, :m]) if q.b.core else None)
+        new = state if new is None else new
+        if q.router is not None:
+            to, kept = q.router.run(seen[s:e], more[s:e], np.ascontiguousarray(state[:, :, m:]) if q.memory > m else None)
+            T.append(to)
+            new = new if kept is None else np.concatenate([np.asarray(new)[:, :, :m], kept], -1)
+        elif b.goals_on:
+            T.append(out[:, w:w + N_GOALS])
+        Z.append(out if gate is None else np.concatenate([mix_heads(out[:, :w], style_of(f[s:e]), gate.T, np), out[:, w:]], -1))
+        news.append(new)
+        s = e
+    out = Z[0] if len(Z) == 1 else np.concatenate(Z)
+    if nets[0].old:
+        return out, news, None
+    to = only_there(T[0] if len(T) == 1 else np.concatenate(T), f, np) if T else None
+    n, w0 = MENU_NVEC[0], out.shape[1] - sum(b.w[f"actor_heads.{k}.bias"].shape[0] for k in range(1, 4))
+    z = block_np(out[:, :n], f, "actor_enc.lock" in b.w, "actor_enc.no_slash" in b.w, "actor_enc.aim_lock" in b.w)
+    if "actor_enc.two_step" in b.w:
+        z = two_step(np.concatenate([z, out[:, n:w0]], -1), np)
+    if "actor_enc.keep" in b.w:
+        z = keep_or_stop(z, f, out[:, w0], out[:, w0 + b.w["actor_heads.1.bias"].shape[0]], np)
+    return z, news, to
 
 
 class Seats:
@@ -184,7 +226,9 @@ class Seats:
         fastinputs.attach(self.fe, self.rec, self.live, world.walls)
         self.truth = None  # maptruth.py, when a net asks
         self.net: list[Net | None] = [None] * n
-        self.state: list = [None] * n  # what the net of this seat remembers
+        self.has = np.zeros((len(PARTS) + 2, n), bool)  # which of PARTS the net of a seat has, then dash_ahead and goals_on
+        self.kind, self.kinds = np.zeros(n, np.int64), []  # the net of a seat by number, the nets of one team next to each other
+        self.state = np.zeros((2, n, 0), F32)  # what the net of a seat remembers; one with a small memory leaves the rest empty
         self.held, self.greedy, self.fresh = np.zeros(n, bool), np.zeros(n, bool), np.zeros(n, bool)
         self.hold, self.hold_left, self.hold_dir = np.ones(n, np.int64), np.zeros(n, np.int64), np.zeros(n, np.int64)
         self.dice, self.at = np.zeros((n, CAP // 2 + 1, 4), F32), np.zeros(n, np.int64)
@@ -202,14 +246,25 @@ class Seats:
         if "actor_enc.nav_input" in net.b.w and self.nav is None:
             from allen_bot.navigator import Navigator
             self.nav = Navigator(self.world.info, self.n)
+            from allen_bot.autorouter import the_router
+            unit(the_router().net, True)
         if net.b.goals_on and body not in self.places:
             self.places[body] = goals.Goals(self.world.info, self.n, body=body)
 
     def start(self, net: Net, seed: int, style: np.ndarray | None = None) -> int:
         """AllenBotV2.reset and on_round_start, for a seat that is free -> its row"""
         i = self.free.pop()
-        self.net[i], self.greedy[i], self.hold[i], self.state[i] = net, net.b.greedy, net.b.move_hold, np.zeros((2, net.memory), F32)
+        self.net[i], self.greedy[i], self.hold[i] = net, net.b.greedy, net.b.move_hold
+        if net.memory > self.state.shape[2]:
+            self.state = np.concatenate([self.state, np.zeros((2, self.n, net.memory - self.state.shape[2]), F32)], -1)
+        self.state[:, i] = 0.0
         self.fresh[i], self.held[i], self.hold_left[i], self.hold_dir[i], self.at[i] = True, False, 0, 0, 0
+        self.has[:, i] = net.has
+        if net not in self.kinds:
+            was = self.kinds
+            self.kinds = sorted(was + [net], key=lambda q: q.team)
+            self.kind[:] = np.array([self.kinds.index(q) for q in was] or [0])[self.kind]
+        self.kind[i] = self.kinds.index(net)
         if style is not None or self.style is not None:
             from allen_bot.stylein import STYLE_W
             self.style = np.zeros((self.n, STYLE_W), F32) if self.style is None else self.style
@@ -227,6 +282,8 @@ class Seats:
         """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb, who has a shield (R, 6) -> self.seq, their buttons for the next two ticks."""
         from allen_bot.features import adapt_obs_277, oob_side_277, put_seat, put_shield
         from allen_bot.submission_v2 import DIRS, NVEC, V2_ENEMY_OFF, decode_menu, holding, walk_on
+        order = np.argsort(self.kind[r], kind="stable")  # the rows of a net next to each other, and the nets of a team: then each gets its piece without a copy
+        r, ai, raw, mw, sw, pb, shields = (None if x is None else x[order] for x in (r, ai, raw, mw, sw, pb, shields))
         W, n, raw = self.world, self.n, np.nan_to_num(raw)
         seen = adapt_obs_277(raw)
 
@@ -239,7 +296,8 @@ class Seats:
         if self.fresh.any() and not self.old:
             self.rec.reset(self.fresh)
         a = full(ai)
-        mapped = np.array(["actor_enc.map_truth" in self.net[i].b.w for i in r])  # D243
+        map_truth, dash_clock, disc_way, seat_input, push_input, edge_input, shield_input, body_route, nav_input, style_gate, dash, goes = self.has[:, r]
+        mapped = map_truth  # D243
         if mapped.any():
             from allen_bot.maptruth import RAYS, MapTruth, put_edge
             self.truth = self.truth or MapTruth(W.info, n, fast=True)
@@ -248,65 +306,76 @@ class Seats:
         feat = self.fe.transform(np.clip(np.nan_to_num(full(seen), nan=0.0, posinf=10.0, neginf=-10.0), -10.0, 10.0), W.wh[a], alive_mask=on, reset_mask=self.fresh,
                                  arena_walls=W.walls if self.old else self.live.sync(a, full(mw), full(pb)), arena_indices=a if self.old else np.arange(n), arena_centers=W.mid[a],
                                  oob_side=full(oob_side_277(raw)), recall=self.rec, held=self.held,
-                                 dash_clock=full(np.array(["actor_enc.dash_clock" in self.net[i].b.w for i in r])), true_clocks=full(mapped))
+                                 dash_clock=full(dash_clock), true_clocks=full(mapped))
         if mapped.any():
             feat[r[mapped]] = put_edge(feat[r[mapped]], seen[mapped], oob_side_277(raw)[mapped], W.wh[ai[mapped]])
-        told = np.array(["actor_enc.disc_way" in self.net[i].b.w for i in r])
+        told = disc_way
         if told.any():
             from allen_bot.discway import put_way
             q = r[told]
             feat[q] = put_way(feat[q], seen[told], W.nav, ai[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], pb[told], mw[told])
-        new, self.fresh, told = self.fresh, np.zeros(n, bool), np.array(["actor_enc.seat_input" in self.net[i].b.w for i in r])
+        new, self.fresh, told = self.fresh, np.zeros(n, bool), seat_input
         if told.any():
             feat[r[told]] = put_seat(feat[r[told]], seen[told])
-        told = np.array(["actor_enc.push_input" in self.net[i].b.w for i in r])
+        told = push_input
         if told.any():
             from allen_bot.pushes import free_border, put_push
             q = r[told]
             feat[q] = put_push(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
-        told = np.array(["actor_enc.edge_input" in self.net[i].b.w for i in r])
+        told = edge_input
         if told.any():
             from allen_bot.edges import put_edges
             from allen_bot.pushes import free_border
             q = r[told]
             feat[q] = put_edges(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
-        told = np.array(["actor_enc.shield_input" in self.net[i].b.w for i in r])
+        told = shield_input
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
         at = ai + len(W.info) * mapped
-        arrow, told = self.fast.route(at, raw, pb=pb, mw=mw)[0], np.array(["actor_enc.body_route" in self.net[i].b.w for i in r])
+        arrow, told = self.fast.route(at, raw, pb=pb, mw=mw)[0], body_route
         if told.any():
             from allen_bot.bodyroute import put_route
             arrow = np.array(arrow)
             arrow[told] = put_route(arrow[told], raw[told], W.nav, ai[told], self.live, r[told], pb[told], mw[told])
         f = np.concatenate([feat[r], self.fast.grid(at, raw, mw, sw, pb), arrow] + ([] if self.old else [self.fe.rec_out[r]]), -1)
-        told = np.array(["actor_enc.nav_input" in self.net[i].b.w for i in r])
+        told = nav_input
         if self.nav is not None:  # D286, last: the router reads all the others
             f = self.nav.put(full(f), full(told), a, W.wh[a], W.mid[a], full(np.nan_to_num(oob_side_277(raw))), (full(mw), full(sw), full(pb)), new, self.live)[r]
         if self.style is not None:
             from allen_bot.stylein import style_of
-            told = np.array(["actor_enc.style_gate.weight" in self.net[i].b.w for i in r])
+            told = style_gate
             style_of(f)[told] = self.style[r[told]]
-        dash, to = np.array([self.net[i].b.dash_ahead for i in r]), {}
+        to = {}
         if dash.any():  # D175
             from allen_bot.dashahead import inputs
             ahead = inputs(self.live, full(f), full(seen), W.wh[a], W.mid[a], full(dash))[r]
         for body, g in self.places.items():  # D177: where each place is from here, and the next step on the way
-            mine = np.array([self.net[i].b.goals_on and ("actor_enc.body_route" in self.net[i].b.w) == body for i in r])
+            mine = goes & (body_route == body)
             to[body] = g.refresh(np.where(full(mine), a, -1), feat, W.wh[a], W.mid[a], full(np.nan_to_num(oob_side_277(raw))), (full(mw), full(sw), full(pb)), reset=new, walls=self.live)[r]
-        z, groups, go = np.empty((len(r), sum(NVEC) if self.old else 53), F32), {}, np.full(n, -1)
-        for j, i in enumerate(r):
-            groups.setdefault(id(self.net[i]), []).append(j)
-        for js in groups.values():
-            net = self.net[r[js[0]]]
-            x = [f if len(js) == len(r) else f[js]] + ([ahead[js]] if net.b.dash_ahead else []) + ([to["actor_enc.body_route" in net.b.w][js]] if net.b.goals_on else [])
-            z[js], new, there = net.logits(x[0] if len(x) == 1 else np.concatenate(x, -1), np.stack([self.state[r[j]] for j in js], 1))
-            for k, j in enumerate(js):
-                self.state[r[j]] = new[:, k]
+        z, go, kind = np.empty((len(r), sum(NVEC) if self.old else 53), F32), np.full(n, -1), self.kind[r]
+        cut = [0, *(np.flatnonzero(np.diff(kind)) + 1).tolist(), len(r)]
+        teams: list[list] = []  # (net, its rows from, to), the nets of a team side by side
+        for s, e in zip(cut, cut[1:]):
+            net = self.kinds[kind[s]]
+            if not teams or teams[-1][0][0].team != net.team:
+                teams.append([])
+            teams[-1].append((net, s, e))
+        for team in teams:
+            net, s0 = team[0][0], team[0][1]
+            js = slice(s0, team[-1][2])
+            x = [f[js]] + ([ahead[js]] if net.b.dash_ahead else []) + ([to["actor_enc.body_route" in net.b.w][js]] if net.b.goals_on else [])
+            x, states = x[0] if len(x) == 1 else np.concatenate(x, -1), [self.state[:, r[s:e], :q.memory] for q, s, e in team]
+            if net.net is None:
+                z[js], new, there = net.logits(x, states[0])
+                news = [new]
+            else:
+                z[js], news, there = together([q for q, _, _ in team], [e - s0 for _, _, e in team], x, states)
+            for (q, s, e), new in zip(team, news):
+                self.state[:, r[s:e], :q.memory] = new
             if there is not None:
                 go[r[js]] = self._draw(r[js], there, 1)
         for body, g in self.places.items():  # the others keep what they have
-            g.choose(np.where((go >= 0) & np.array([q is not None and ("actor_enc.body_route" in q.b.w) == body for q in self.net]), go, g.goal))
+            g.choose(np.where((go >= 0) & (full(body_route) == body), go, g.goal))  # go: of seats that play now
         # AllenBotV2._decide
         moves = [self._draw(r, x, k) for k, x in enumerate(np.split(z, np.cumsum(NVEC)[:-1], -1))] if self.old else [self._draw(r, z, 0)]
         move = moves[0]
@@ -633,13 +702,16 @@ _T: dict = {}  # what a forked process finds ready: the table, the parts of the 
 
 
 def parts(table: Table, jobs: list, procs: int) -> list[list]:
-    """The matches in the parts the processes take: rounds of one pairing together, so that few nets answer for many rows. Pairings with a bot that plays alone come first, because
-    their matches cost the most, and in the order given: that way the objects needed at a time are of all those bots, not many of the same."""
+    """The matches in the parts the processes take: rounds of one pairing together, and all pairings with the same opponent, so that few nets answer for many rows: for a big net
+    2 rows take as long as 16 (Speed 35). Pairings with a bot that plays alone come first, because their matches cost the most, and in the order given: that way the objects needed
+    at a time are of all those bots, not many of the same."""
+    foes = {b: i for i, b in enumerate(dict.fromkeys(j[1] for j in jobs))}
     pair: dict = {}
     for j in jobs:
         pair.setdefault("alone" if table.alone(j) else j[:2], []).append(j)
     size = max(1, min(table.n, math.ceil(len(jobs) / procs / 4)))  # four parts a process at least, or the last ones to come find nothing left
-    return [L[i:i + size] for _, L in sorted(pair.items(), key=lambda x: x[0] != "alone") for i in range(0, len(L), size)]
+    pairs = sorted(pair.items(), key=lambda x: -1 if x[0] == "alone" else foes[x[0][1]])
+    return [L[i:i + size] for _, L in pairs for i in range(0, len(L), size)]
 
 
 def _work(_) -> list:

@@ -154,6 +154,29 @@ def test_any_number_of_processes_and_places(nets):
     assert Q.exam(who, jobs, 1, 16) == one and Q.exam(who, jobs, 3, 5) == one
 
 
+def test_nets_of_a_team_say_what_each_says_alone(nets, tmp_path):
+    """Speed 35: what goes before and after the sums is done once for all nets that are made alike."""
+    from allen_bot.test_fastnet import rows
+    S.export(save(tmp_path, "c", 7, clock=True), str(tmp_path / "c.npz"))
+    a, c, b = (Q.Net(x, False) for x in (nets["a"], str(tmp_path / "c.npz"), nets["b"]))
+    assert a.team == c.team != b.team  # b's menu has other rules
+    f, s = rows(17, FULL, 3).numpy(), np.random.default_rng(1).normal(size=(2, 17, 128)).astype(np.float32)
+    z, (p, q), to = Q.together([a, c], [5, 17], f, [s[:, :5], s[:, 5:]])
+    (x, u, _), (y, v, _) = a.logits(f[:5], s[:, :5]), c.logits(f[5:], s[:, 5:])
+    assert to is None and np.array_equal(z, np.concatenate([x, y])) and np.array_equal(p, u) and np.array_equal(q, v) and not np.array_equal(x, c.logits(f[:5], s[:, :5])[0])
+
+
+def test_a_round_starts_the_same_from_memory():
+    """Speed 35: the start positions of a round are worked out once."""
+    W = Q.World()
+    for a in range(len(Q.MAPS)):
+        for shields in ([], [1]):
+            (e, x), (g, y) = W.start(a, 11, shields), W.start(a, 11, shields)
+            (h, z) = Q.World().start(a, 11, shields) if a < 2 else (g, y)
+            assert e is not g and np.array_equal(x, y) and np.array_equal(x, z) and e._sim.get_snapshot() == g._sim.get_snapshot() == h._sim.get_snapshot()
+    assert len(W.spots) == len(Q.MAPS) and not np.array_equal(x, W.start(a, 12)[1])
+
+
 def test_old_nets_play_in_company_too(nets, capsys):
     T = Q.Table({"a": ("net", nets["a"], False), "old": ("net", nets["old"], False)}, 4)
     assert not T.alone(("a", "old", 0, 1)) and T._net("old").old and not T._net("a").old and "one row" not in capsys.readouterr().out
@@ -168,6 +191,8 @@ def test_the_parts_of_an_exam(nets, monkeypatch):
         P = Q.parts(T, jobs, procs)
         assert sorted(j for p in P for j in p) == sorted(jobs) and all(len({j[1] for j in p}) == 1 and len(p) <= most for p in P) and len(P) >= 4 * procs * (procs > 1)
         assert [p[0][1] for p in P] == sorted((p[0][1] for p in P), key=["mick", "b", "old"].index)
+    two = [(x, v, k, 7 * k) for x in ("a", "b") for k in range(12) for v in ("old", "a", "b") if v != x]  # one opponent after the other, whoever is under test
+    assert [j[1] for p in Q.parts(T, two, 1) for j in p] == ["old"] * 24 + ["b"] * 12 + ["a"] * 12
 
 
 def test_few_objects_of_bots_that_play_alone(nets, monkeypatch):

@@ -63,6 +63,41 @@ impl Linear {
         self.plain = (0..o * i).map(|k| self.w[(k / i / NR) * NR * i + k % i * NR + k / i % NR]).collect();
     }
 
+    /// Apple's library gives a product to the matrix unit only when it is big enough, and there it adds up in the order of the inputs, as `run` does: the same bits, whoever
+    /// shares the batch. Below that it goes another way. -> the rows from which on a layer of this size has our bits; never (MAX) if this Mac does not do it so.
+    /// Tried out once per size and process, with numbers of which a third is zero.
+    #[cfg(target_os = "macos")]
+    fn same_from(i: usize, o: usize) -> usize {
+        static KNOWN: std::sync::Mutex<Vec<(usize, usize, usize)>> = std::sync::Mutex::new(Vec::new());
+        if let Some(k) = KNOWN.lock().unwrap().iter().find(|k| (k.0, k.1) == (i, o)) {
+            return k.2;
+        }
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64 ^ (i as u64) << 32 ^ o as u64;
+        let mut draw = |n: usize, gaps: bool| -> Vec<f32> {
+            (0..n)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    if gaps && seed >> 8 & 3 == 0 { 0.0 } else { (seed >> 40) as f32 / (1u64 << 23) as f32 - 1.0 }
+                })
+                .collect()
+        };
+        let (w, b, x) = (draw(i * o, false), draw(o, false), draw(i * 67, true));
+        let (own, mut unit) = (Linear::new(&w, &b, i), Linear::new(&w, &b, i));
+        unit.blas(1);
+        let (mut p, mut q) = (vec![], vec![]);
+        let mut same = |n: usize| {
+            own.run(&x, n, &mut p);
+            unit.run(&x, n, &mut q);
+            p.iter().zip(&q).all(|(a, b)| a.to_bits() == b.to_bits())
+        };
+        let least = 40_960usize.div_ceil(i * o).clamp(2, 16);
+        let from = if [least, least + 1, least + 2, 2 * least + 1, 16, 17, 31, 48, 67].into_iter().filter(|n| *n >= least).all(&mut same) { least } else { usize::MAX };
+        KNOWN.lock().unwrap().push((i, o, from));
+        from
+    }
+
     /// x: n rows of `i`, row by row -> out: n rows of `o`.
     #[inline(always)]
     fn run(&self, x: &[f32], n: usize, out: &mut Vec<f32>) {
@@ -992,24 +1027,28 @@ impl AllenNet {
     /// This build knows residual blocks.
     #[classattr]
     const RES: bool = true;
+    /// And `blas(.., same=True)`.
+    #[classattr]
+    const SAME: bool = true;
 
-    /// On a Mac: from `rows` rows on the dense layers go to Apple's matrix unit (training; an exam must not depend on the size of a batch). -> does it?
+    /// On a Mac: from `rows` rows on the dense layers go to Apple's matrix unit. -> does it?
     /// pictures: the layer behind the pictures too. It is mostly zeros and its weights are there twice then, 1.3 MB: for a net that is asked for many rows and keeps its weights.
-    #[pyo3(signature = (rows, pictures=false))]
+    /// same: only where the bits are those of our own sums (exams: an answer must not depend on how many ask; Speed 35). Without it a small layer may round in another way.
+    #[pyo3(signature = (rows, pictures=false, same=false))]
     #[allow(unused_variables)]
-    fn blas(&mut self, rows: usize, pictures: bool) -> bool {
+    fn blas(&mut self, rows: usize, pictures: bool, same: bool) -> bool {
         #[cfg(target_os = "macos")]
         {
             let one = [&mut self.me].into_iter().chain(&mut self.opp).chain(&mut self.disc).chain(&mut self.trunk).chain(&mut self.heads);
             let core = self.lstm.iter_mut().flat_map(|m| [&mut m.ih, &mut m.hh, &mut m.out]);
             for l in one.chain(core).chain(self.res.iter_mut().flat_map(|r| [&mut r.a, &mut r.b])) {
-                l.blas(rows);
+                l.blas(if same { rows.max(Linear::same_from(l.i, l.o)) } else { rows });
             }
             for p in self.pics.iter_mut().filter(|_| pictures) {
                 let (i, o, wide) = (p.fc.i, p.fc.o, p.fc.wide);
                 let w: Vec<f32> = (0..o * i).map(|k| p.fc.w[k % i * wide + k / i]).collect();
                 let mut l = Linear::new(&w, &p.fc.b[..o], i);
-                l.blas(rows);
+                l.blas(if same { rows.max(Linear::same_from(i, o)) } else { rows });
                 l.w = vec![]; // for fewer rows there is `fc`
                 p.dense = Some(l);
             }

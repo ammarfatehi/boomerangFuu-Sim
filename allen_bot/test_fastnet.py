@@ -133,7 +133,7 @@ def test_memory_stays_together_over_a_long_round():
 
 @pytest.mark.parametrize("kind", ["recipe", "wide"])
 def test_a_row_does_not_depend_on_its_batch(kind, monkeypatch):
-    monkeypatch.setattr(fastnet, "BLAS", 0)  # Apple's matrix unit adds up in another order for another number of rows; exams and matches do without it
+    monkeypatch.setattr(fastnet, "BLAS", 0)  # Apple's matrix unit adds up small layers in another order for another number of rows; exams use it only for the others
     p = fastnet.attach(net(kind))
     x, s = rows(13, KINDS[kind][0]), torch.randn(2, 13, 128) if KINDS[kind][1].get("lstm") else None
     all_, _ = p.fast.run(x, s)
@@ -165,6 +165,22 @@ def test_the_matrix_unit_behind_the_pictures(monkeypatch):
     for p, q in zip(a.run(x, s)[0], b.run(x, s)[0]):
         assert (p - q).abs().max() < 2e-5 * max(1.0, float(p.abs().max()))
     assert all(torch.equal(p, q) for p, q in zip(a.run(x[:3], s[:, :3])[0], b.run(x[:3], s[:, :3])[0]))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Apple's matrix unit")
+@pytest.mark.parametrize("kind", ["recipe", "res_wide"])
+def test_the_matrix_unit_with_our_own_bits(kind, monkeypatch):
+    """Speed 35: exams use it too, but only where a layer is big enough for it to add up in our order. Then no answer depends on how many ask."""
+    monkeypatch.setattr(fastnet, "BLAS", 0)
+    own, same, any_ = (fastnet.attach(net(kind)).fast for _ in range(3))
+    assert same.core.blas(8, True, True) and any_.core.blas(8, True)
+    x, s = rows(70, FULL, 4), torch.randn(2, 70, 128)
+    other = 0
+    for n in (*range(1, 35), 48, 64, 70):
+        a, b, c = (f.run(x[:n], s[:, :n]) for f in (own, same, any_))
+        assert all(torch.equal(u, v) for u, v in zip([*a[0], a[1]], [*b[0], b[1]])), n
+        other += any(not torch.equal(u, v) for u, v in zip(a[0], c[0]))
+    assert other  # without that care some of them round in another way
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 5, 6, 7, 13])
