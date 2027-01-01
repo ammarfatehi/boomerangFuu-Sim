@@ -1,7 +1,8 @@
 """`bfu test` and `bfu run`: tests and measuring scripts on the laptop, with the code as it stands in this folder (Speed 11).
 
 Five sessions tested on this PC at once, next to two trainings: a test file took 3 to 10 times as long there, and the trainings lost a third of their time to it. The laptop's trainings go first on its
-fast cores (cores.py), so there a test disturbs nobody. When the laptop does not answer the PC does it, tied to 4 of its 16 threads.
+fast cores (cores.py), so there a test disturbs nobody. When the laptop does not answer the PC does it. There all of it stays on 4 of the 16 threads
+while a training runs, and has the whole machine otherwise (ASIDE, Speed 28).
 
 What the folder holds is put together as a commit that no branch knows (nothing has to be committed, nothing here changes), and goes to ~/src/bfu-test-NAME through the same sync as a training folder."""
 from __future__ import annotations
@@ -26,6 +27,31 @@ def _leash():  # the other end keeps this open as long as it lives: with it all 
     while os.read(0, 1): pass
     os.killpg(0, signal.SIGKILL)
 threading.Thread(target=_leash, daemon=True).start()
+'''
+
+ASIDE = r'''
+import glob, time
+def _trains(proc="/proc"):  # a training that is at work; a halted one (kill -STOP) takes nothing
+    for d in glob.glob(proc + "/[0-9]*"):
+        try:
+            a = open(d + "/cmdline", "rb").read().split(b"\0")
+            if b"allen_bot.train_ppo" in a[:6] and b"python" in a[0] and open(d + "/stat").read().rsplit(")", 1)[1].split()[0] != "T": return True
+        except (OSError, IndexError): pass
+    return False
+def _tie(cpus, proc="/proc"):  # every thread of all that was started here; what starts later takes it over from them
+    for d in glob.glob(proc + "/[0-9]*"):
+        try:
+            if os.getpgid(int(d.rsplit("/", 1)[1])) != os.getpgid(0): continue
+            for t in os.listdir(d + "/task"): os.sched_setaffinity(int(t), cpus)
+        except (OSError, ValueError): pass
+def _aside():
+    was = None
+    while True:
+        now = _trains()
+        if now or now != was: _tie(range(4) if now else range(os.cpu_count()))
+        was = now; yield
+_round = _aside(); next(_round)
+threading.Thread(target=lambda: [time.sleep(5) for _ in _round], daemon=True).start()
 '''
 
 RUNNER = r'''
@@ -252,9 +278,8 @@ def stream(B, m: str, d: str, code: str) -> tuple[int, str]:
     """python there with `code`, its words shown as they come -> (exit, the RESULT line)"""
     import shlex
     head = ["wsl.exe", "--"] if m == "pc" else ["ssh", "-o", "ConnectTimeout=12", "-o", "BatchMode=yes", "laptop"]
-    tie = "taskset -c 0-3 " if m == "pc" else ""
-    sh = f"cd ~/src/{d} && export PATH={B.VENV[m]}/bin:$PATH PYTHONPATH=. OMP_NUM_THREADS=1 && exec {tie}python -W ignore -u .job.py\n"
-    B.put(m, f"~/src/{d}/.job.py", (LEASH + code).encode())
+    sh = f"cd ~/src/{d} && export PATH={B.VENV[m]}/bin:$PATH PYTHONPATH=. OMP_NUM_THREADS=1 && exec python -W ignore -u .job.py\n"
+    B.put(m, f"~/src/{d}/.job.py", (LEASH + (ASIDE if m == "pc" else "") + code).encode())
     p = subprocess.Popen([*head, "bash", "-s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     p.stdin.write(sh.encode()); p.stdin.flush()  # and stays open: LEASH
     last = ""
@@ -280,6 +305,8 @@ def main(a, B) -> int:
     t0 = time.time()
     say = lambda s: print(f"{time.time() - t0:4.0f} s  {s}", flush=True)
     commit = snapshot(B)
+    if a.do == "run" and a.args[-2:-1] == ["--on"] and a.args[-1] in PROCS:  # behind the script's own words argparse leaves it to the script
+        a.on, a.args = a.args[-1], a.args[:-2]
     m = a.on or ("laptop" if awake(B) else "pc")
     d = alone(folder(B))
     if a.do == "run":

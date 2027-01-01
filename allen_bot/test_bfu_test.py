@@ -75,3 +75,27 @@ def test_two_calls_at_once_get_a_folder_each(tmp_path, monkeypatch):
 def test_two_checkouts_never_share_a_folder():
     a, b = (T.folder(SimpleNamespace(ROOT=Path(x))) for x in ("C:/a/train", "C:/b/train"))
     assert a != b and a.startswith("bfu-test-train")
+
+
+def test_on_the_pc_a_job_gives_way_to_a_training_and_only_then(tmp_path):
+    def p(pid, state, *cmd):
+        d = tmp_path / str(pid); d.mkdir(exist_ok=True); (d / "cmdline").write_bytes("\0".join(cmd).encode() + b"\0"); (d / "stat").write_text(f"{pid} (python (x)) {state} 1 1")
+    g = {"os": os, "threading": SimpleNamespace(Thread=lambda **k: SimpleNamespace(start=lambda: None))}
+    exec(T.ASIDE.replace("next(_round)", "0"), g); trains = lambda: g["_trains"](str(tmp_path).replace("\\", "/"))
+    (tmp_path / "77").mkdir()  # one that ended meanwhile
+    p(5, "S", "bash", "-c", "python -m allen_bot.train_ppo --out x"); p(6, "R", "python3", "-I", "allen_bot/trainq.py", "take", "train")
+    assert not trains()
+    p(8, "T", "python", "-m", "allen_bot.train_ppo", "--total", "5"); assert not trains()
+    p(9, "S", "/home/a/.venvs/bfu/bin/python", "-W", "ignore", "-m", "allen_bot.train_ppo", "--total", "5"); assert trains()
+    ties, now = [], iter([False, False, True, True, False]); g["_trains"], g["_tie"] = lambda: next(now), lambda c: ties.append(len(c)); r = g["_aside"]()
+    for _ in range(5): next(r)
+    assert ties == [os.cpu_count(), 4, 4, os.cpu_count()]  # while it trains again and again: helpers may have come from one that was not tied yet
+
+
+def test_the_machine_may_be_named_behind_the_script(B, tmp_path, monkeypatch):
+    f = tmp_path / "look.py"; f.write_text("print(1)\n"); said = []
+    monkeypatch.setattr(T, "snapshot", lambda b: "c"); monkeypatch.setattr(T, "awake", lambda b: True); monkeypatch.setattr(T, "alone", lambda d: d); monkeypatch.setattr(T, "folder", lambda b: "d")
+    monkeypatch.setattr(T, "bring", lambda *a: None); monkeypatch.setattr(T, "stream", lambda b, m, d, code: (said.append((m, code.split("sys.argv = ")[1].split(";")[0])), (0, ""))[1])
+    for args in (["3", "--on", "pc"], ["3"], ["--on", "left"]):
+        T.main(SimpleNamespace(do="run", script=str(f), args=args, on=None), B)
+    assert said == [("pc", "['look.py', '3']"), ("laptop", "['look.py', '3']"), ("laptop", "['look.py', '--on', 'left']")]

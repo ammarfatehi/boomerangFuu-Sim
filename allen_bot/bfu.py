@@ -143,7 +143,7 @@ bfu run SCRIPT.py [ARG ...] [--on laptop|pc]
 Your folder as it is, uncommitted changes and new files too, goes to a folder of its own on the laptop (~/src/bfu-test-...), and the test files run there side by side, long ones in parts.
 NAME: a test file (edges, test_edges.py) or a module (env.py: its test and every test that imports it). Without names: what you changed against policy/allen/rl. --all: every test file.
 What fails is played again without your change, so it says "YOUR CHANGE" or "failed before it too". Exit 0: ALL GOOD, that is nothing that your change broke.
-If the laptop sleeps the PC does it, tied to 4 threads. Do not run pytest on this PC yourself while something trains here: it takes several times as long and slows the training.
+If the laptop sleeps the PC does it, on 4 threads while a training runs there and on all 16 otherwise. Do not run pytest on this PC yourself while something trains here: it takes several times as long and slows the training.
 run: the script goes along by itself; it runs in that folder with allen_bot importable, and what it prints comes back. Files that it writes stay there.""",
     "result": """bfu result JOB good|bad|unclear|info "one or two plain sentences" [--score laptop:~/src/bfu-x/out/e.json ...] [--title T --about A]
 
