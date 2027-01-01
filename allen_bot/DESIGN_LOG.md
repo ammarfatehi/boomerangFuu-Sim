@@ -6570,6 +6570,15 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 4. Else (one healthy, one not): cannot tell.
 Shown and not judged: wins against the practice bots and against the league in training, the share of time of the practice bots, and the four nets against each other.
 `bfu start` takes a league without a share only with `NO_SHARE = "why"`.
+**From nothing with many opponents before:** MX_1 to 3 (D156), 87 opponents, but with half for the practice bots and fixed weights: .546 against .568, no help. The eight of D156 had no practice bots at all, but only each other and 10M: 2 of 8 held their own. So nothing known answers this test.
+**Allen, before the result:** "ok wait for the flagship result first. If it turns out better, we need to train them all from scratch. Also any others we should retrain from scratch? Failed experiments or meta bots?" (rows 205, 206). Looked through all ideas that are out and every run with 10 or more opponents (`args.json`, both machines). Out, and tried only from a trained net with a wide league:
+| | tried as | why the start may have spoiled it |
+|---|---|---|
+| the playstyle input, rows 153 and 181 | ST (16 counts), CODE (3 numbers), from PC_s55, 46 opponents, no share | the new input and heads begin at 0 in a finished net that already plays without them; told and not told were alike against new bots |
+| residual blocks, row 134 | ALR_1, ALR_2, from PC_s55, 44 opponents, no share | the blocks were put into a finished net; the papers trained from nothing. 12 behind |
+| bigger batches, row 196 | BIG, 5M from PC_s55, with the share | could not tell, 7 points scatter; the weakest of the three cases |
+Already answered by the flagships from nothing: size (rows 123, 200), more steps (row 124), the league as such. From nothing scatters 5.5 a run, so only ideas that could bring 10 points or more are worth it.
+**Meta bots:** none has to be redone one by one. The seven weak ones of D274 had weak enemies or an odd pay, and stronger bots hold their boxes. Gen 2 from nothing would replace them anyway. Cost, estimate: 55 bots at 20M are 1.1 billion steps, 10 to 15 hours on both machines; one for each box of the grid about a third.
 
 ## D292 (2026-12-31): A speed limit for the learning rate, on the three bots that broke
 **Allen:** "U sure this is the right form of the fix?", and after the look at the logs (end of D290) "yes, run the speed limit test".
