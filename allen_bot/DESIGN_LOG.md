@@ -6984,6 +6984,10 @@ In the league (72 bots, 12 rounds a pair) S_slash wins 39.9, SA_118 44.2, WS_pat
 **Their pays, counted first** (`paycount.py`, 15 nets, 190 to 720 rounds each; pay a round of the two that get most): slash few wall WS_pat .386, SMCO .293; slash many open SMCO .299, WS_pat .152; slash many wall SMCO .153, WS_pat .095 (main2, the start net, is not among the first five: it loses 78% of its rounds to these four); direct few close wall WT_near .479, DMCW .325; direct few far wall DMFW .285, WT_far .234; direct many close open DMCO .311, DMCW .290; direct many close wall DMCW .167, WT_near .074; direct many far wall DMFW .136, WT_far .099; map few open MK_push .177, MFCW .137; map few wall MK_push .097, MFCW .071, MFCO .068.
 The weapon is right in all ten: no bot with another weapon comes near. Few or many dashes is the weak side in three (direct few far wall, both map few): there the bot with more dashes earns more, because it kills oftener. If one of those three drifts, this is why. The ten were started all the same, as each begins from a bot that is on the right side already.
 
+**Second copies of six, plan `gen1b2`** (laptop, before any result of `gen1b`): MFCO, MFCW, WT_far (weak side in the count), DMFW, DMCW, and slash many close wall from SMCO in place of main2. Of two copies of a box the one that keeps its style and wins more in `bfu style` is the one that is scored on fresh rounds by D289; for "7 of 13" a box counts once, by the first copy.
+
+**`--hold` stays out of flagship 2** (Quality, `holdrec`, D297): 5M from flag4x with it, and the net holds recall 0.1 and 0.0% of the time its boomerang is out (mark 10%); wins 66.9 against 64.9, cannot tell; with recall blocked it loses nothing. So S_recall is not built either until a start net is found that does hold recall. Limit: from a finished net, not from scratch.
+
 **4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
 
 ## Speed 33 (2027-01-01): the true rays, the clocks, the map as it stands and the arrow to the enemy in Rust

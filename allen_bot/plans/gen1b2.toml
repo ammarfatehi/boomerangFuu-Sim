@@ -1,0 +1,58 @@
+name  = "gen1b2"
+where = "laptop"
+title = "Rest of Gen 1, a second copy of six"
+about = "Second copies of the six styles most likely to drift (plan gen1b has the first), so the better one of two goes into the league."
+metas = true
+why   = "D298: two starts an arm is the rule, and the laptop is free. The slasher at walls with many dashes starts from SMCO here: main2 loses 78% of its rounds, and SMCO earns the most of that pay"
+idea  = 211
+steps = 5_000_000
+test  = ["--bias", "--init"]
+trial = 40_000
+cut   = false
+score = false                       # bfu style gen1b2
+
+[pool]
+league = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --pool-live --pool-keep 7 0.5 --dash-right --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.B_MFCO]                       # map few close wall
+title = "MFCO: map killer, few dashes, up close, at walls"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/MFCO.pt"
+args = "--bias box_map_close_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_MFCW]                       # map few close open
+title = "MFCW: map killer, few dashes, up close"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/MFCW.pt"
+args = "--bias box_map_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_WT_far]                       # direct few far wall
+title = "WT_far: straight thrower, few dashes, from afar, at walls"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/WT_far.pt"
+args = "--bias box_direct_far_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.B_SMCOw]                       # slash many close wall
+title = "SMCO: slasher, many dashes, up close, at walls"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/SMCO.pt"
+args = "--bias box_slash_close_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_DMFW]                       # direct many far wall
+title = "DMFW: straight thrower, many dashes, from afar, at walls"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/DMFW.pt"
+args = "--bias box_direct_far_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.B_DMCW]                       # direct many close wall
+title = "DMCW: straight thrower, many dashes, up close, at walls"
+seeds = [2]
+INIT = "laptop:~/.bfu/league/DMCW.pt"
+args = "--bias box_direct_close_wall=0.9 pace_many=1 pace_now=0.4"
