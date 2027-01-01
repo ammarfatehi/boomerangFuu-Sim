@@ -1,0 +1,61 @@
+name  = "gen2b"
+where = "laptop"
+title = "Gen 2, recall, bounce and the rest"
+about = "Six more styles train against our four best flagships: recalls, bounces, throws from afar and pushes into hazards."
+metas = true
+why   = "D298: in gen2try 6 of 6 came out ahead, +17 on the flagships and +12 on four nets they never met. The same recipe for the boxes gen2try and gen2a leave out"
+idea  = 211
+steps = 5_000_000
+test  = ["--bias", "--init", "--start-recalls"]
+trial = 40_000
+cut   = false
+score = false                       # fl.sh and lg2.sh (D298)
+
+[pool]                              # equal time each
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --dash-right --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.V_CR_many]                       # recall many close open
+title = "Recaller, many dashes, up close"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_CR_many.pt"
+args = "--bias box_recall_close_open=0.9 pace_many=1 pace_now=0.4 --start-recalls"
+
+[arms.V_RW_81]                       # recall many far open
+title = "Recaller, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_RW_81.pt"
+args = "--bias box_recall_far_open=0.9 pace_many=1 pace_now=0.4 --start-recalls"
+
+[arms.V_BMFO]                       # bounce many far open
+title = "Bounce thrower, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/BMFO.pt"
+args = "--bias box_bounce_far_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.V_GA_far]                       # direct many far open
+title = "Straight thrower, many dashes, from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_GA_far.pt"
+args = "--bias box_direct_far_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.V_MK_push]                       # map many close wall
+title = "Map killer, many dashes, at walls"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MK_push.pt"
+args = "--bias box_map_close_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.V_ST_far]                       # recall many far open
+title = "Second recaller from afar"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_ST_far.pt"
+args = "--bias box_recall_far_open=0.9 pace_many=1 pace_now=0.4 --start-recalls"
