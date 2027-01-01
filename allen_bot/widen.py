@@ -106,6 +106,20 @@ def add_nav(sd: dict) -> dict:
     return out
 
 
+CHARGE_START = -6.0  # with menu.KEEP = 3: a charge goes on with 5%, about as rarely as before
+
+
+def add_hold(sd: dict) -> dict:
+    """D297: the same net with "keep holding, or stop?" (--hold). Everything that starts a recall or a charge is as before. A recall that has begun goes on with 95% a
+    decision, .7 s on average: nothing moves before .22 s, and a net that draws anew 30 times a second never got there. A charge goes on with 5%: it hardly charges, and a habit of it is nothing to start with."""
+    a = arch_from_state_dict(sd)
+    if not a["menu"] or a["keep"] or a["goals"] or a["walks"]: raise ValueError("it has the question already, no menu, places of its own (--goals), or walks it holds (--move-hold)")
+    out = {k: v.clone() for k, v in sd.items()} | {"actor_enc.keep": torch.tensor(1.0)}
+    for i, start in ((1, CHARGE_START), (2, 0.0)):  # outputs the menu left without a job: what they hold is what a fresh net had
+        out[f"actor_heads.{i}.weight"].zero_(); out[f"actor_heads.{i}.bias"].fill_(start)
+    return out
+
+
 def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
     """D255: the same net, told how the enemy plays, with `heads` more move heads mixed by it. Gates and the new inputs' weights start at 0: move for move as before."""
     a = arch_from_state_dict(sd)
@@ -120,6 +134,8 @@ def add_style(sd: dict, heads: int = 4, seed: int = 0) -> dict:
 
 
 if __name__ == "__main__":
+    if sys.argv[3] == "hold":  # OUT.pt IN.pt hold
+        torch.save(add_hold(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("asked whether it keeps holding:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "style":  # OUT.pt IN.pt style HEADS
         torch.save(add_style(torch.load(sys.argv[2], map_location="cpu", weights_only=True), int(sys.argv[4])), sys.argv[1]); print("told how the enemy plays:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "nav":  # OUT.pt IN.pt nav

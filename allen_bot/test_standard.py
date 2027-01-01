@@ -48,6 +48,22 @@ def test_an_old_net_is_taught_what_it_lacks_whatever_it_has(tmp_path):
             assert not S.missing(torch.load(new, weights_only=True)) and set(S.missing(torch.load(f, weights_only=True))) == set(S.INPUTS) - {keys[k] for k in has}  # the old file stays
 
 
+def test_a_finished_net_is_asked_whether_it_keeps_holding(tmp_path):
+    """D297: --hold on a net that never had it: nothing changes until he holds; then a recall goes on with 95%, a charge with 5%, and the net that trains on learns both"""
+    from allen_bot import menu as M
+    sd = S.taught(net()); sd["actor_heads.2.weight"][:] = 7.0; f = tmp_path / "old.pt"; torch.save(sd, f)  # whatever those two outputs held before
+    a, say = S.standard(OK + ["--init", str(f), "--hold"], str(tmp_path)); got = torch.load(a[a.index("--init") + 1], weights_only=True); assert "keeps holding" in say
+    assert S.standard(OK + ["--init", str(f)], str(tmp_path))[0].count(str(f)) == 1 and S.standard(OK + ["--init", a[a.index("--init") + 1], "--hold"], str(tmp_path))[1].endswith("had them")  # the other arm keeps its net; asked once is enough
+    assert set(got) == set(sd) | {"actor_enc.keep"} and all(torch.equal(v, got[k]) for k, v in sd.items() if not k.startswith(("actor_heads.1.", "actor_heads.2.")))
+    D = TOTAL_FEAT_DIM_PATH + REC_W; old, new = (AllenPolicy(obs_dim=D, **arch_from_state_dict(x)) for x in (sd, got)); old.load_state_dict(sd); new.load_state_dict(got)
+    o = torch.rand(300, D); o[:, M._R + 4] = o[:, 9] = o[:, 10] = o[:, 11] = o[:, 12] = 0; o[:, M._CD] = 0; o[:, 6] = (torch.arange(300) < 100).float(); o[:, M._R] = (torch.arange(300) < 200).float(); o[:, M._R + 3] = ((torch.arange(300) >= 100) & (torch.arange(300) < 200)).float(); o[:, M._D + 6] = o[:, M._D + 7] = 1
+    s = [torch.zeros(2, 300, n.mem_w) for n in (old, new)]; p, q = (torch.softmax(n.step(o, x)[0][0], -1) for n, x in zip((old, new), s))
+    torch.testing.assert_close(p[200:], q[200:]); torch.testing.assert_close(q[100:200, M.RECALL_I], torch.full((100,), 1 / (1 + np.exp(-3.0))).float()); torch.testing.assert_close(q[:100, M.CHARGE_I], torch.full((100,), 1 / (1 + np.exp(3.0))).float())
+    (-torch.log(q[100:200, M.RECALL_I]).mean() - torch.log(q[:100, M.CHARGE_I]).mean()).backward(); assert all(new.actor_heads[i].weight.grad.abs().sum() > 0 for i in (1, 2))
+    for bad in (got, sd | {"actor_enc.goals": torch.tensor(1.0)}):
+        with pytest.raises(ValueError): S._w("add_hold")(bad)
+
+
 def test_the_match_bot_plays_a_net_with_all_of_them(tmp_path):
     from allen_bot import submission_v2 as M
     sd = S.taught(net()); np.savez(tmp_path / "n.npz", **{k: v.numpy() for k, v in sd.items() if k.startswith(("actor_enc.", "actor_heads."))})

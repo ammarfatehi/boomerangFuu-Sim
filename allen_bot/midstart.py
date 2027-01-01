@@ -25,7 +25,7 @@ MAX_USES, MIN_USES = 12, 4
 _ENV_ROWS = ("obs", "raw277", "oob_side", "alive",  # raw277 / oob_side are the same arrays as their `_next` twins here
               "seat_alive", "_opp_dash_cd", "_opp_slash_cd",
              "_opp_prev_dash", "_opp_prev_slash", "bot_types", "is_snap", "snap_idx", "script_idx", "aimbot_bucket", "snap_act", "_aim_rec",
-             "_stun0", "_was_stunned", "_was_back")  # the last three: what the extra pay (env._bias_pay) looks back at
+             "_stun0", "_was_stunned", "_was_back", "_pull_ago")  # the last four: what the extra pay (env._bias_pay) looks back at
 _POOL = ("fe", "rec", "fe_t", "rec_t", "mv")  # what a pool net's seat remembers, one row per opponent seat that plays
 # what a scripted bot gets from the env it sits in (rebuilt by MickDriver.new_round), not from the round
 _BOT_SKIP = {"nav", "walls", "grid", "_nav_cache", "_grid_cache", "_walls_cache", "portals", "_dyn_fn", "_ai", "size", "center", "_script_kind"}

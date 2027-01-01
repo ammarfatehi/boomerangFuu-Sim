@@ -6882,3 +6882,27 @@ Allen's words are row 209. Until now "alike" meant habits counted from recording
 3. **Are the habits a good marker?** Order of all pairs by habits against their order by results: .7 or more good, under .4 poor.
 4. The eight throwers of the box "few dashes, from afar": each pair by mark 1.
 **Limits known now:** the same results do not prove the same play: two bots that are merely as strong as each other can look alike, so the share of pairs within 5 points that have unlike habits is shown too. And what a bot teaches as an opponent is not measured here; only training against one and playing the other would.
+
+## D297 (2027-01-01): Ask "keep holding, or stop?" again, on the flagship, and pay only for recalls made with the button
+**Allen**, on a round he won against RFFO (Rooms, 03:22): "why wasnt the bot recalling boomerang?" (row 212).
+**What happened there** (the recorded round played again with the same net, both players and the boomerang held to the recording; before the first throw the net repeats the recording by itself, so the set-up is right):
+- It threw at 2.3 s and missed. The boomerang flew back by itself, hit walls and lay behind one from 3.65 s until the bot died at 8.2 s. The bot stayed 8 to 13 away, never fetched it, never pressed recall.
+- It could have: recall was open in 149 of its 178 decisions without the boomerang, and got .4% of the choice. So it is the net, not the play server (Self-play A recalls 71% of that time on the same server).
+- From 2.7 s on a wall stood between. Held from 2.5 s the recall brings it back in about 2 s; from 2.8 s on not within 4 s, neither standing nor on the way he walked. Late recalls alone would not have saved it: it also has to walk into a clear line or fetch it.
+
+**Why (shown):**
+1. **A tap does nothing at all.** The pull starts after .22 s of holding (Disc.CalculateRetrieve). Every 1/30 s the net draws a new move, and holding means drawing recall seven times in a row. In 72 rounds against PC_s55 and GA_walk 87 of RFFO's 101 recalls lasted one decision and the longest .17 s: not one of them pulled.
+2. **The pay called "recall" was no pay for recalling.** `box_recall_*` and `vary` paid for a kill while the boomerang flies back, and it does that by itself. Of RFFO's 12 such kills in those rounds 7 came without the button and the other 5 after taps that pull nothing. 17 bots of the league stand in a "recall" box by this count.
+The flagships share the first: the 4x flagship recalled once in 30 throws against Allen (11 rounds), for 1/30 s.
+
+**Changed:**
+- `box_recall_*` and the recall of `vary` pay only if the button pulled the boomerang within the last half second. `bfu style` counts the boxes as before and says next to "recall" how many were made with the button, so nobody's box moves by this change. `back_kill` stays what its name says.
+- A plan that pays for recall without `--hold` is refused: such a net would never earn it.
+- `--hold` works on a finished net: `widen.py OUT IN hold`, by itself when a plan has `--hold` and its INIT lacks it (`standard.py`). Nothing changes until he holds; a recall that has begun goes on with 95% a decision (.7 s), a charge with 5%, about as rarely as now.
+
+**Test, plan `hold`** (laptop): the 4x flagship (`flag4x`) 5M on against the league without eight judges, with the question (HOLD) and without (DRAW), two seeds each. D168 found .628 against .633 from nothing, with a fixed handful of practice opponents, and two bugs since repaired (a dash threw a charged disc away, D170; a recall after a dash did not start, D180).
+**Marks, before the runs:**
+1. **Does it learn to recall?** Against the judges (`playstyle.py`): HOLD recalls in at least 10% of the time its boomerang is out, both seeds, and DRAW in under 3%. Missed: the question is not enough, and the recipe stays.
+2. **Does it win more?** Mean over the eight judges, 240 rounds a pair, `bfu judge`. Better: `--hold` goes into the recipe (the net that is handed in, and every bot paid for recalls). Worse: out. Cannot tell: mark 3 decides whether more seeds are worth it.
+3. **Is it the recall that wins?** HOLD on the same seeds with recall blocked. If that costs it 3 points or more with a 95% interval above 0, three more seeds an arm; if not, it stays an option.
+**Limit known now:** 5M from a finished net shows whether it can add the skill, not what a bot would become that had it from the start.

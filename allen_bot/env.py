@@ -61,6 +61,8 @@ CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back 
 WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill after a second (of the last two) behind a wall with an opening close by: by slash, by our disc on its way out from afar (all of it from 6 on, nothing within 4), the same from up close (CLOSE), by our disc on its way out after a bounce (half of it for that, half for the wall)
 # one box of the playstyle grid each: a kill with this weapon, from this far, in the open or from behind a useful wall
 BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map") for r in ("far", "close") for p in ("open", "wall"))
+# box_recall_* and the recall of "vary" pay only for a recall made with the button (D297). Every disc flies back by itself, and the bots that were paid for "recall" before (RFFO) pressed for 1/30 s at a time, which moves nothing.
+PULLS, PULLED = 1.0 - 0.8 ** 0.25, 30  # Disc.CalculateRetrieve: how far the button is charged (0 to 1.4 in 4 s each 1) before it pulls at all, .22 s; and a disc counts as recalled for this many ticks after it was last pulled
 CHAIN, THROWN = 90, 180  # ticks: stuns this close together are one chain; a map kill this soon after one began with it
 # vary=c (D284, for the MAIN bot, Allen: "teach our bot different play styles ... get rewards from them but still keep a good win rate"): a kill pays the more the rarer its kind has been among his last kills,
 # and a common one less, so that all kills together bring exactly what they brought before: only killing in more ways brings more, and there is nothing to farm. The same pay for every kind would be no reason to change anything
@@ -196,6 +198,7 @@ class AllenVecEnv:
         self._was_stunned = np.zeros((num_envs, 6), bool)  # one tick ago, for bias "combo"
         self._stun0 = np.zeros((num_envs, self.active_players - learner_seats), bool)
         self._was_back = np.zeros((num_envs, learner_seats), bool)  # our disc was flying back one tick ago, for "back_kill"
+        self._pull_ago = np.full((num_envs, learner_seats), 99, np.int16)  # ticks since our recall button last pulled our disc
         self._off = np.zeros((num_envs, 6), bool)  # who was falling or outside the border one tick ago, for FALL
         self._apart = np.full((num_envs, learner_seats), 99.0, np.float32)  # how far away the nearest enemy was one tick ago, for CLOSE
         self.grid = bool(self.bias.pop("grid", 0))  # D211: every key is a term of situations.py
@@ -846,11 +849,13 @@ class AllenVecEnv:
                 span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); fits = self._in_pace()
                 behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
                 self.kill_box = how, np.where(how["map"], at, far), np.where(how["map"], np.where(by, self._clash[:, 2], wall), np.where(how["slash"], slash, throw))  # for boxes.py: with what, how far apart, how much of a wall between
+                self.by_button = self._pull_ago[:, 0] <= PULLED
+                paid = how | dict(recall=how["recall"] & self.by_button)
                 for k in BOXES:
                     if k in b:
-                        _, w, r, p = k.split("_"); add(k, (how[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0) * fits)[:, None])
+                        _, w, r, p = k.split("_"); add(k, (paid[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0) * fits)[:, None])
                 if "vary" in b:
-                    kinds = np.stack([how[w] for w in VARY], 1)
+                    kinds = np.stack([paid[w] for w in VARY], 1)
                     add("vary", (kinds @ self.worth())[:, None])
                     for i in np.nonzero(kinds)[1]:
                         self._ways *= VARY_KEEP; self._ways[i] += 1.0
@@ -864,6 +869,9 @@ class AllenVecEnv:
             d = obs2[:, :L, V2_DISC_OFF:V2_DISC_OFF + N_DISC * V2_DISC_W].reshape(self.N, L, N_DISC, V2_DISC_W)
             back = ((d[..., 6] > 0.5) & (d[..., 7] > 0.5) & (d[..., 9] > 0.5)).any(-1)
             self._was_back = np.where(live[:, None], back, self._was_back)
+            if "vary" in b or any(k.startswith("box_recall") for k in b):
+                pulled = self.vec.get_clocks()[:, :L, 3] > PULLS
+                self._pull_ago = np.where(fin[:, None], 99, np.where(live[:, None], np.where(pulled, 0, np.minimum(self._pull_ago + 1, 99)), self._pull_ago)).astype(np.int16)
             if set(PLACED) & set(b):
                 pos = obs2[:, :self.active_players, 0:2] * wh[:, None] * 0.5
                 self._apart = np.where(live[:, None], np.linalg.norm(pos[:, None, L:] - pos[:, :L, None], axis=-1).min(-1), self._apart)

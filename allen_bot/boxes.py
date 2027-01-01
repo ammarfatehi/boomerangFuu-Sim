@@ -61,7 +61,7 @@ def play(job) -> list[dict]:
             how, far, wall = env.kill_box
             for w in WEAPONS:
                 for e in np.nonzero(how[w] & kill)[0]:
-                    Q[who[e]]["kills"].append((w, round(float(far[e]), 2), round(float(wall[e]), 2)))
+                    Q[who[e]]["kills"].append((w, round(float(far[e]), 2), round(float(wall[e]), 2), bool(env.by_button[e])))
         return pay
     env._bias_pay = spy
     with torch.no_grad():
@@ -96,6 +96,7 @@ def summed(rows: list[dict]) -> dict:
     pct = lambda x: round(100 * float(np.mean(x)), 1) if len(x) else 0.0
     r = dict(weapon=main, kills=n, own=len(own), share={w: round(100 * c[w] / max(n, 1), 1) for w in WEAPONS}, dashes=round(q["dashes"] / max(q["ticks"] / 3600, 1e-9), 1),
              close=pct([k[1] <= 4.5 for k in own]), wall=pct([k[2] >= 0.5 for k in own]), rounds=q["rounds"], win=round(100 * (q["won"] + 0.5 * q["drawn"]) / max(q["rounds"], 1), 1))
+    r["button"] = pct([k[3] for k in q["kills"] if k[0] == "recall"])  # how many of the "recall" kills he called back himself. A disc also flies back by itself, and the column counts both, as ever (D297)
     return {**r, "box": box(r)}
 
 
@@ -145,11 +146,11 @@ def main() -> None:
     parent = R[nets[0]]
     kids = {n: R[n] for n in nets[1:]}
     best = pick(parent, kids)
-    print(f"{'net':24s} {'wins':>5s}  {'box':26s} slash direct bounce recall map | dashes close wall | rounds | box against {Path(foes[0]).stem} alone")
+    print(f"{'net':24s} {'wins':>5s}  {'box':26s} slash direct bounce recall (button) map | dashes close wall | rounds | box against {Path(foes[0]).stem} alone")
     for n, r in R.items():
         gone = lost(parent, r) if n in kids else []
         name = f"{Path(n).parent.name}/{Path(n).stem}"[-24:]
-        print(f"{name:24s} {r['win']:4.0f}%  {r['box']:26s} " + " ".join(f"{r['share'][w]:5.0f}" for w in WEAPONS) + f" | {r['dashes']:5.0f} {r['close']:5.0f} {r['wall']:4.0f} | {r['rounds']:4d}   | {r['first']:24s} "
+        print(f"{name:24s} {r['win']:4.0f}%  {r['box']:26s} " + " ".join(f"{r['share'][w]:5.0f}" + f"   ({r['button']:3.0f}%)" * (w == "recall") for w in WEAPONS) + f" | {r['dashes']:5.0f} {r['close']:5.0f} {r['wall']:4.0f} | {r['rounds']:4d}   | {r['first']:24s} "
               + ("parent" if n not in kids else "LOST: " + "; ".join(gone) if gone else "keeps its style" + ("  <- THE ONE" if n == best else "")))
     if kids:
         print(f"PICK {best}" if best else "PICK none: the parent stays")

@@ -892,6 +892,8 @@ def main() -> None:
         raise SystemExit("--hold: the --init net was trained the other way")
     if args.hold and not args.menu:
         raise SystemExit("--hold needs --menu")
+    if args.menu and not args.hold and any(x.startswith("box_recall") for x in args.bias):
+        raise SystemExit("box_recall_* pays only for a recall made with the button (D297), and nothing moves before it is down for .22 s: a net that draws anew 30 times a second never gets there. Add --hold")
     arch["keep"] = args.hold
     if args.two_step and not args.menu:
         raise SystemExit("--two-step needs --menu")

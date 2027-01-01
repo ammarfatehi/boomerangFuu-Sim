@@ -2,6 +2,7 @@
 This list is the only place that says which. xs.sh, the one door to a training, passes its arguments through here; a start net that lacks one of them is taught it first (widen.py: it plays as before until it learns to use it).
    python -m allen_bot.standard FOLDER ARGS...   -> the arguments, one a line; what was done goes to stderr. Exit 1: this training cannot have them, and it does not start.
 A new input that proved true and harmless: one line in INPUTS, and the test of it in test_standard.py runs by itself. Until this file, D239 and D243 had decided "goes into the next net", and no recipe ever said so.
+--hold is no input but a way to choose (D297): a start net without it is taught it here as well, so that two arms can have the same INIT.
 Going around it: OLD_INPUTS="why" in the plan (a control against a net without them). Without a reason it is refused.
 Not in the list: --shield-input (needs training rounds with shields, D240), --disc-way (D270 decides), --ready-inputs, --kill-input (no gain, and they sit in the same places), --fight-inputs (D275 decides), --dash-ahead (--edge-input says it better)."""
 import sys
@@ -58,11 +59,15 @@ def standard(args: list[str], folder: str) -> tuple[list[str], str]:
         return args, f"{say}, from scratch"
     i = args.index("--init") + 1
     sd = torch.load(args[i], map_location="cpu", weights_only=True)
-    if not (lacks := missing(sd)):
+    lacks, ask = missing(sd), "--hold" in args and "actor_enc.keep" not in sd
+    if not lacks and not ask:
         return args, f"{say}, its start net had them"
+    sd = taught(sd)
+    if ask:
+        sd = _w("add_hold")(sd)
     out = Path(folder) / "start_standard.pt"
-    torch.save(taught(sd), out)
-    return args[:i] + [str(out)] + args[i + 1:], f"{say}, its start net was taught {', '.join(x[2:] for x in lacks)}: {out}"
+    torch.save(sd, out)
+    return args[:i] + [str(out)] + args[i + 1:], f"{say}, its start net was taught {', '.join([x[2:] for x in lacks] + ['to be asked whether it keeps holding (--hold)'] * ask)}: {out}"
 
 
 if __name__ == "__main__":

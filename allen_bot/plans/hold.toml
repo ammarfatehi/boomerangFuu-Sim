@@ -1,0 +1,31 @@
+name  = "hold"
+where = "laptop"
+title = "Keep holding recall, or stop?"
+about = "Our bots tap recall for 1/30 s, and nothing moves before 0.2 s. Does a flagship that is asked 'keep holding, or stop?' get its boomerang back and win more?"
+why   = "D297, IDEAS row 212: D168 again, now with two bugs of then gone (D170, D180), from a finished flagship and against the whole league"
+idea  = 212
+steps = 5_000_000
+test  = ["--hold"]
+cut   = false                       # all have to be scored
+
+[pool]
+league  = 1
+without = ["flag2", "flag4xb", "GA_walk", "SA_119", "SK_119", "CR_many", "RW_49", "CT_many"]   # the judges
+
+[all]
+INIT = "laptop:~/.bfu/league/flag4x.pt"
+NAV  = 0                            # the navigator pays for the way
+args = "--lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]                             # eight that neither arm meets here; flag2 and flag4xb its start net never met either. Not the tournament bots: this decides something
+vs = "~/.bfu/league/flag2.pt,~/.bfu/league/flag4xb.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/CT_many.pt"
+rounds = 240
+
+[arms.DRAW]                         # as every bot until now: a new move 30 times a second
+title = "As now"
+seeds = [1, 2]
+
+[arms.HOLD]                         # the start net is taught the question first (widen.py hold)
+title = "With keep holding, or stop?"
+seeds = [1, 2]
+args  = "--hold"

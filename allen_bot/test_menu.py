@@ -197,6 +197,17 @@ def test_a_fresh_net_holds_long_enough(monkeypatch):
 
 
 
+def test_only_a_held_button_recalls(monkeypatch):
+    """D297, in the simulator: a recall pressed for one decision at a time never pulls, so it earns no box_recall; held, it pulls after .22 s, and the reward's count agrees with the button"""
+    monkeypatch.setenv("ALLEN_ARENAS", "rooms,square")
+    for hold in (True, False):
+        rng, n = np.random.default_rng(0), 32; env = _env(n, 3, bias=dict(box_recall_far_open=.1)); held, seen, pulled = np.zeros(n), [], 0
+        for _ in range(500):
+            ok = _open(env); act = np.where(ok[:, M.RECALL] & (hold | (held == 0)), M.RECALL_I, np.where(ok[:, M.THROW], rng.integers(33, 51, n), rng.integers(0, 16, n)))
+            held = np.where(act == M.RECALL_I, held + 1, 0); env.step(np.stack([act] + [0 * act] * 3, -1)); held[env.ended] = 0; env.pop_infos(); on = (env._pull_ago[:, 0] == 0) & env.alive[:, 0] & ~env.ended; pulled += on.sum(); seen += list(held[on])
+        print(hold, pulled, min(seen, default=None)); assert (pulled > 50 and min(seen) == 7) if hold else pulled == 0  # 6 decisions are .2 s, 7 are .233
+
+
 def test_a_dash_calls_a_charge_off(monkeypatch):
     """D170: out of a charge he can dash away with the disc still in his hand, and throw it again soon after."""
     monkeypatch.setenv("ALLEN_ARENAS", "square"); env = _env(48, 5); rng = np.random.default_rng(0); dashes = [i for i, (k, _) in enumerate(M.MOVES) if k == "dash"]; n = kept = threw = 0

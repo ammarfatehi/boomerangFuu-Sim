@@ -82,4 +82,4 @@ def test_a_real_match_is_counted(tmp_path, monkeypatch):
     q, = B.play((str(f), [f"past:{f}"], 500, 3, 16))
     assert q["rounds"] > 5 and q["ticks"] > 5000 and q["dashes"] > 20 and q["won"] + q["drawn"] <= q["rounds"]
     assert q["game_kills"] >= 2 and len(q["kills"]) == q["game_kills"]  # each kill in one box, none in two
-    assert all(w in B.WEAPONS and d >= 0 and 0 <= s <= 1 for w, d, s in q["kills"])
+    assert all(w in B.WEAPONS and d >= 0 and 0 <= s <= 1 and b in (True, False) for w, d, s, b in q["kills"])

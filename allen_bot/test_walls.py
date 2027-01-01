@@ -69,14 +69,19 @@ def test_each_box_pays_its_own_kill_only(monkeypatch):
     assert len(BOXES) == 20; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
     #  0 slash 3 | direct: 1 from 7, 2 from 3 | bounced: 3 from 7, 4 from 3 | recalled: 5 from 7, 6 from 3 (it bounced before) | map: 7 far, 8 close by the zone | 9 his kill | 10 direct from 5 | 11 slash, no kill of mine
     dist = [3, 7, 3, 7, 3, 7, 3, 7, 3, 3, 5, 3]; col = [6, 5, 5, 5, 5, 5, 5, 3, 4, 6, 5, 6]; stats = np.zeros((n, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[[9, 11], 0, 0] = 0; stats[np.arange(n), 1, col] = 1
-    extra = np.zeros((n, 6, 7)); extra[[3, 4, 6], 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices()))()
-    def pays(k, share):
+    extra, clocks = np.zeros((n, 6, 7)), np.zeros((n, 6, 6)); extra[[3, 4, 6], 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices(), get_clocks=lambda s: clocks))()
+    def pays(k, share, ago=0):
+        e._pull_ago[:, 0] = ago
         e.bias = {k: 1.0}; e.sand.ring[:] = 0; e.sand.ring[:, :int(30 * share)] = 1; e.sand.i = 40; e._apart[:, 0] = dist; e._was_back[:, 0] = np.isin(np.arange(n), (5, 6))
         x = e._bias_pay(stats, np.zeros_like(e.obs), up, np.ones((n, 1), bool), np.ones(n, bool), wh, np.zeros(n, bool))[:, 0]; return {i: round(float(v), 3) for i, v in enumerate(x) if v}
     want = dict(slash_far={}, slash_close={0: 1}, direct_far={1: 1, 10: .5}, direct_close={2: 1, 10: .4}, bounce_far={3: 1}, bounce_close={4: 1}, recall_far={5: 1}, recall_close={6: 1}, map_far={7: 1}, map_close={8: 1})
     for k, w in want.items():
         assert pays(f"box_{k}_open", 0) == w and pays(f"box_{k}_wall", 1) == w  # in the open it asks for nothing; the wall for a full second
         assert pays(f"box_{k}_wall", 0) == ({} if k.split("_")[0] in ("slash", "direct") else {i: round(.3 * v, 3) for i, v in w.items()})
+    for k in ("recall_far", "recall_close"):  # D297: it flew back by itself, or was pulled too long ago: no pay, though it still counts as such a kill for the map of the styles
+        assert pays(f"box_{k}_open", 0, E.PULLED) == want[k] and not pays(f"box_{k}_open", 0, E.PULLED + 1) and e.kill_box[0]["recall"].sum() == 2 and not e.by_button.any()
+    e.bias = dict(box_recall_far_open=1.0); e._pull_ago[:] = 50; clocks[:, 0, 3] = np.linspace(0, .11, n); live, fin = np.arange(n) != 11, np.arange(n) == 10
+    e._bias_pay(np.zeros_like(stats), np.zeros_like(e.obs), up, np.ones((n, 1), bool), live, wh, fin); np.testing.assert_array_equal(e._pull_ago[:, 0], [51] * 6 + [0] * 4 + [99, 50])  # .0543 of the charge is .22 s; a new round starts from nothing; who waits stays as he was
     # a map kill began where the clashes began: up close behind a wall, though he falls 7 away in the open
     e.bias = dict(box_map_close_wall=1.0); e._clash[:] = 1e6; e._apart[:, 0] = 2; e.sand.ring[:] = 1; e.sand.i = 40; none = np.zeros_like(stats); on, no = np.ones(n, bool), np.zeros(n, bool)
     def step(s, f=no, clash=False):
@@ -94,7 +99,7 @@ def test_the_rarer_a_kind_of_kill_the_more_it_pays(monkeypatch):
     """D284: and all kills together bring what they brought without it, whatever he does."""
     monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import VARY, AllenVecEnv; monkeypatch.setattr(_Fake, "far", 1.0, raising=False)
     make = lambda n=6, **b: AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias=b); n = 6; e = make(vary=.4); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
-    extra = np.zeros((n, 6, 7)); extra[2, 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices()))()
+    extra = np.zeros((n, 6, 7)); extra[2, 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices(), get_clocks=lambda s: np.ones((n, 6, 6))))(); e._pull_ago[:] = 0
     full = np.zeros((n, 6, 32), np.float32); full[:, 0, 0] = 1; full[5, 0, 0] = 0; full[np.arange(n), 1, [6, 5, 5, 5, 3, 6]] = 1  # slash, direct, bounced, recalled, the map, and one that is his
     def pays(who):
         s = np.zeros_like(full); s[who] = full[who]; e._was_back[:, 0] = np.arange(n) == 3
