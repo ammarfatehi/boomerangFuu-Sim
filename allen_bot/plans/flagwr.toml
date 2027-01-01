@@ -1,0 +1,26 @@
+name  = "flagwr"
+where = "pc"
+title = "Flagship, win rates alone pick the enemy"
+about = "A 4x flagship from scratch without the half reserved for practice bots. Does it still get good, or does it forget like flagship 1?"
+why   = "Allen, 2026-12-31: 'try a flagship 2 run with 20M steps but don't force half the league. Just scale entire league with win rates. I think the reason stuff worked poorly before was because of not training from scratch'. flag4x without --pool-keep 7 0.5, the same 79 opponents, nothing else changed"
+idea  = 204
+steps = 20_000_000
+keep_best_at = 3_000_000
+cut   = false
+
+[pool]
+league = 1
+without = ["flag2", "flag4x", "flag4xb"]   # the same 79 opponents as flag4x
+
+[all]
+QUEUE_FIRST = 1
+NAV  = 0                            # the navigator pays for the way
+NO_SHARE = "this is the test: win rates alone choose among all 79"
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --dash-right --nav-pay 0.25"
+
+[score]
+vs = "ammar,chiraag,ian"
+rounds = 480
+
+[arms.FWR]
+seeds = [1, 2, 3]

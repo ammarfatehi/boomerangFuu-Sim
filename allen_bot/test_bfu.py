@@ -468,3 +468,9 @@ def test_a_league_without_a_share_for_the_practice_bots_is_refused():
         bfu.plan_of(d)
     d["all"]["args"] += " --pool-keep 7 0.8"; pool = list(bfu.plan_of(d)["runs"]["A_1"]["pool"])
     assert pool[:7] == list(bfu.PRACTICE) and len(pool) > 50  # the share is that of the first seven
+    with pytest.raises(bfu.Bad, match="NO_SHARE"):  # one or the other
+        bfu.plan_of({**d, "all": {**d["all"], "NO_SHARE": "win rates decide alone"}})
+    with pytest.raises(bfu.Bad, match="NO_SHARE"):
+        bfu.plan_of({**d, "all": {"args": "--pool-live", "NO_SHARE": "1"}})
+    r = bfu.plan_of({**d, "all": {"args": "--pool-live", "NO_SHARE": "win rates decide alone"}})["runs"]["A_1"]
+    assert "--pool-keep" not in r["args"] and "--pool-live" in r["args"] and "NO_SHARE" not in r["env"] and list(r["pool"]) == pool

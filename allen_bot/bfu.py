@@ -69,7 +69,7 @@ HELP = {
 
   [pool]                              # opponent = weight
   practice = 1                        # the seven practice bots with their usual weights
-  league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. Needs args = "--pool-live --pool-keep 7 0.5": most against those it loses to, and half of the time for the practice bots (D218)
+  league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. Needs args = "--pool-live --pool-keep 7 0.5": most against those it loses to, and half of the time for the practice bots (D218). Without that half, on purpose: NO_SHARE = "why" and args = "--pool-live"
   without = ["SK_117", "RR_1"]        # but not these of the league: they are the judges in [score]
   "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2      # pc: or laptop: = where the net is; it is copied if need be
 
@@ -333,8 +333,11 @@ def plan_of(d: dict) -> dict:
         if d.get("idea"):
             e["IDEA"] = d["idea"]
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
-        if "league" in {**d["pool"], **a.get("pool", {})} and "--pool-keep" not in args0 + args:  # D218, "in"; left out by mistake in ALN, ALW (D244) and in flagship 1, whose practice bots got 6%
-            raise Bad(f'[arms.{arm}] with the league the practice bots get a few % of the time and the bot forgets everybody else (D218): args = "--pool-live --pool-keep 7 0.5". Another share is fine, but it has to be said')
+        no_share = e.pop("NO_SHARE", None)
+        if no_share is not None and (len(str(no_share).split()) < 3 or "--pool-keep" in args0 + args or "--pool-live" not in args0 + args):
+            raise Bad('NO_SHARE = "why the practice bots get no share of their own here", in a few words, with --pool-live and without --pool-keep')
+        if no_share is None and "league" in {**d["pool"], **a.get("pool", {})} and "--pool-keep" not in args0 + args:  # D218, "in"; left out by mistake in ALN, ALW (D244) and in flagship 1, whose practice bots got 6%
+            raise Bad(f'[arms.{arm}] with the league the practice bots get a few % of the time and the bot forgets everybody else (D218): args = "--pool-live --pool-keep 7 0.5". Another share is fine, but it has to be said; none at all on purpose: NO_SHARE = "why"')
         said = args0 + args
         if "--lstm" in said and int(said[said.index("--lstm") + 1]) >= 256 and not e.get("INIT") and "--arch" not in said:  # flag_new and flag2 were to be 4x and were 2x (D288)
             raise Bad(f'[arms.{arm}] from nothing --lstm 384 widens the memory only: 1.8M weights, twice the normal net. The 4x net of a flagship (3.8M): args = "--arch 768 64 128 2 --lstm 384". Twice on purpose: --arch 256 64 128 2')

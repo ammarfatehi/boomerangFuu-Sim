@@ -6558,6 +6558,19 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - From 25M on flat within luck (about +-2.5 for one score). From 20 to 40M the league still rises by 1.3 +- 1.0 points per 10M, the return by .015 +- .007; strangers get nothing out of it that shows.
 - One run, and the 2x net (D291 corrects the size). `resume.pt` is there if somebody wants to go on. For the 4x net look at the same curve at 20M: it may need longer.
 
+## D293 (2026-12-31): A flagship from scratch without the practice half
+**Allen:** "I think we should also try a flagship 2 run with 20M steps but don't force half the league. Just scale entire league with win rates. I think the reason stuff worked poorly before was because of not training from scratch."
+**What is known:** every net that forgot the strangers without the half for the practice bots (LL_1 to 3, D218; flagship 1; ALN) went on from a trained net. From nothing it was never tried. So two things were mixed: the start and the share.
+**Run, plan `flagwr`** (PC): flag4x (D291) without `--pool-keep 7 0.5`. The same 79 opponents, size, 20M, three starts, the best at 3M goes on. The weight of each of the 79, practice bots too, is (1 - win rate)^2, at least .05. Flagship 1 had 3% of the time for the practice bots at 1M and 6% at 20M, F4X_1 51%.
+**The second copy goes on too, whatever the first one scores** (plan `flagwrb`, as F4X_3 did): of the two that the rule leaves, the one with the higher sum of wins and bounce and recall kills at 3M. So it is two nets against two, chosen about alike (F4X_3 had the most wins of its three, and the second highest sum).
+**Marks, before the runs** (Ammar, Chiraag, Self-play A, 480 rounds a pair, seed 9900000, mean of 18, 19 and 20M; flag4x and flag4xb 76.4 and 73.8, mean 75.1; 5.5 a run from nothing, so 11 for two against two):
+1. Mean of the two 64 or less: it forgets from nothing as well, the half stays.
+2. Mean above 64 and both 65.5 or more: healthy. Then Allen is right that the start was what hurt, and the half is not needed from nothing.
+3. 86 or more: better for strangers without the half. Between 64 and 86 the two recipes cannot be told apart on strangers.
+4. Else (one healthy, one not): cannot tell.
+Shown and not judged: wins against the practice bots and against the league in training, the share of time of the practice bots, and the four nets against each other.
+`bfu start` takes a league without a share only with `NO_SHARE = "why"`.
+
 ## D292 (2026-12-31): A speed limit for the learning rate, on the three bots that broke
 **Allen:** "U sure this is the right form of the fix?", and after the look at the logs (end of D290) "yes, run the speed limit test".
 **Test, plan `speedcap`** (PC, 5M, seeds 2 and 3): N3, RW_3 and N1 as E3 of `unfreeze`, the same 79 opponents, `--ent .003`, with `--lr-max .001` instead of .003.

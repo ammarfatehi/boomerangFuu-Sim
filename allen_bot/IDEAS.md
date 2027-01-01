@@ -7,7 +7,7 @@ Every idea from Allen's messages, one row each. A new message with an idea = a n
 - `in` and `out` need the D-number that shows it. `open` and `running` need the next step.
 - **How sure "out" is:** the six recipe runs that differ only by seed score .591 .596 .609 .682 .600 .616 (mean .616, spread .034). Three runs against three can only show a difference of about .05. So "out" mostly means "no clear gain", not "useless". A single run says nothing.
 
-Read up to: 2027-01-01T06:59
+Read up to: 2027-01-01T07:37
 
 | # | Idea | Status | Proof | Next step |
 |---|---|---|---|---|
@@ -214,3 +214,4 @@ Read up to: 2027-01-01T06:59
 | 201 | "It seems equal or better. We should be using this for the final bot" (the 4x net; 06:59 UTC, Jan 1) | open | D291 | next: the plan of the net that is handed in gets `--arch 768 64 128 2 --lstm 384`, three start and the best at 3M goes on |
 | 202 | "but maybe I'm not sure about for these training flagship bots cuz maybe compute better spent on other bots" (06:59 UTC, Jan 1), then "yeah I want the flagships done that way" to: one 4x flagship a generation, on the desktop, the rest of the compute for meta bots (Jan 1) | in | D291 | in TOOLS.md and the help of `bfu`. Size costs little on the free PC (58 min against 55 for 20M); what costs is a whole flagship, 26M steps with its three starts, as much as five meta bots of 5M |
 | 203 | "U sure this is the right form of the fix?" / "yes, run the speed limit test" (Dec 31) | running | D292 | plan `speedcap`: the three bots that broke, learning rate at most .001 |
+| 204 | "try a flagship 2 run with 20M steps but don't force half the league. Just scale entire league with win rates. I think the reason stuff worked poorly before was because of not training from scratch" (07:36 UTC, Jan 1) | running | D293 | plan `flagwr`, then `flagwrb`: the 4x flagship without the half for the practice bots, two nets against flag4x and flag4xb |
