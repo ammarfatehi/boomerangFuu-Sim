@@ -1,0 +1,43 @@
+name  = "speedcap"
+where = "pc"
+title = "A speed limit for the three bots that broke"
+about = "The trainer sped up by itself until it wrecked these bots. Same training again, with a lower limit on how fast it may learn."
+why   = "D292: in N3 and N1 the learning rate ran up to .0025 while the healthy bots stayed under .0014. --lr-max .001 instead of .003, against E3 of unfreeze"
+idea  = 201
+test  = ["--init", "--reward"]            # each bot has its own start; the control is E3 of the plan unfreeze
+steps = 5_000_000
+trial = 40_000
+cut   = false
+score = false                       # bfu style speedcap
+
+[pool]
+league = 1
+without = ["flag2", "flag4x", "flag4xb"]   # the same opponents as in unfreeze
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+args = "--lr-max 0.001 --pool-live --pool-keep 7 0.5 --dash-right"
+drop = ["--foresee"]
+
+[arms.N3_CAP]
+title = "N3, with the speed limit"
+seeds = [2, 3]
+ENT = 0.003
+INIT = "laptop:~/.bfu/league/N3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.RW_3_CAP]
+title = "RW_3, with the speed limit"
+seeds = [2, 3]
+ENT = 0.003
+INIT = "laptop:~/.bfu/league/RW_3.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"
+
+[arms.N1_CAP]
+title = "N1, with the speed limit"
+seeds = [2, 3]
+ENT = 0.003
+INIT = "laptop:~/.bfu/league/N1.pt"
+args = "--reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0 --bias box_bounce_far_open=0.9"

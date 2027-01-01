@@ -6558,6 +6558,16 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 - From 25M on flat within luck (about +-2.5 for one score). From 20 to 40M the league still rises by 1.3 +- 1.0 points per 10M, the return by .015 +- .007; strangers get nothing out of it that shows.
 - One run, and the 2x net (D291 corrects the size). `resume.pt` is there if somebody wants to go on. For the 4x net look at the same curve at 20M: it may need longer.
 
+## D292 (2026-12-31): A speed limit for the learning rate, on the three bots that broke
+**Allen:** "U sure this is the right form of the fix?", and after the look at the logs (end of D290) "yes, run the speed limit test".
+**Test, plan `speedcap`** (PC, 5M, seeds 2 and 3): N3, RW_3 and N1 as E3 of `unfreeze`, the same 79 opponents, `--ent .003`, with `--lr-max .001` instead of .003.
+**Without the limit** (`bfu style`, mean of the last three saves, against the start net): Gen 1 -52, -44, -10 and E3 -27, -6, -35: 4 of 6 runs lost 20 points or more (Gen 1 without the practice share).
+**Marks, before the runs:**
+1. No run of the six loses 20 or more, and the mean of the six is not more than 5 under the start nets: the limit goes into Gen 2.
+2. Two or more lose 20 or more: not enough, then the growing bonus is next.
+3. Else: cannot tell.
+Shown beside it: the rate, the entropy at the end, throws a round.
+
 ## D291 (2026-12-31): The 4x flagship from scratch: does size help?
 **Allen:** "yes, train the real 4x flagship after that. I'm pretty happy with the results of flagship 1 from Scratch already. I think the Scratch is the big difference, but I'm curious if having extra parameters will help it."
 **Run, plan `flag4x`** (laptop, after flag2): flag2 with `--arch 768 64 128 2`: 3.83M weights instead of 1.79M. Everything else as flag2: the same 79 opponents (flagship 2 stays out of the league until this run has started), three starts, the best at 3M goes on, 20M, the same exam. The code is newer by speed work only.
