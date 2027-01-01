@@ -7184,6 +7184,21 @@ Each update makes 12 steps of the optimiser in all four. So a smaller batch mean
 4. The curve over the four sizes is shown; it says something only if the order is the same in both looks.
 **The quarter goes first:** if there is an effect, it is the biggest there. If it is out by 11 or more, the half still runs, as that is what was asked.
 
+**Result (2027-01-01, 13:32): out, both sizes. Today's batch has the highest mean of the four in both looks.** Mean of two nets; strangers 480 rounds a pair, averaged net of 18, 19 and 20M; league 72 bots, 12 rounds a pair, the three saves one by one, as in D298.
+| batch | nets | strangers | league | learning rate, 17 to 20M |
+|---|---|---|---|---|
+| a quarter | SQ_2, SQ_3 | 73.0, 71.1: **72.1** | 68.1, 67.4: **67.8** | .00024, .00029 |
+| half | SH_1, SH_3 | 71.7, 71.9: **71.8** | 70.9, 68.8: **69.9** | .00029, .00028 |
+| today | F4X_1, F4X_3 | 76.4, 73.8: **75.1** | 74.2, 71.4: **72.8** | .00040 (F4X_1) |
+| four times | BB_1, BB_3 | 71.2, 72.9: **72.1** | 72.4, 71.4: **71.9** | .00059 (BB_1) |
+- **Mark 2:** both sizes are 2 or more under in both looks: out. Mark 3: at the strangers 3.0 and 3.3 under, 11 would be needed: within luck.
+- **The quarter is likely worse against the league.** Two nets of one recipe are 1.5 apart there on average (seven pairs of D298 and here, scatter of one net about 1.35), so 5.0 under is 3.7 times the error of the difference. ANALYSIS, medium: this was not a mark, and it was looked for afterwards.
+- **Mark 4:** the order of the four is not the same in both looks, so the shape of the curve says nothing beyond "no other size was better".
+- The learning rate went with the batch by itself (KL .01): a smaller batch got a smaller rate. That softens the difference between the sizes.
+- **Speed:** on the PC a quarter alone made 3,300 to 3,900 steps/s, today's size 7,800 in its first 300,000 steps (Speed 38). So small batches also cost more time.
+- **What happened on the way:** SH went from the PC to the laptop at 9M (`bfu move`); SH_1 did 829,440 steps twice, the second time counts. SQ_3 hung at 7.29M (the card lost a job, D304) and went on from 7M as plan `smallbatch4b`. SQ_2 and SQ_3 were scored by hand on the laptop with the exam of the plans (`~/src/d299`).
+- The averaged net of three saves won 3.2 more against the league than the three saves one by one (SH: 73.1 against 69.9), so the two ways must not be mixed.
+
 ## D300 (2027-01-01): More time on the strong bots: does that help flagship 3?
 **Flagship 3 first (`flag3g`, F3G_2, judged by the marks in D298): healthy, no stronger.** Wins in %, 480 rounds a pair at the three outside bots; the league column is the 72 of `lg2`, a draw half; both the mean of 18, 19 and 20M. The last column is the 13 Gen 2 bots, 48 rounds each, last net.
 | flagship | trained against | Ammar | Chiraag | Self-play A | mean | league of 72 | Gen 2 |
