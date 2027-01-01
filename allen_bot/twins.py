@@ -52,7 +52,7 @@ def play(out: str, seeds: str, procs: int, matches: int = 8, bots: str = "", pan
     assert not rows or old["names"] == list(who), f"{out} is about other bots"
     jobs = left(jobs, run, rows)
     print(f"{len(jobs)} parts to play, {sum(r['rounds'] for r in rows):,} rounds are there", flush=True)
-    with crew(*CHECKS).Pool(procs) as p:
+    with crew(*CHECKS).Pool(procs, maxtasksperchild=1) as p:  # a worker keeps every net it has met: 1 GB and more after a few parts
         for k, rs in enumerate(p.imap_unordered(B.play, jobs, chunksize=1), 1):
             rows += [dict(run=run[r["seed"]], a=Path(r["net"]).stem, b=Path(r["foe"]).stem, rounds=r["rounds"], won=r["won"], drawn=r["drawn"]) for r in rs]
             Path(out).write_text(json.dumps(dict(names=list(who), rows=rows)))
