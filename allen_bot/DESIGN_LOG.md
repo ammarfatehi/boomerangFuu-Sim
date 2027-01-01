@@ -7446,8 +7446,8 @@ The last row is one trial of 90 s. `bfu move` and `bfu start` count with 5,100 e
 
 **4. Does he know where he is?** His place on the map is an input (x and y, from the middle, in half map sizes). The number of the map is not (D173): he can read it off walls and water, a linear fit finds it in 64 to 84% of the looks. Row 219.
 
-## D308 (2027-01-01): Paid for playing like nobody else (`--unlike`)
-**Allen** (row 220), on "Policy Space Diversity for Non-Transitive Games" (PSD-PSRO, arXiv 2306.16884): "Let's try this paper out. This is an interesting concept."
+## D312 (2027-01-01): Paid for playing like nobody else (`--unlike`)
+**Allen** (row 221), on "Policy Space Diversity for Non-Transitive Games" (PSD-PSRO, arXiv 2306.16884): "Let's try this paper out. This is an interesting concept."
 
 **The paper:** a new bot gets its wins plus lambda times its distance to the nearest point of the hull of the bots so far (every way to draw one of them for a round). Distance = KL between what the two say in the situations the new bot gets into. Small card games only; lambda is found by trying, too small and too big were both worse.
 

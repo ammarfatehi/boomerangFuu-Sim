@@ -729,8 +729,8 @@ def main() -> None:
                     help="D102: pull the net towards this teacher in rounds against pool members K,K; every member needs one. Duels only")
     ap.add_argument("--teach-coef", type=float, default=1.0, help="D102: strength of the pull at the start")
     ap.add_argument("--teach-until", type=float, default=0.5, help="D102: share of the run after which the pull is gone (falls in a straight line)")
-    ap.add_argument("--unlike", nargs="+", default=None, metavar="CKPT", help="D308, with --lstm and --menu: paid for kinds of moves that no mix of these older nets would choose there")
-    ap.add_argument("--unlike-coef", type=float, default=0.0, help="D308: pay for one unit (nat) of difference in one decision; 0: only counted")
+    ap.add_argument("--unlike", nargs="+", default=None, metavar="CKPT", help="D312, with --lstm and --menu: paid for kinds of moves that no mix of these older nets would choose there")
+    ap.add_argument("--unlike-coef", type=float, default=0.0, help="D312: pay for one unit (nat) of difference in one decision; 0: only counted")
     ap.add_argument("--pull-to", default=None, metavar="CKPT", help="D249, with --lstm: stay near this older net in rounds against the first --pull-first pool members ('init' = same as --init)")
     ap.add_argument("--pull-coef", type=float, default=0.2, help="D249: strength, the same for the whole run (D125: .2)")
     ap.add_argument("--pull-first", type=int, default=0, metavar="N", help="D249: how many pool members, from the front; default: those of --pool-keep")
@@ -1175,7 +1175,7 @@ def main() -> None:
         old_self = OldSelf(args.init if args.pull_to == "init" else args.pull_to, first, env.obs_dim, device, args.pull_coef)
         same_inputs(old_self.net, policy.arch, f"--pull-to {args.pull_to}")
     unlike = None
-    if args.unlike:  # D308
+    if args.unlike:  # D312
         if not (args.lstm and args.menu and args.rollout_workers and args.workers > 1) or args.goals or args.rewind or args.mid_starts > 0 or args.hold or args.two_step or args.overlap:
             raise SystemExit("--unlike needs --lstm, --menu and rollout workers, and does not go with --goals, --rewind, --mid-starts, --hold, --two-step or --overlap")
         from allen_bot.unlike import Unlike

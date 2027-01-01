@@ -1,4 +1,4 @@
-"""D308 (--unlike A.pt B.pt ...): a practice bot is paid for playing like none of the older bots, and like no mix of them.
+"""D312 (--unlike A.pt B.pt ...): a practice bot is paid for playing like none of the older bots, and like no mix of them.
 
 Allen, 2027-01-01, on PSD-PSRO ("Policy Space Diversity for Non-Transitive Games", arXiv 2306.16884): "Let's try this paper out."
 There a new bot gets its wins plus lambda * its distance to the nearest point of the hull of the bots so far (all ways to draw one of

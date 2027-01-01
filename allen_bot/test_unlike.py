@@ -1,4 +1,4 @@
-"""D308, --unlike: paid for playing like none of the older bots and like no mix of them."""
+"""D312, --unlike: paid for playing like none of the older bots and like no mix of them."""
 import math
 
 import numpy as np
