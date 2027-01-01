@@ -6569,6 +6569,20 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 **The pick at 3M (20:00 PC time):** wins / bounce and recall kills: F4X_1 56.2 / 77.0, F4X_2 57.2 / 32.8, F4X_3 60.9 / 49.5. F4X_1 goes on, by the rule. The rule was checked on nets with at most 62% of such kills, so 77 lies outside of it (main session), and F4X_1 had the fewest wins.
 **Changed 20:34, before any score of a 4x net:** F4X_3 goes on from its resume.pt to 20M as well (plan `flag4xb`, PC, the same 79 opponents), **whatever F4X_1 scores**; only after a bad score would be picking. Mark 1 is then two 4x nets against two 2x nets (71.9 and 73.3, mean 72.6): 11 points or more apart (two standard errors with 5.5 a run), else cannot tell. F4X_3 runs on the PC and not on the laptop: the same training by the speed tests, not the same dice.
 
+**Result (21:30; 480 rounds a pair, seed 9900000, mean of 18, 19 and 20M, wins in %): cannot tell whether size helps.**
+| 20M, from nothing | Ammar | Chiraag | Self-play A | mean | practice / league, last 1M |
+|---|---|---|---|---|---|
+| **4x, F4X_1** | 85.0 | 77.5 | 66.7 | **76.4** | 91 / 68 |
+| **4x, F4X_3** | 86.5 | 71.9 | 62.9 | **73.8** | 88 / 65 |
+| 2x, flag2 | 89.6 | 68.5 | 61.7 | 73.3 | 87 / 64 |
+| 2x, flag_new | 84.0 | 71.7 | 60.2 | 71.9 | 90 / 65 |
+
+- **Mark 1:** 75.1 against 72.6, +2.5; 11 was needed. If size helps strangers at all, it is by less than this test can see. Mark 3: both healthy. GATE PASS for both.
+- **Mark 2, shown and not judged:** against the bots they train with F4X_1 is 3 to 4 points ahead of the 2x nets, F4X_3 about level. (flag_new had 77 opponents, not 79.)
+- All four went on rising against the league until 20M. Whether a 4x net needs longer (the 2x one was flat for strangers from 25M on, D288) is open; both have their resume.pt.
+- The rule at 3M took the better of the two that were trained on, by 2.6, which is within luck.
+- In the league as `flag4x` and `flag4xb` (75 now).
+
 ## D290 (2026-12-31): Do the bots that froze in Gen 1 stay alive with more randomness?
 **First, plan `again_ent` (D275, mark 2), scored:** practice, first and second exam, 240 rounds a pair, seed 9900000, all twelve nets on the PC with one code, draws half. RIGHT has six seeds now.
 | arm | practice | first exam | second exam | mean of practice and first exam |
