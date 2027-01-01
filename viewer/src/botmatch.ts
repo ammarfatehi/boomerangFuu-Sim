@@ -133,12 +133,36 @@ export class BotMatchController {
     } catch { /* storage blocked */ }
   }
 
-  /** From the address: one plays, on this map, with powerups or without. */
-  ask(play: boolean, map: string | null, powerups: boolean | null): void {
+  /** The bot of a link (?bot=): its spec or its name. Put on once the bots are known. */
+  private wanted: string | null = null;
+
+  /** From the address: one plays, on this map, with powerups or without, one against one with this bot. */
+  ask(play: boolean, map: string | null, powerups: boolean | null, bot: string | null = null): void {
     const s = this.setup;
+    this.wanted = bot;
     if (play && !s.seats.some((x) => x.bot === HUMAN)) s.seats[0].bot = HUMAN;
     if (map) s.maps = [map];
     if (powerups !== null) s.powerups = powerups;
+  }
+
+  /** You against the bot of the link. It leaves the address, or a reload would bring it back over a later choice. */
+  private meet(): void {
+    if (this.wanted === null) return;
+    const ask = this.wanted.toLowerCase();
+    this.wanted = null;
+    const at = new URL(window.location.href);
+    at.searchParams.delete('bot');
+    window.history.replaceState(null, '', at);
+    const bot = this.bots.find((b) => b.spec.toLowerCase() === ask) ?? this.bots.find((b) => b.name.toLowerCase() === ask);
+    if (!bot) {
+      this.menu.error('No such bot', `${ask.replace(/^reg:/, '')} is not on this computer`);
+      return;
+    }
+    const s = this.setup;
+    const me = s.seats.find((x) => x.bot === HUMAN) ?? { bot: HUMAN, char: s.seats[0].char };
+    const old = s.seats.find((x) => x !== me && x.char !== me.char)?.char;
+    s.seats = [me, { bot: bot.spec, char: botChar(this.bots, bot.spec) ?? old ?? '' }];
+    this.save();
   }
 
   /** Leaves only what there is: known bots and maps, a device of their own for each human, and characters that exist. */
@@ -186,6 +210,7 @@ export class BotMatchController {
       const j = (await (await fetch('/api/bots')).json()) as { bots: BotInfo[]; maps: MapInfo[] };
       this.bots.push(...j.bots);
       this.maps.push(...j.maps);
+      this.meet();
       this.tidy();
       this.applyChars();
       this.menu.refresh();

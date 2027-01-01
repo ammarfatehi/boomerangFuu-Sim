@@ -225,7 +225,7 @@ class SpectatorApp {
     }
     if (mode === 'botmatch' || mode === 'playtest' || (mode !== 'replay' && !replayUrl && savedMode !== 'replay')) {
       const books = params.get('powerups_enabled') ?? params.get('powerups');
-      this.botMatch.ask(mode === 'playtest', params.get('arena'), books === null ? null : !['0', 'false', 'off', 'no'].includes(books.trim().toLowerCase()));
+      this.botMatch.ask(mode === 'playtest', params.get('arena'), books === null ? null : !['0', 'false', 'off', 'no'].includes(books.trim().toLowerCase()), params.get('bot'));
       await this.setMode('botmatch');
       return;
     }
