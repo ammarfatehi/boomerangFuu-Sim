@@ -481,3 +481,9 @@ def test_a_league_without_a_share_for_the_practice_bots_is_refused():
         bfu.plan_of({**d, "all": {"args": "--pool-live", "NO_SHARE": "1"}})
     r = bfu.plan_of({**d, "all": {"args": "--pool-live", "NO_SHARE": "win rates decide alone"}})["runs"]["A_1"]
     assert "--pool-keep" not in r["args"] and "--pool-live" in r["args"] and "NO_SHARE" not in r["env"] and list(r["pool"]) == pool
+
+
+def test_a_plan_that_moved_to_the_other_machine(monkeypatch):
+    p = lambda state, alive: {"plans": [{"name": "x", "state": state, "alive": alive}], "look": [], "runs": []}
+    for pc, lap, want in ((p("failed", False), p("runs", True), "laptop"), (p("runs", True), p("failed", False), "pc"), (p("failed", False), p("done", False), "laptop"), (p("runs", False), p("runs", True), "laptop"), (p("done", False), "asleep", "pc")):
+        monkeypatch.setattr(bfu, "ask_all", lambda what, pc=pc, lap=lap: {"pc": pc, "laptop": lap}); assert bfu.find_plan("x")[0] == want

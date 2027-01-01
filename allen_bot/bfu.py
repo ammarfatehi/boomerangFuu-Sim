@@ -635,11 +635,11 @@ def status(a) -> int:
 
 
 def find_plan(name: str) -> tuple[str, dict]:
+    """On both machines (stopped on one, started on the other: scratchstyle, D294): the one that goes, else the one that did not fail."""
     r = ask_all("report")
-    for m, x in r.items():
-        for p in x["plans"] if isinstance(x, dict) else []:
-            if p["name"] == name:
-                return m, {**p, "look": x["look"], "all": x["runs"]}
+    got = [(m, {**p, "look": x["look"], "all": x["runs"]}) for m, x in r.items() if isinstance(x, dict) for p in x["plans"] if p["name"] == name]
+    if got:
+        return min(got, key=lambda g: (g[1]["state"] == "failed", g[1]["state"] != "done" and not g[1].get("alive")))
     raise Bad(f"no plan {name} on " + ", ".join(m if isinstance(x, dict) else f"the {m} ({x})" for m, x in r.items()))
 
 
