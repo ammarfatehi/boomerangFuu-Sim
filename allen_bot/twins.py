@@ -38,7 +38,7 @@ def play(out: str, seeds: str, procs: int, matches: int = 8, bots: str = "", pan
     from allen_bot.cores import CHECKS, crew
     at, N, t = Path.home() / ".bfu/league", league(), time.time()
     who = {a: [x for x in panel.split(",") if x != a] for a in bots.split(",")} if bots else {n: [N[j] for j in foes(len(N), i)] for i, n in enumerate(N)}
-    jobs = [(str(at / f"{a}.pt"), [f"past:{at}/{x}.pt" for x in f], int(s) + i, steps, matches) for s in seeds.split(",") for i, (a, f) in enumerate(who.items())]
+    jobs = [(str(at / f"{a}.pt"), [f"past:{at}/{x}.pt" for x in f], int(s) + i, int(steps), matches) for s in seeds.split(",") for i, (a, f) in enumerate(who.items())]
     jobs, run = [(a, f, st, s, m) for a, f, s, st, m in jobs], {int(s) + i: k for k, s in enumerate(seeds.split(",")) for i in range(len(who))}
     rows, out = [], os.path.expanduser(out)
     with crew(*CHECKS).Pool(procs) as p:
