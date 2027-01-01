@@ -38,9 +38,9 @@ def _play(name, spec, ctrl, folder, seed, steps) -> str:
 
     def each_tick(stats, obs2, alive2, alive_now, live, wh, fin):
         ar = env.get_arena_indices()
-        for s in (0, 1):  # who killed (0 = the control, 1 = the bot), and how: the place in CAUSE
+        for s in (0, 1):  # who killed (0 = the control, 1 = the bot), and how: the column of CAUSE, which style_file.py counts by
             for e in np.flatnonzero((stats[:, s, 0] > 0) & live):
-                K.append((len(FR), e, rnd[e], s, next((c for c, j in enumerate(CAUSE.values()) if stats[e, 1 - s, j] > 0), 0)))
+                K.append((len(FR), e, rnd[e], s, next((j for j in CAUSE.values() if stats[e, 1 - s, j] > 0), 0)))
         acc[:] += (stats[:, :2, [12, 13, 14]] * live[:, None, None]).astype(np.int16)
         f = frame(obs2, env.arena_wh[ar]).astype(np.float32); buf.append(f)
         if tick[0] % 2 == 1:

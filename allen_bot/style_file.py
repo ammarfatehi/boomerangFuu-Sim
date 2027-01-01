@@ -76,6 +76,8 @@ def main() -> None:
     V = np.concatenate([Z, np.ones((*Z.shape[:2], 1))], -1).astype(np.float32)
     save = lambda f, n: np.savez(f, v=V[:n], pool=np.array([r[0] for r in rows[:n]]), name=np.array([r[1] for r in rows[:n]]), mu=mu, sd=sd, what=np.array(NAMES))
     save(a.out, len(train)); save(a.out.replace(".npz", "_all.npz"), len(rows))
+    if flat := [n for n, s in zip(NAMES, t.mean(1).std(0)) if s < 1e-6]:  # D294: a recorder that wrote the causes of death in other numbers gave two counts that were 0 for everybody
+        raise SystemExit(f"the same for every bot, so the recordings are wrong: {', '.join(flat)}")
     own = Z.std(1).mean(0)
     print(f"{len(train)} to train against, {len(more)} more; {DRAWS} draws each. wobble of one draw against the spread between bots (1 = no use):")
     print("  " + "  ".join(f"{n} {o:.2f}" for n, o in zip(NAMES, own)))
