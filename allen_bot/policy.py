@@ -585,6 +585,11 @@ class EntityTrunk(nn.Module):
                           opp_h[:, :NEAR_OPP].reshape(B, -1), disc_h[:, :NEAR_DISC].reshape(B, -1)], dim=-1)
 
 
+def single(x: torch.Tensor) -> torch.Tensor:
+    """Half to single precision. Double stays: cardplay checks in double that nets answered together say the same as one by one"""
+    return x if x.dtype is torch.float64 else x.float()
+
+
 class ObsV2Encoder(EntityTrunk):
     """Entity-MLP encoder supporting both stacked engineered features (default) and raw obs v2 (269)."""
 
@@ -629,7 +634,7 @@ class ObsV2Encoder(EntityTrunk):
         self.masked = False  # D88: True once `obs_mask` hides something (set by AllenPolicy)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
-        obs = obs.float()
+        obs = single(obs)
         if self.masked:
             obs = obs * self.obs_mask
         B = obs.shape[0]
@@ -1200,8 +1205,8 @@ class AllenPolicy(nn.Module):
         if self.menu:  # D140: only moves that can work now
             raw, n = out[0], MENU_NVEC[0]
             if self.style:
-                raw = mix_heads(raw, style_of(obs.float()), self.actor_enc.style_gate.weight, torch)
-            out[0] = block(raw[:, :n], obs.float(), self.lock, self.no_slash, self.aim)
+                raw = mix_heads(raw, style_of(single(obs)), self.actor_enc.style_gate.weight, torch)
+            out[0] = block(raw[:, :n], single(obs), self.lock, self.no_slash, self.aim)
             if self.two_step:
                 out[0] = two_step(torch.cat([out[0], raw[:, n:]], -1), torch)
             if self.keep:

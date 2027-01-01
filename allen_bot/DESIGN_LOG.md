@@ -6693,3 +6693,24 @@ So the box of a bot near a line (G1_CT_many_1: 4 of 8 changed) is luck in one me
 **What the PC waits for (measured 18:10 to 18:55):** the card. An answer took 42 ms with three trainings at once and 31 ms beside an exam with 13 processes, while the card itself was 15 to 30% busy with one training and 75% with three. More workers (12 instead of 6) change nothing then.
 With `ALLEN_CARD_FOES=0` (new, off) the workers ask the opponents while the card answers for our net only: one worker alone, beside two trainings, 59 ms a decision instead of 80. Not proven in whole trainings: every worker then holds the league's weights, and the PC had no memory left for a third one.
 **LSTM 384 on the PC:** learning .22 s an update (128: .13; laptop .63 to .99).
+
+## Speed 29 (2026-12-31): twenty opponents went one by one on the PC's card, over one rounding
+**What took the time:** on the PC the workers wait for the card 19 to 25 of 55 ms a decision. Of one answer (10.9 ms, all 77 opponents and our net) a group of 20 alike nets took 6.6 ms; the group of 48 takes 1.0. `cardplay.Together` checks, before a run, that a group says the same together as one by one. In the 20 (the edge nets and Gen 1) one number of one net (SMCO's memory) was off by 1.1e-3, the limit was 1e-3, and all 20 went one by one. It said nothing about that.
+**Now:** the sums are compared in double precision, where rounding plays no part, with a limit of 1e-6; in single precision with 2e-2. If a group does go one by one, it says so and by how much. Sharper than before: a layer of one net wrong by a thousandth in a group of 3 was off by 9.0e-4, which the old limit let through. (Apple's card has no double: old limit, tests only.)
+| PC, two trainings at once, settings of N1_E3_2, 12 updates, in turns | both together, decisions/s |
+|---|---|
+| before | 9,821, 9,546 |
+| now | 10,952, 11,053, 10,926, 11,001 |
+| later the same evening, now | 10,746, 10,357 |
+
+**The same?** The opponents' logits differ in the 4th to 6th digit, as between the card and a worker. Learning, pay and rules are untouched. The laptop does not use this.
+**Tried, and not kept:**
+- `ALLEN_CARD_FOES=0` (Speed 28) in whole trainings: 7,554 and 7,946 against 9,750 and 9,917, and 3 GB more memory. Stays off.
+- The kinds of nets in three lanes (streams) beside each other on the card: 10,428 and 10,335 against 10,746 and 10,357. Out again.
+- 12 workers instead of 6 for one training alone: no gain any more (6,101 against 6,107, and 5,489 against 5,764 with the 4x net).
+
+**Where a flagship trains fastest** (one alone, 12 updates, N1_E3_2's settings and league, started from nothing; the laptop's numbers are its real runs of today, with an older speedup and partly with something beside them):
+| net | PC, nothing beside it | laptop |
+|---|---|---|
+| 2x (`--arch 256 64 128 2 --lstm 384`) | 6,107 a second, 20M in 55 min | 4,375 and 5,057 (F2_2, F2_3) |
+| 4x (`--arch 768 64 128 2 --lstm 384`) | 5,764 a second, 20M in 58 min | 2,571 to 3,071 (F4X_1 to 3) |

@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 
 from allen_bot.menu import MENU_NVEC
+from allen_bot.policy import single
 
 ROOM = 4  # opponents' rows come in steps of this. 16 until Speed 18: a league of 78 nets got 1,248 rows for 170 seats that asked
 # These say what a net was told, not what it does with it: the workers write its inputs, and its sums are the same with and without the mark (AllenPolicy, ObsV2Encoder.forward)
@@ -104,9 +105,9 @@ class _Say(torch.nn.Module):
 
     def forward(self, x, mem=None):
         if mem is None:
-            return torch.cat([o.float() for o in self.net.actor_logits(x)], -1)
+            return torch.cat([single(o) for o in self.net.actor_logits(x)], -1)
         lg, new = self.net.step(x, mem)
-        return torch.cat([o.float() for o in lg], -1), new
+        return torch.cat([single(o) for o in lg], -1), new
 
 
 def _kind(net) -> tuple:
@@ -142,23 +143,34 @@ class Together:
             if self.mem_w:
                 t.actor_enc.core.lstm = _Cell(t.actor_enc.core.lstm)
             twins.append(_Say(t.eval()))
-        par, buf = stack_module_state(twins)
-        par, base = {k: v.detach() for k, v in par.items()}, twins[0]
-        call = lambda p, b, *z: functional_call(base, (p, b), z)
-        self.one = (lambda x, m: vmap(call, in_dims=(0, 0, 0, 1), out_dims=(0, 1))(par, buf, x, m)) if self.mem_w else (lambda x: vmap(call)(par, buf, x))
+        def stacked(twins):
+            par, buf = stack_module_state(twins)
+            par, base = {k: v.detach() for k, v in par.items()}, copy.deepcopy(twins[0])
+            call = lambda p, b, *z: functional_call(base, (p, b), z)
+            return (lambda x, m: vmap(call, in_dims=(0, 0, 0, 1), out_dims=(0, 1))(par, buf, x, m)) if self.mem_w else (lambda x: vmap(call)(par, buf, x))
         g = torch.Generator(self.dev).manual_seed(0)  # dice of its own: the run's are not touched
         x = torch.rand(len(self.keys), 8, self.dim, device=self.dev, generator=g)
         z = (x, torch.randn(2, len(self.keys), 8, self.mem_w, device=self.dev, generator=g) * .1) if self.mem_w else (x,)
-        with torch.no_grad():
-            try:
-                got, want = self.one(*z), self._each(*z)
-                got, want = (got, want) if self.mem_w else ((got,), (want,))
-                ok = all(bool(((a - b).abs() <= 1e-3 * (1 + b.abs())).all()) for a, b in zip(got, want))
-            except Exception as e:  # something in the net does not go through vmap
-                print(f"cardplay: {len(self.keys)} nets one by one ({type(e).__name__}: {str(e)[:100]})", flush=True)
-                ok = False
-        if not ok:
-            self.one = None
+        both = lambda a: a if self.mem_w else (a,)
+        gap = lambda got, want: max(float(torch.nan_to_num((a - b).abs() / (1 + b.abs()), nan=9e9).max()) for a, b in zip(both(got), both(want)))
+        try:
+            with torch.no_grad():
+                one = stacked(twins)
+                off = gap(one(*z), self._each(*z))
+                # Single precision rounds: a league of 20 was off by 1.1e-3 in one number of one net, the limit was 1e-3, and all 20 went one by one: 6.6 ms instead of 1 (Speed 29).
+                # So the sums are compared in double, eight nets at a time, and far more sharply
+                sure, double = 0.0, self.dev.type != "mps"  # Apple's card has no double: there the old limit
+                for i in range(0, len(twins) if double else 0, 8):
+                    some, zz = [t.double() for t in twins[i:i + 8]], [(a[i:i + 8] if k == 0 else a[:, i:i + 8]).double() for k, a in enumerate(z)]
+                    want = [t(*((zz[0][j], zz[1][:, j]) if self.mem_w else (zz[0][j],))) for j, t in enumerate(some)]
+                    want = (torch.stack([a for a, _ in want]), torch.stack([b for _, b in want], 1)) if self.mem_w else torch.stack(want)
+                    sure = max(sure, gap(stacked(some)(*zz), want))
+            if off <= (2e-2 if double else 1e-3) and sure <= 1e-6:
+                self.one = one
+            else:
+                print(f"cardplay: {len(self.keys)} nets one by one: together they are off by {off:.1e}, in double precision by {sure:.1e}", flush=True)
+        except Exception as e:  # something in the net does not go through vmap
+            print(f"cardplay: {len(self.keys)} nets one by one ({type(e).__name__}: {str(e)[:100]})", flush=True)
 
     def _each(self, x, mem=None):
         if mem is None:
