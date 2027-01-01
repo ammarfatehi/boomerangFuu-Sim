@@ -6597,6 +6597,17 @@ The flagship is in the strong group (33% bounced and recalled). Seen here too: t
 **Marks, before the run:** 65.5 or more: healthy. 56.5 or less: not. Against the 71.9 that the flagship from scratch had at 20M: one run each, scatter 5.5, so only a gap of 15 would show; whether Gen 1 in the league helps, this run cannot say.
 **Started 18:07 PC time** on the laptop, a9c8e3a, 79 opponents with the seven practice bots. **The pick at 3M**: F2_1 39.5% wins and 31% bounce and recall kills, F2_2 66.9 and 64, F2_3 67.4 and 64. F2_2 goes on ("resume: continuing ... from step 3004416"). One of three starts came out bad: one start alone would have been a gamble.
 
+**Result of flagship 2 at 20M (19:45; mean of 18, 19 and 20M, 480 rounds a pair, seed 9900000, wins in %): 73.3, healthy (65.5 or more).**
+| | Ammar | Chiraag | Self-play A | mean |
+|---|---|---|---|---|
+| **flagship 2, 20M** | **89.6** | **68.5** | **61.7** | **73.3** |
+| the flagship from scratch, 20M / 40M | 84.0 / 87.1 | 71.7 / 72.9 | 60.2 / 61.3 | 71.9 / 73.8 |
+| flagship 1, 40M | 56.9 | 50.8 | 53.5 | 53.7 |
+
+- Level with the flagship from scratch (+1.4; 15 would be needed). Nothing can be said on whether Gen 1 in the league helps. But the recipe has now come out healthy twice out of two, so the first was no lucky hit. (This one was the best of three starts, the first one a single start.)
+- Against the 79 it trains with (unweighted pool/p_win from 19M on): 66.0%; the flagship from scratch 67.1% at 19M (77 bots), 74.4% at 39M. GATE PASS, .922 against .948.
+- In the league as `flag2` (73 now). `flag4x` had its own list of 79 fixed before that, so it does not meet it.
+
 ## Speed 23 (2026-12-31): the navigator's tables are kept on the disk, one copy for all workers (Allen: "I'm assuming we're caching anything optimally that we can, right?")
 **What was missing:** Speed 14 keeps the route tables on the disk, but only those without the body's width; the navigator of the router nets (`Routes`, body=True) was worked out anew by every worker, check and test.
 1. `goals.kept` now keeps both kinds. The name of the file is a sum over the map and every file that takes part (with body: routes, nav, ways, livemap, zonenav, mapgrid, physics), so changed code never reads old tables.
