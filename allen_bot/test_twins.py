@@ -42,3 +42,10 @@ def test_a_few_against_a_panel(tmp_path):
 def test_goes_on():
     jobs, run = [(f"/x/{a}.pt", [], 1200, s + i, 8) for s in (100, 200) for i, a in enumerate("AB")], {100: 0, 101: 0, 200: 1, 201: 1}
     assert [j[3] for j in T.left(jobs, run, [dict(run=0, a="B"), dict(run=1, a="A")])] == [100, 201]
+
+
+def test_a_pair_without_rounds(tmp_path):
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps(dict(names=["A", "B"], rows=[dict(run=k, a=a, b=b, rounds=0 if (k, a, b) == (1, "A", "Y") else 10, won=0 if b == "Y" else w, drawn=0) for k in range(2) for a, w in (("A", 8), ("B", 5)) for b in "XYZ"])))
+    (_, a), (_, b) = T.table(f, 0), T.table(f, 1)
+    assert round(T.apart(a, b)[0][0, 1]) == 30  # Y is left out

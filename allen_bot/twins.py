@@ -60,13 +60,16 @@ def play(out: str, seeds: str, procs: int, matches: int = 8, bots: str = "", pan
                 print(f"{k} of {len(jobs)} parts, {sum(r['rounds'] for r in rows):,} rounds, {time.time() - t:.0f} s", flush=True)
 
 
+FEW = 10
+
+
 def table(f: str, run: int) -> tuple[list[str], np.ndarray]:
-    """win[i, j]: % of the rounds i wins against j, a draw half; nobody plays himself. First those the question is about, then the others"""
+    """win[i, j]: % of the rounds i wins against j, a draw half; nobody plays himself, and a pair with hardly a finished round is left out. First those the question is about, then the others"""
     d = json.loads(Path(f).read_text())
     N = list(dict.fromkeys([*d["names"], *(r["b"] for r in d["rows"])]))
     w = np.full((len(N), len(N)), np.nan)
     for r in d["rows"]:
-        if r["run"] == run:
+        if r["run"] == run and r["rounds"] >= FEW:
             i, j = N.index(r["a"]), N.index(r["b"])
             w[i, j] = 100 * (r["won"] + .5 * r["drawn"]) / r["rounds"]
             w[j, i] = 100 - w[i, j]
@@ -80,7 +83,7 @@ def apart(a: np.ndarray, b: np.ndarray, pick=None) -> tuple[np.ndarray, np.ndarr
     M, S = np.zeros((n, n)), np.zeros((n, n))
     for i in range(n):
         for j in range(i + 1, n):
-            w = who * ~(np.isnan(a[i] + a[j]))  # neither of the two themselves
+            w = who * ~np.isnan(a[i] + a[j] + b[i] + b[j])  # neither of the two themselves
             w = w / w.sum()
             da, db = np.nan_to_num(a[i] - a[j]), np.nan_to_num(b[i] - b[j])
             sq = (w * da * db).sum()
