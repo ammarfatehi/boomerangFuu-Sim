@@ -6882,3 +6882,29 @@ Allen's words are row 209. Until now "alike" meant habits counted from recording
 3. **Are the habits a good marker?** Order of all pairs by habits against their order by results: .7 or more good, under .4 poor.
 4. The eight throwers of the box "few dashes, from afar": each pair by mark 1.
 **Limits known now:** the same results do not prove the same play: two bots that are merely as strong as each other can look alike, so the share of pairs within 5 points that have unlike habits is shown too. And what a bot teaches as an opponent is not measured here; only training against one and playing the other would.
+
+## D298 (2027-01-01): Overnight: what stays from the experiments, four styles from scratch, the rest of Gen 1, flagship 2, Gen 2
+**Allen (2027-01-01, 09:34 UTC, then asleep):** "Once [...] all the experiments finish, please decide on what to do. Even if it's a small gain from the experiments, I'd like to still use it. As long as it's good, as long as it shows that the experiment helps. After that, let's finish up the Gen 1 and maybe retrain a flagship 2. And then we can train a Gen 2 as well. [...] I would like you to handle all of this and also make sure that my laptop and desktop are constantly being fully utilized". Before that: "what if we train from scratch", "yes, set up the 4-bot test" (rows 210, 211).
+
+**1. What stays (written before any of the four results).** The marks of D293 and D294 asked for 11 points, more than luck. Allen takes a small gain too, if it shows. So for `flagwr`, `scratchbatch`, `scratchres` and `scratchstyle`, each against the same two controls (F4X_1, F4X_3), two looks that do not share their opponents:
+- a. strangers: Ammar, Chiraag, Self-play A, as in the marks (mean of the two nets against 75.1);
+- b. the league: the same saves against the 79 of the training, fresh rounds, the controls on the same seeds.
+- **In** if both looks are above the controls. **Out** if either is 2 or more under, or both are under. Else (one up, the other at most 2 down): in only if it also costs nothing in speed.
+- For the playstyle input also: the same net told right is above told nothing and above told another's style, against the strangers.
+- Said with every result: two nets a side. Without any effect, one in four would pass both looks by luck, so "in" means "more likely good than bad", not shown. What is in goes into flagship 2 together, and flagship 2 is held against the controls once more.
+
+**2. Four styles from scratch, plan `styles4`.** Gen 1 (D289) began from finished bots and 31 of 57 nets ended as "recall many far open". Gen 1 had no pay for the dashes at all (or -.01 a dash); what worked for them was `pace_now` (D281, 3 of 4). Here both together for the first time: nothing to fall back on, and a pay that answers every dash.
+| bot | box asked for | pay |
+|---|---|---|
+| S_slash | slash few close open | box_slash_close_open .9, pace_few 1, pace_now .4 |
+| S_direct | direct few far open | box_direct_far_open .9, pace_few 1, pace_now .4 |
+| S_recall | recall few far open (the weapon and distance Gen 1 drifted to, but without its dashes) | box_recall_far_open .9, pace_few 1, pace_now .4 |
+| S_map | map many close open | box_map_close_open .9, pace_many 1, pace_now .4 |
+Kill .1, death -.15 as in Gen 1; usual size; the whole league; 20M; one start each. None of the four boxes has a Gen 1 bot. The pay for walking to the enemy (.25, without it a net from nothing does not meet him) fades over the first 30%, or it would pull the two "from afar" in close.
+"open" pays wherever he stands: that is how the count calls a kill without a useful wall, so walls are shown and not judged.
+**Marks:** mean of 18, 19 and 20M (averaged net), fresh seeds, against PC_s55 alone as in league.toml. A bot passes with its weapon first, its dashes (under or from 25 a minute) and its distance (half of its kills within 4.5) on the asked side, and 45% or more won.
+- 3 or 4 pass: this recipe makes the rest of Gen 1 and Gen 2. 2 pass: only for the kinds that passed, and the cause for the others first. 0 or 1: not from scratch.
+**Looked at 3M and 8M:** a bot that wins under 10% against the league at 8M, or has no kill of its kind in 100, is stopped and its cause looked for.
+
+**3. The rest of Gen 1.** Of the boxes that can be (D268, D281), these have no Gen 1 bot: direct few close wall, few far open, few far wall, many close open, many close wall, many far wall; map few close open, few close wall, many close open; recall few close open, few far open; slash few close open, few close wall, many close open, many close wall. Fifteen, four of them in the test. A new one enters by the rules of D289; nobody is thrown out for being alike (Allen: "might as well keep").
+**4. Flagship 2 again:** flag4x with what is in by point 1, on the league with the whole of Gen 1, three starts, the best at 3M. **5. Gen 2** after it, by the recipe that won.
