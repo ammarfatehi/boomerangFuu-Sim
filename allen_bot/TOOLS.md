@@ -14,6 +14,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | end obviously bad runs early | nothing: `bfu start` watches every run and cuts them, `bfu status` says why. `cut = false` in the plan turns it off; `python -m allen_bot.curvewatch RUN_DIR` asks about one run |
 | know whether it is better | `bfu judge NAME` |
 | tell Allen what came out | `bfu result NAME good\|bad\|unclear "one or two plain sentences"`: on the page he looks at. Every finished job needs it; NAME/ARM for a meta bot (`metas = true` in the plan) |
+| show Allen a training that you start later | `bfu later plans/NAME.toml --after "the 300M training"`: on the page under "Starts later", until `bfu start`. `--drop` takes it away |
 | see that page | `bfu board` (`--open` shows it on the laptop). `title` and `about` in the plan are what he reads there: plain words, one short sentence of what we are testing |
 | let Allen play a bot of the league | the tab "Meta bots" of that page: the bots of `league.toml` by style and generation, a click opens the game on the laptop with the bot picked. After a change of the league run `bfu league`: it tries the new ones in 8 rounds and puts them into the game |
 | compare nets that have scores already | `bfu judge --score pc:~/src/.../a.json --arm old=A_1 --arm new=B_1,B_2` |
