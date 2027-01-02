@@ -125,3 +125,16 @@ def test_the_checks_see_who_listens(tmp_path, monkeypatch):
     from allen_bot.preflight import GROUPS, ONLY_SAID, parse_train
     from allen_bot.standard import INPUTS
     assert "--change-input" in INPUTS and not parse_train(["--change-input"])["inputs"] and "--change-input" in ONLY_SAID and "--change-input" not in GROUPS  # a net that does without is not stopped
+
+
+def test_a_round_can_start_at_a_doorway(monkeypatch):
+    """maze~k (eval_bots.at_the_door): the same map to the bot, one of the two at the switch and the other where wall k comes to, and both seats get both places"""
+    monkeypatch.setenv("ALLEN_ARENAS", "maze,maze~1,maze~2,maze~3"); from allen_bot.env import AllenVecEnv
+    e = AllenVecEnv(num_envs=64, change_input=True, **KW); a = e.get_arena_indices(); assert set(a) == {0, 1, 2, 3} and e.arena_names == ["maze"] * 4
+    mi = e.arena_infos[0]; assert all(x["moving_walls"] == mi["moving_walls"] and x["solid_walls"] == mi["solid_walls"] and x["switches"] == mi["switches"] for x in e.arena_infos)
+    pos = e.arena_centers[a][:, None] + e.obs[:, :2, :2] * e.arena_wh[a][:, None] / 2; front = np.array([(s["x"] + .9 * s["up_x"], s["y"] + .9 * s["up_y"]) for s in mi["switches"]]); who = set()
+    for k in (1, 2, 3):
+        door = mi["moving_walls"][k - 1]["positions"][1]
+        for p in pos[a == k]:
+            d, s = np.hypot(p[:, 0] - door["x"], p[:, 1] - door["y"]), np.hypot(*(p[:, None] - front).transpose(2, 0, 1)).min(1); h = [i for i in (0, 1) if d[i] < 1.6 and s[1 - i] < 1.6]; assert h; who.add(h[0]) if len(h) == 1 else None
+    assert who == {0, 1}
