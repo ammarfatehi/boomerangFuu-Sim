@@ -26,7 +26,7 @@ def go(out, monkeypatch, stop: int, foes=("mickbot", "juker"), more=()):
             told.append(k["seed"]), super().__init__(*a, **k)
 
         def set_pool(self, pool, spec):
-            told.append({"p_win": list(spec["p_win"]), "ticks": [list(x) for x in spec["ticks"]], **({"split": spec["split"], "groups": spec["groups"], "slip": list(spec["slip"])} if spec.get("split") else {})}), super().set_pool(pool, spec)
+            told.append({"p_win": list(spec["p_win"]), "ticks": [list(x) for x in spec["ticks"]], **({"split": spec["split"], "groups": spec["groups"], "slip": list(spec["slip"]), "family": spec["family"]} if spec.get("split") else {})}), super().set_pool(pool, spec)
 
         def rollout(self, sd):
             r = super().rollout(sd)
@@ -54,9 +54,9 @@ def test_a_run_that_carries_on(tmp_path, monkeypatch):
 
 def test_the_four_groups_carry_on_too(tmp_path, monkeypatch):
     """D303: --pool-split through a real training with workers, and what it knew about slipping comes back with resume.pt"""
-    foes, more = ("mickbot", "juker", "aimbot:1.0", "aimbot:0.5"), ["--pool-split", "0.35", "0.35", "0.2", "0.1", "--pool-groups", "1", "1"]
+    foes, more = ("mickbot", "juker", "aimbot:1.0", "aimbot:0.5"), ["--pool-split", "0.35", "0.35", "0.2", "0.1", "--pool-groups", "1", "1", "--pool-family", "0", "1", "2", "2"]
     (_, first), _ = go(tmp_path, monkeypatch, 32, foes, more)
-    assert first["split"] == [.35, .35, .2, .1] and first["groups"] == [1, 1] and first["slip"] == [0.0] * 4
+    assert first["split"] == [.35, .35, .2, .1] and first["groups"] == [1, 1] and first["slip"] == [0.0] * 4 and first["family"] == [0, 1, 2, 2]  # row 230
     (tmp_path / "final.pt").unlink(); was = torch.load(tmp_path / "resume.pt", weights_only=False); n = was["global_step"] // U
     last, best = map(list, was["pool_slip"]); last[2], best[2] = .2, .7; was["pool_slip"] = (last, best); torch.save(was, tmp_path / "resume.pt")  # as if it had lost a lot lately
     (_, spec), _ = go(tmp_path, monkeypatch, n + 2, foes, more)

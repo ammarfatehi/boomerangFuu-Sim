@@ -119,3 +119,22 @@ if __name__ == "__main__":
     test_live_pfsp()
     test_by_time_shares_time_not_rounds()
     print("test_pool_live OK")
+
+
+def test_a_family_gets_one_bots_time():
+    """Row 230: 20 saves of one bot weigh as much as one bot, and inside the family those we lose to most get more"""
+    def of(p, family, **more):
+        pool = SnapshotPool(None, "cpu", seed=1); pool.nets = [object()] * len(p); pool.enable_live(p, family=family, **more); return pool
+    share = lambda pool: (w := pool.live_weights()) / w.sum()
+    w = share(of([.5] * 24, [0, 1, 2, 3] + [4] * 20)); assert np.allclose(w[:4], .2) and np.isclose(w[4:].sum(), .2)  # without a family: 1/24 and 20/24
+    w = of([.5, .9, .3], [0, 1, 1]).live_weights(); assert np.isclose(w[1:].sum(), (.05 + .49) / 2) and np.isclose(w[2] / w[1], .49 / .05)
+    p = [.9, .5, .4, .3, .6, .7, .8, .5]; assert np.array_equal(of(p, None).live_weights(), of(p, list(range(8))).live_weights())  # nobody has a relative: to the bit as before
+    w = of([.5] * 30, [0, 1] + [2] * 27 + [3], keep=(2, .5)).live_weights(); assert np.allclose([w[:2].sum(), w[2:29].sum(), w[29]], [.5, .25, .25])
+    w = of([.5] * 30, [0, 1, 2, 3] + [3] * 25 + [4], split=(.35, .35, .2, .1), groups=(2, 2)).live_weights()  # the newest save is a strong bot, its 25 older ones are one bot of the rest
+    assert np.allclose([w[:2].sum(), w[2], w[3], w[4:29].sum(), w[29]], [.35, .225, .225, .1, .1])
+    a, b = of([.5] * 9, list(range(9)), split=(.35, .35, .2, .1), groups=(2, 3)), of([.5] * 28, list(range(8)) + [8] * 20, split=(.35, .35, .2, .1), groups=(2, 3))
+    a.slip, b.slip = [0.0] * 8 + [.1], [0.0] * 8 + [.1] * 20; assert np.allclose([a.live_weights()[8], a.live_weights()[2:5].sum()], [b.live_weights()[8:].sum(), b.live_weights()[2:5].sum()])  # the extra time too
+    b.by_time = True; b.avg_ticks = [300.0 + 40 * i for i in range(28)]; b.slip = [0.0] * 28; time = np.zeros(28)
+    for _ in range(20000): k = b.sample_index(); time[k] += b.avg_ticks[k]
+    assert abs(time[8:].sum() / time.sum() - b.live_weights()[8:].sum()) < .012  # shares of time, not of rounds
+    with pytest.raises(AssertionError): of([.5] * 3, [0, 1])

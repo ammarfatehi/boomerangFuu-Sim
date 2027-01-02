@@ -20,6 +20,7 @@ NEAR = 8  # decisions, a quarter of a second
 YES_NO = ("he slashes", "he dashes", "he throws", "I die", "I kill")
 WHERE = ("he, 1/4 s", "he, 1/2 s", "his disc, 1/4 s", "his disc, 1/2 s")  # x and y each: how far it moves until then, in SCALE units
 SCALE = 4.0
+JUMP = 5.0  # a disc at 90 a second flies 3 in a decision
 N_YES, N_XY = len(YES_NO), 2 * len(WHERE)
 N_FACTS = 13
 # D161 (--foresee-more): what outcome_check.py found our nets do not know yet. The last question has one output per slash angle; only the slash he made is graded.
@@ -80,6 +81,11 @@ def answers(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
     did = np.stack([up(6, 0.2) & ((f[..., 6] < 1.001) | ready), up(5, 0.2), up(7, 0.01)], -1)
     end = np.stack([f[..., 8] > 0.5, f[..., 9] > 0.5], -1)  # these happen in the step that starts at their row
     yes, ok = np.zeros((T, B, N_YES), np.float32), np.zeros((T, B, N_YES), bool)
+    def jumps(c, there):
+        """How often this place has jumped until a row: further in one decision than anything flies. Somebody went through a portal, or is seen through one now (beyond.py)"""
+        j = (np.abs(f[1:, :, c:c + 2] - f[:-1, :, c:c + 2]).max(-1) > JUMP) & there[1:] & there[:-1]
+        return np.concatenate([np.zeros((1, B), np.int64), np.cumsum(j, 0)])
+    leaps = {0: jumps(0, f[..., 12] > 0.5), 2: jumps(2, f[..., 4] > 0.5)}
     whole = rnd[H:] == rnd[:T]  # the round lasts until then
     for j in range(H + 1):
         same = (rnd[j:j + T] == rnd[:T])[..., None]
@@ -94,7 +100,7 @@ def answers(f: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarr
     for i, (c, h) in enumerate(((0, NEAR), (0, H), (2, NEAR), (2, H))):
         a, b = f[:T], f[h:h + T]
         xy[:, :, i] = (b[..., c:c + 2] - a[..., c:c + 2]) / SCALE
-        good = live[:T] & live[h:h + T] & (rnd[h:h + T] == rnd[:T])
+        good = live[:T] & live[h:h + T] & (rnd[h:h + T] == rnd[:T]) & (leaps[c][h:h + T] == leaps[c][:T])
         if c == 2:  # out the whole time, not thrown again in between
             good = good & (a[..., 4] > 0.5) & (b[..., 4] > 0.5) & (a[..., 7] == b[..., 7])
         oxy[:, :, i] = good[..., None]

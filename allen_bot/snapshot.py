@@ -151,6 +151,7 @@ class SnapshotPool:
         self.active_rounds = 400
         self._few: np.ndarray | None = None
         self._few_left = 0
+        self.mouths = None  # D318
         self.nav, self._later = None, ()  # D286: the navigator of the opponents that have --nav-input; the nets for which the card picks the place (Speed 37)
         self.fe_t: FeatureExtractor | None = None  # D156: opponents with the corrected inputs (--true-inputs) have their own
         self.rec_t: RecallTracker | None = None
@@ -218,7 +219,7 @@ class SnapshotPool:
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest
 
-    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None, keep_as=None, split=None, groups=None) -> None:
+    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None, keep_as=None, split=None, groups=None, family=None) -> None:
         """D66: sampling weights follow the learner's CURRENT win rate vs each pool net (updated every game)."""
         n = len(self.nets); self.keep = (int(keep[0]), float(keep[1])) if keep else None; self.keep_as = None if keep_as is None else np.asarray(keep_as, np.float64)
         assert self.keep_as is None or (self.keep and len(self.keep_as) == self.keep[0] and (self.keep_as > 0).all()), "--pool-keep-as: one weight for every one of the N"
@@ -234,6 +235,11 @@ class SnapshotPool:
             assert a >= 0 and b > 0 and a + b <= n, "--pool-groups: how many practice bots and how many strong ones the pool begins with"
             self.groups = [slice(0, a), slice(a, a + b), slice(a + b, n)]
             assert all(s == 0 or g.stop > g.start for s, g in zip(self.split, self.groups)), "--pool-split: a group without bots gets 0"
+        self.kin = None  # row 230: how many of its own family sit in the same part of the pool
+        if family:
+            assert len(family) == n, "--pool-family: one number for every one of the pool"
+            cuts = [0, *((g.stop for g in self.groups) if self.split is not None else ([self.keep[0], n] if self.keep else [n]))]
+            self.kin = np.concatenate([[float(list(part).count(x)) for x in part] for a, b in zip(cuts, cuts[1:]) for part in [family[a:b]]])
         self.carry_slip()
 
     SLIP_GAMES, SLIP_GAP, SLIP_FULL, SLIP_FROM = 50, 0.05, 0.3, 60  # D303, simulated: see there
@@ -282,11 +288,13 @@ class SnapshotPool:
             p = np.clip(p + [getattr(n, "gift", 0.0) for n in self.nets], 0.0, 1.0)
         exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
         w = np.maximum(self.live_floor, (1.0 - p) ** exp)
+        if self.kin is not None:  # row 230: a family together weighs what its members weigh on average; inside it those we lose to most get more
+            w = w / self.kin
         if self.keep:  # D218: the first k members keep their share of the time together, however many bots join behind them
             k, s = self.keep; w = w if self.keep_as is None else np.concatenate([self.keep_as, w[k:]])  # D222: among themselves by fixed weights, however often we beat them
             w = np.concatenate([w[:k] * s / w[:k].sum(), w[k:] * (1 - s) / w[k:].sum()])
         if self.split:  # D303: every group its share, however many bots join one of them
-            e = np.asarray(self.slip, np.float64); used = self.split[3] * min(1.0, e.sum() / self.SLIP_FULL)
+            e = np.asarray(self.slip, np.float64) / (1.0 if self.kin is None else self.kin); used = self.split[3] * min(1.0, e.sum() / self.SLIP_FULL)
             share = [self.split[0], self.split[1] + self.split[3] - used, self.split[2]]
             w = np.concatenate([w[g] * s / w[g].sum() if g.stop > g.start else w[g] for g, s in zip(self.groups, share)])
             if used > 0:
@@ -411,7 +419,8 @@ class SnapshotPool:
             self.held[reset.reshape(-1)] = False
             feat = np.concatenate([feat, self.rec.update(raw, self.held, env.arena_wh[ai], snap.reshape(-1))], -1)
         if is_true.any():
-            self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K, told)
+            see = self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K, told)
+            raw = raw if see is None else see.raw(raw)  # the moves are angles from the line to the enemy
         rows = np.nonzero(snap.reshape(-1))[0]
         return dict(feat=feat, base=base, raw=raw, ai=ai, reset=reset, styled=styled, rows=rows, idx=env.snap_idx[:, L:L + K].reshape(-1)[rows])
 
@@ -527,8 +536,8 @@ class SnapshotPool:
         out[:, :, L:L + K] = sub.reshape(-1, N, K, 5)
         return out
 
-    def _true_inputs(self, env, feat, own, base, raw, ai, tru, reset, L, K, mapped=None) -> None:
-        """D156: overwrite the rows of opponents trained with --true-inputs, the way AllenVecEnv._refresh_features makes them."""
+    def _true_inputs(self, env, feat, own, base, raw, ai, tru, reset, L, K, mapped=None):
+        """D156: overwrite the rows of opponents trained with --true-inputs, the way AllenVecEnv._refresh_features makes them. -> beyond.Look, who is seen through a portal, or None"""
         M = len(raw)
         if self.fe_t is None or self.fe_t.M != M:
             from allen_bot.livemap import LiveMap
@@ -562,10 +571,17 @@ class SnapshotPool:
         if pu.any():
             q = np.nonzero(tru & pu[at])[0]
             f[q] = put_push(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
+        fo, see = self.which("foe", arch=True), None  # D318
+        if fo.any():
+            if self.mouths is None or self.mouths[0] is not env.arena_infos:
+                from allen_bot.beyond import mouths
+                self.mouths = env.arena_infos, mouths(env.arena_infos)
+            from allen_bot.beyond import look
+            see = look(self.mouths[1], raw, ai, env.arena_wh[ai], env.arena_centers[ai], self.live_map, np.arange(M), tru & fo[at], wy[at])
         eg = self.which("edge", arch=True)  # D264
         if eg.any():
             q = np.nonzero(tru & eg[at])[0]
-            f[q] = put_edges(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
+            f[q] = put_edges(f[q], (raw if see is None else see.raw(raw))[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
         ix = self.which("index", arch=True)  # D308
         if ix.any():
             q = np.nonzero(tru & ix[at])[0]
@@ -591,7 +607,10 @@ class SnapshotPool:
                 from allen_bot.navigator import Navigator
                 self.nav, reset = Navigator(env.arena_infos, M), np.ones(M, bool)
             self.nav.put(feat, tru & led[at], ai, env.arena_wh[ai], env.arena_centers[ai], env.oob_side[:, L:L + K].reshape(M, -1), (mw, _, pb), reset, self.live_map,
-                         bool(self._later) and bool(np.isin(at[tru & led[at]], list(self._later)).all()))
+                         bool(self._later) and bool(np.isin(at[tru & led[at]], list(self._later)).all()), see)
+        elif see is not None:
+            see.put(feat)
+        return see
 
     def _styled(self, env, r: np.ndarray, a: np.ndarray, logits: list, L: int, K: int) -> np.ndarray:
         """D133: the net's choices a (n, 4) for rows r, played in each row's style of this round."""

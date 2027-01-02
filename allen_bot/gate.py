@@ -26,6 +26,12 @@ import numpy as np
 from allen_bot.cores import CHECKS, crew
 
 
+def real_maps(names: str) -> str:
+    """"maze,maze~1" -> "maze,maze": a start for practice (eval_bots.at_the_door, D319) is no map of a match. The harness does not know it, so the check played 27 minutes
+    in the slow way and then had no verdict (Speed 46)."""
+    return ",".join(n.strip().partition("~")[0] for n in names.split(",") if n.strip())
+
+
 def _train_side(args):
     ck, opp, episodes, seed, greedy, envs, side = args
     import torch
@@ -34,7 +40,7 @@ def _train_side(args):
     from allen_bot.env import AllenVecEnv
     from allen_bot.lstm import Runner
     from allen_bot.movehold import MoveHold
-    from allen_bot.policy import AllenPolicy, ckpt_has_grid, ckpt_has_path, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_seat, ckpt_has_clock, ckpt_has_shield, ckpt_has_push, ckpt_has_edge, ckpt_has_nav, ckpt_has_index, ckpt_has_change, ckpt_has_map, ckpt_has_way, ckpt_has_route, ckpt_has_ready, ckpt_has_true, ckpt_memory
+    from allen_bot.policy import AllenPolicy, ckpt_has_grid, ckpt_has_path, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_seat, ckpt_has_clock, ckpt_has_shield, ckpt_has_push, ckpt_has_edge, ckpt_has_nav, ckpt_has_index, ckpt_has_change, ckpt_has_map, ckpt_has_way, ckpt_has_route, ckpt_has_foe, ckpt_has_ready, ckpt_has_true, ckpt_memory
     from allen_bot.snapshot import SnapshotPool, pool_member
 
     g, p = ckpt_has_grid(ck), ckpt_has_path(ck)
@@ -42,7 +48,7 @@ def _train_side(args):
     env = AllenVecEnv(num_envs=envs, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2,
                       oob_feats=True, grid_feats=g, path_feats=p, seat_swap=0.0, seat_flip=float(side),
                       sd_curriculum=(1.0, float(os.environ["ALLEN_SD"]), float(os.environ["ALLEN_SD"])) if os.environ.get("ALLEN_SD") else None,
-                      memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), seat_input=ckpt_has_seat(sd), dash_clock=ckpt_has_clock(sd), shield_input=ckpt_has_shield(sd), push_input=ckpt_has_push(sd), edge_input=ckpt_has_edge(sd), nav_input=ckpt_has_nav(sd), map_input=ckpt_has_index(sd), change_input=ckpt_has_change(sd), map_truth=ckpt_has_map(sd), disc_way=ckpt_has_way(sd), body_route=ckpt_has_route(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
+                      memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), seat_input=ckpt_has_seat(sd), dash_clock=ckpt_has_clock(sd), shield_input=ckpt_has_shield(sd), push_input=ckpt_has_push(sd), edge_input=ckpt_has_edge(sd), nav_input=ckpt_has_nav(sd), map_input=ckpt_has_index(sd), change_input=ckpt_has_change(sd), map_truth=ckpt_has_map(sd), disc_way=ckpt_has_way(sd), body_route=ckpt_has_route(sd), portal_foe=ckpt_has_foe(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
     env.shaping_scale = 0.0
     pa = AllenPolicy.from_checkpoint(ck, obs_dim=env.obs_dim, critic_priv_dim=env.priv_dim, device="cpu")
     pa.eval()
@@ -142,7 +148,7 @@ def harness_rounds(npz: str, opp: str, n: int, seed: int, greedy: bool, arenas: 
     the harness, with the match bot's own code, plays the first of the same rounds too, and they have to come out the same, to the tick. If not, it plays them all."""
     def play(ks) -> list:
         ks = sorted(ks, key=lambda k: -quick[k][2]) if quick else list(ks)  # the longest first: a round of half a minute that begins last is waited for (Speed 26)
-        got = dict(zip(ks, pool.map(_harness_side, [(npz, opp, k, seed + k, greedy, arenas) for k in ks], chunksize=1)))
+        got = dict(zip(ks, pool.imap(_harness_side, [(npz, opp, k, seed + k, greedy, arenas) for k in ks], chunksize=1)))  # imap: a round that cannot be played is said at once, `map` plays all the others first
         return [got[k] for k in sorted(got)]
     if quick is None:
         return play(range(n)), "all in the harness"
@@ -213,7 +219,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=20261221)
     a = ap.parse_args()
     os.environ.setdefault("ALLEN_BIAS_DIR", "1")  # the deployed route input (submission_v2); xs.sh trains with it
-    os.environ.setdefault("ALLEN_ARENAS", "rooms,maze,enclosed")
+    os.environ["ALLEN_ARENAS"] = real_maps(os.environ.get("ALLEN_ARENAS", "rooms,maze,enclosed"))
     from allen_bot.submission_v2 import export
 
     tmp = tempfile.mkdtemp()

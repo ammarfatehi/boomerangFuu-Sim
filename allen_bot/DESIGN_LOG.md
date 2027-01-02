@@ -7744,6 +7744,11 @@ On the laptop the nets play on the processor and nothing of this applies there: 
 
 **At 70M (21:55):** LSAME_11 76.8 and 58.6, mean 67.7 (+2.4); LSPLIT_11 74.6 and 62.1, mean 68.3 (+2.6). L300_12 was +1.8 at 60M and +5.1 at 80M, so both are on its path so far. The mark counts at 100M.
 
+**At 100M (2027-01-02, 00:55): number 3, it helps, but less than L300_12 looks.** LSAME_11 76.3 and 61.8, mean 69.1 (+3.8); LSPLIT_11 76.0 and 64.4, mean 70.2 (+4.5). G = 4.15, just under the 4.4 asked for.
+- Nearly all of it is at the strangers (+6.2 and +9.2); at the outside bots +1.3 and -.2. L300_12 had +7.2 there by 100M: that part was its own luck, or needs what it has (SAME_12 as start).
+- Split against half: 70.2 and 69.1, one pair, decides nothing.
+- Both finished on the old code (before Speeds 43 to 45).
+
 ## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (since Speed 43 the rule)
 Laptop only. It changes the numbers learning works with, so it was built switched off and Allen was asked; the answer was yes, the same evening (Speed 43).
 **What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
@@ -7846,16 +7851,24 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 
 **Mark 1, the round fed again** (139 decisions, 6.7 away through the portal): flag4x passes: the arrow points to the portal (cos .99, was -.85; above .5 in all of them, was none) and says 6.4 (was 20.0). G1_RW_26, which has the old arrow, passes in direction (cos .99), **not in distance**: it says 12.5 (was 21.3), why was not looked at. Untrained, neither walks to the portal more than before: the net has to learn it.
 
-**Maps with several portal colours (row 233).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
+**Maps with several portal colours (row 235).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
 - The cell in front of a mouth was moved to the mouth, up to 1.5 away, while the tables went on counting 1 to it: he stopped in between or went to and fro. Now the cells stay, and the mouth is one more point he can walk to. Where a pair could not be reached all portals of that map were off; now only that pair is. Through several portals in a row is found too.
 - Same walkers, 40 trips a map, all there: teleportals (before 77% of 30), wheel and shrine (87%), maze_2 (70%), turn_teleportals, clouds, wide_canal, forest, river_crossing, maze. ring and city_parapet 95%: falls and one squish, not the portals.
 - **Gates (maze_2, "moving"):** maze_2 puts each of its four gates at random when a round starts; the tables knew 2 of the 16 ways, and 6 of 40 walkers ran against a shut gate. The gates of "moving" have four stops, the tables knew two. Now: all ways they can start, all stops, in the order a hit sends them on. Maze, rooms and enclosed: as before.
-- Not right yet: turn_teleportals (its portals sit on turning plates, which no map info mentions), split, tracks and drift (portals or floors that move): row 234.
+- Not right yet: turn_teleportals (its portals sit on turning plates, which no map info mentions), split, tracks and drift (portals or floors that move): row 236.
 **The map picture and the wall distances (AURORA session, row 229).** Allen, 22:34: "It shouldn't even show the portal. It should just show what's past the portal. It's all virtual." So a mouth is a window (`mapgrid.windows`, `through`): whatever cell lies behind it on the line from the bot shows the place one comes out at, moved by exactly what the simulator moves a body: walls, hazards, gates, boxes, switches, the border and the zone. The wall behind the mouth is gone from the picture. The 16 wall rays go on there too (`MapTruth._beyond`). Same size of input, no new numbers; only for nets with map_truth; MickBot and older nets see what they saw. `ALLEN_PORTAL_MAP=0`: as before. Of the three maps only Maze changes. Pairs that do not face each other (on other maps) are left out.
 - Checked (`test_portal_map.py`): what the mouth shows equals the picture of a bot that stands where it would come out; rays against a walk in small steps; Python equals Rust.
 - Nets that never trained with it, 400 rounds on Maze each, with and without: flag4x, flag3g, flag_new against Mick and Juker 90.5% and 89.7% on average. No harm; whether it helps, only a training can say.
 - Cost: .7 to 1.1 ms more per 256 bots that are all on Maze, and a third of the matches are there.
-- **Open:** where the enemy and the boomerangs are is still the straight line.
+
+**Enemies and boomerangs (AURORA session, row 229).** I had put this after the start of Gen 3; Allen: "I feel like this is a safe change." So Gen 3 has it from the start. `beyond.py`: who stands behind a mouth, with nothing between us and the mouth, and nearer that way than straight through the walls, is where one sees him: place, distance, direction, closing in, the looks before, where his dash ends; discs the same.
+- **The moves turn with it.** All moves are angles from the line to the enemy. So "throw straight at him" now goes into the mouth. Everything told as such an angle uses the same line: where each dash lands (D264), the way the navigator leads, the turned inputs.
+- It is the last step before the net. Routes, forecasts, who is thrown where, the critic and the pay go on with the real places. "In reach of a slash" stays real too: a slash does not go through a portal.
+- **A switch of the net, `--portal-foe`, now a standard input.** So every new training gets it by itself, and nets from before play exactly as before. Not with --goals and --dash-ahead (older).
+- The extra questions of D159 ("where is he in half a second") are not asked across a jump: a place that moves over 5 in one decision went through a portal, or is seen through one from now on.
+- Checked (`test_beyond.py`): what he hears just before he goes through is what he hears just after; against a slow reading of the rule on 3,000 places; in the simulator, discs thrown at where the enemy seems to be kill him in over 70%, thrown at where he really is in under 30%; learner, pool net and match bot say the same in every input with the two standing at the mouths; the quick exam and real matches play the same rounds; on maps without a portal nothing changes.
+- Nets that never trained with it (`probes/portal_foe.py`, 400 rounds on Maze against Mick and Juker each; G2_SMCO, G2_ST_far, G2_WT_near, flag3g): 41.4% with and 41.0% without on average, no pair further apart than 2.3 points. No harm; whether it helps, only a training can say.
+- Cost: .8 ms per 256 bots that are all on Maze.
 
 ## Speed 45 (2027-01-01): own programs on the Mac's matrix unit, and walls near a ray are looked up
 Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) spend 70 to 85% of their time. Same play, to the bit.
@@ -7884,6 +7897,63 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - Two bots, from EDGE_1 and RW_36, 40M on Maze, a squish pays 3, any kill .1. Recipe of Gen 2.
 - **Marks, before the run.** Counted on plain Maze from the normal spawns at 5, 10, 20 and 40M beside the parent. Learned on purpose = at least 3 of 100 rounds AND 3 times the parent's, and of the switches it hits at least twice the parent's share squish him (more hits alone is luck, not aim). Neither bot there at 20M: both end, and the next try tells them that a hit now would squish him. Wins do not matter here.
 
+## D321 (2027-01-01): Saves of one bot share one bot's time in the league (row 230)
+**Allen**, to "Should I build the family rule now?": "ok". Before it: "there are other bots that would need the same type of treatment".
+**Why:** every net of the league had a bot's weight of its own. Gen 3 brings up to 20 versions a style, 300 in all, and three saves of L300_12 are to come. `strong()` counted only the newest version of a style as a strong bot already (D317); the older ones each had a full place in the rest.
+**Rule:** nets with the same `of` in league.toml are one family. Together they weigh what its members weigh on average, and inside it those we lose to most get more. The extra time for those we slip against is shared the same way. With `--pool-split` this goes for each of the four parts by itself: the newest version is a strong bot, the older ones together are one bot of the rest.
+**Use:** nothing to do in a plan. `bfu start` reads the families and passes `--pool-family`; without relatives in the pool there is no flag and the weights are those of before, to the bit. `bfu league stages` writes `of` by itself; by hand: `bfu league add L300_200=... --flagship --of L300 --at 200`.
+**Counted**, today's league with 300 Gen 3 versions (14 styles to 200M, one that ended at 10M) and three of L300, all beaten as often:
+| share of the time, % | all of Gen 3 | a style to 200M | a style that ended at 10M | L300 | flag4x |
+|---|---|---|---|---|---|
+| `--pool-keep 7 0.5`, before | 38.2 | 2.72 | .14 | .41 | .14 |
+| with families | 7.5 | .50 | .50 | .50 | .50 |
+| `--pool-split .35 .4 .15 .1`, before | 35.3 | 2.41 | 1.56 | 4.69 | 1.56 |
+| with families | 27.5 | 1.85 | 1.67 | 1.67 | 1.67 |
+
+**Not touched:** gen3pc and gen3lap name their opponents with fixed weights. No bot of today's league has an `of`, so nothing changes until Gen 3 or L300 goes in. flag_new, flag4x and flag4xb are within 5 points of each other (D296), so by that mark one bot, but three trainings: left as three until Allen says so.
+**Not tested:** whether a bot trained this way is better. It only keeps the shares as they were meant.
+
+## D322 (2027-01-01): The next flagship trains 20% of the time against the practice bots (row 233)
+**Allen:** "50% seems like a lot for these practice bots. I think 20% makes more sense", then, to the results below: "I think we should do 20%. I do not want to overfit on the tournament boss."
+**Recipe from now on:** `--pool-live --pool-split 0.2 0.55 0.15 0.1`. The 15 taken from the practice bots (35% since D305) go to the strong ones.
+**This is a decision, not a result.** What is known (D300, D305, 40M, two runs each, luck 2.2 a run): 25% against 50% was level in the mean (+1.2), better at the strangers (+3.6), worse at the tournament bots (-1.2); 35% against 50% +2.2, up in both. 20% was never trained, and nothing past 40M was looked at for a share under 35%.
+**Why it holds all the same:** what spoke for more practice time was mostly the score against the three tournament bots. They are the test. To choose the recipe by them is to fit to them, even if nobody trains against them.
+**What to watch:** bots that play unlike the league. With 25% Juker fell from 92 to 84 and Ammar from 87 to 82. The 10% for slipping is there for that. So the looks at the next flagship show Juker, d73 and the aimbot one by one.
+**Not touched:** what trains now, and gen3pc and gen3lap (practice bots: about an eighth, fixed weights).
+
+**SQ_EDGE_1 learns it, and aims** (2027-01-02, counted early, it was at 17M; plain Maze, normal spawns, 3,000 steps of 128 matches):
+| | rounds | squished him, of 100 rounds | share of its kills | switches hit a round | of those, squished him | wins |
+|---|---|---|---|---|---|---|
+| EDGE_1 (its start) | 354 | .3 | .6% | .41 | .7% | 55% |
+| 5M | 634 | 2.8 | 6.1% | .58 | 4.9% | 52% |
+| 10M | 600 | 4.0 | 8.3% | .74 | 5.4% | 50% |
+| 16M | 767 | 7.4 +- 1.0 | 16.1% | 1.30 | 5.7% | 48% |
+- Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
+- The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
+- The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
+
+## D325 (2027-01-02): Does a bot know that a wall is between us when it slashes?
+Allen on 20270102_025111_maze_botmatch_r5_Human_vs_4x_flagship (row 234): "it looks like the bot thought it was able to slash me, but I was next to a corner and it couldn't slash me. I'm wondering if the map, the egocentric map we give isn't high quality enough and misses the corner". **Allen is right: the picture shows the wall, but not where it ends.**
+
+**The moment** (bot is flag4x): it dashes around the end of a wall and swings at tick 250. The wall ends at y = -3.73, Allen stands at -3.72, 1.97 away. In the tick of the swing the corner still cuts the line; from tick 251 on the line is open and he is in reach for 11 more ticks. But a sword checks the line only when it first touches him (the game's OnTriggerEnter2D): cut then, the whole swing is lost.
+Played again in the simulator, same places to .01: swing at 247 to 250 misses, at 251 to 257 kills, with the same aim. It was early by one tick. (The look before the swing was tick 248 or 249; a swing one look later hits.)
+Besides: Allen carried a shield all round, so a hit would only have broken it. No flagship has the shield input (D240: no gain).
+
+**What it sees:** squares of 1 unit, and a wall fills its square to 1.00 even if it covers a quarter of it. In the tick of the swing the end is somewhere in a square that reaches .5 to either side of the bot. 16 rays from the bot (every 22.5 degrees) say how far walls are, none says "the line to him is cut". The input that does (`clear` in `--fight-inputs`, D153) is not in the standard list: D275 had +2.3, mark 3.6, cannot tell.
+
+**How often** (`probes/corner.py`, three maps, four foes, 900 steps of 96 matches, two seeds; looks at which it may slash and he is within 3 units; "corner" = open again if one of us stood .6 aside):
+| | slashes | with a wall between | chance of a slash at 1.6 to 2.2: open | at a corner | deep behind a wall |
+|---|---|---|---|---|---|
+| flag4x (40M) | 793 | 9.3% | 19.1% | 35.3% | 11.4% |
+| flag_new (40M) | 659 | 7.0% | 13.5% | 25.3% | 23.1% |
+| L300_200 (200M) | 1,087 | 1.3% | 19.9% | 16.4% | 5.9% |
+
+- None of the 134 swings with a wall between killed.
+- The two of 40M slash at a corner at least as readily as in the open. Few looks there (37, 37, 22), so the size of that is rough; the 9.3, 7.0 and 1.3% are not.
+- **200M steps teach most of it from the same picture.** L300 differs from the others by its length and its luck alone (same inputs).
+- ANALYSIS, medium: a finer picture is not needed, one number is enough. It should say by how much the line is open or cut (how far the nearest wall end is to the side of it), not only yes or no: with that the bot sees a corner coming.
+- Some swings with a wall between may be meant for a crate or a disc; not told apart.
+
 ## D324 (2027-01-02): Do the memory and the playstyle input need more steps?
 **Allen** (row 231): "could it be possible that [...] they do actually help, but we just don't have enough training data and didn't do enough steps? [...] maybe the simpler model trained faster, but the more complex one would have a higher ceiling." Then: "let's try queuing a new autoencoder test that runs to 200 million. What about the LSTM test history one?"
 
@@ -7895,3 +7965,10 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 
 **2. Playstyle: plan `style200`.** A new flagship from nothing (three starts, the best at 3M), 200M, told the autoencoder's 3 numbers, four more move heads, otherwise the recipe of the next flagship, which is its twin. Waits for a free place behind Gen 3.
 - **Marks, before the run.** At 20, 40, 60, 100, 150 and 200M the same net is told the right style, nothing, and another bot's, against strangers and outside bots. It uses it: right is 3 or more above nothing and above another's, at 150 and 200M. In the final bot: that, and not under its twin. Right under 1.5 above nothing at 100M and at 150M: it ends there and the input is out for good.
+
+## Speed 46 (2027-01-02): the check before a run that practises at a doorway
+Found at 00:20: the check "training = real match" of SQ_EDGE_1_1 (D319) had held the PC's only free check place for 27 minutes, with two sessions' tests and the next squisher behind it. It could not end well. Half of its rounds are on "maze~1" to "maze~3", starts for practice that only the training knows. The side-by-side way (quickexam) did not know these names and left all 400 rounds to the slow harness; the harness did not know them either, and `pool.map` says so only when all other rounds are played: no verdict, and the same again for the next run.
+- `gate.real_maps`: the check plays a practice start as its map (maze), on both sides, so the side-by-side way plays it as for every other run. A match never starts at a doorway, so nothing that can happen in a match goes unchecked.
+- `pool.imap` in place of `map`: a round that cannot be played ends the check at once.
+- `numbers_on` (the exam's `--maps`) takes maze~1 as maze too; before, the score after such a run would have stopped with an error.
+Checks of runs without "~" are as they were.

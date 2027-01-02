@@ -1,4 +1,4 @@
-"""Row 234 (D320): the same net on both seats on maps where things move, one of them with the look ahead (ahead.py) and one with its tables as before. Who wins, and what do they die of?
+"""Row 236 (D320): the same net on both seats on maps where things move, one of them with the look ahead (ahead.py) and one with its tables as before. Who wins, and what do they die of?
    bfu run allen_bot/probes/moving.py NET.npz MAP[,MAP ..] [ROUNDS a map=16] [SEED=1]      (a map named twice plays twice as many rounds)"""
 from __future__ import annotations
 

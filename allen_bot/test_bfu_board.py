@@ -304,7 +304,7 @@ def test_what_starts_later(capsys):
     look = lambda J: dict(at=NOW, machines=dict(pc=rep(), laptop=rep()), jobs=A.finished(J, W))
     S = look({})
     t = B.page(S)
-    assert S["jobs"]["gen3pc"]["state"] == "later" and "Starts later (1)" in t and "after the 300M &lt;training&gt;" in t and "8 runs of 200M steps" in t and "Slasher, many dashes, up close" in t
+    assert S["jobs"]["gen3pc"]["state"] == "later" and "Starts later (1)" in t and "after the 300M &lt;training&gt;" in t and "7 runs of 200M steps" in t and "Straight thrower, many dashes, up close" in t
     checked = A.jobs({"pc": rep([plan("gen3pc", {}, "checked", False)])}, W, {}, NOW)
     assert A.finished(checked, W)["gen3pc"]["state"] == "later"  # looked at with --check, not started
     r = rep([plan("gen3pc", {"W_1": "in line"}, arms=["W"])], [live("W_1", "gen3pc", "waits", asked=NOW)])
