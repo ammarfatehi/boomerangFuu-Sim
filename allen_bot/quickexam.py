@@ -419,8 +419,8 @@ class Seats:
         if self.old:
             self.seq[:, r] = np.concatenate([DIRS[move], np.stack(moves[1:], -1)], -1)
             return
-        e = line[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]  # the moves are angles from this line
-        self.seq[:, r], self.held[r] = decode_menu(move, e[:, :2] * W.wh[ai] * (e[:, 4:5] > 0.5), 2, holding(f)[0])
+        e = seen[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]; to = e[:, :2] * W.wh[ai] * (e[:, 4:5] > 0.5)  # the moves are angles from this line
+        self.seq[:, r], self.held[r] = decode_menu(move, to if see is None else see.line(full(to))[r], 2, holding(f)[0])  # worked out as the match bot does, to the last bit: a round soon becomes another one
 
 
 # ---------------------------------------------------------------------------------------------------------------- the matches
