@@ -88,7 +88,7 @@ ONE = ("forest", "ring", "river_crossing")  # not split, tracks, drift (floors t
 
 @pytest.mark.parametrize("arena", SEVERAL + ONE)
 def test_every_portal_of_every_map(arena):
-    """Row 229, "there are some maps where there are multiple portal colors": every mouth leads where the routes think, in the real simulator; who follows the navigator takes each of them and gets there"""
+    """Row 231, "there are some maps where there are multiple portal colors": every mouth leads where the routes think, in the real simulator; who follows the navigator takes each of them and gets there"""
     from allen_bot.probes.follow import Map
     from allen_bot.ways import Ways
     m = Map(arena, pots=False); D = P.doors(m.mi); t = m.routes; W = t._ways; assert len(D) == len(m.mi["teleportals"]) == len(W.doors[0]) == len(t.doors) == (len(D) // 2) * 2, arena

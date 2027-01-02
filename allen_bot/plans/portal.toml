@@ -2,7 +2,7 @@ name  = "portal"
 where = "pc"
 title = "Know the way through the portal"
 about = "On Maze our bots did not know that the portal is a short cut: the arrow to the enemy pointed the long way round. Does our best bot win more now that every way it is told goes through the portal?"
-why   = "D318, IDEAS row 226. From the finished 4x flagship, each arm trained and played with its own setting"
+why   = "D318, IDEAS row 226. Both arms see what lies past the portal on the map picture (ALLEN_PORTAL_MAP). From the finished 4x flagship, each arm trained and played with its own setting"
 idea  = 226
 steps = 5_000_000
 test  = ["ALLEN_PORTAL"]
@@ -23,11 +23,11 @@ vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~
 rounds = 240
 
 [arms.WALL]                         # as until now
-title = "The portal is a wall"
+title = "Its ways go round the portal"
 seeds = [1, 2]
 ALLEN_PORTAL = 0
 
 [arms.DOOR]
-title = "The portal is a way"
+title = "Its ways go through it"
 seeds = [1, 2]
 ALLEN_PORTAL = 1

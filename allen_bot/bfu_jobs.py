@@ -72,6 +72,34 @@ def planned(plan: dict) -> None:
     words(plan["name"], title=plan["title"], about=plan["about"], metas=plan["metas"], arms=plan["says"], size=plan["stop_at"] or plan["steps"])
 
 
+def later(a, bfu) -> int:
+    """`bfu later`: a plan that starts when something else is over. Allen saw an empty line while 15 bots and a test waited in the heads of two sessions (2027-01-01)"""
+    if a.drop:
+        name = Path(a.plan).stem
+        if not load(home() / "words.json").get(name, {}).get("later"):
+            raise bfu.Bad(f"{name} is not lined up")
+        words(name, later=None)
+        print(f"{name} is not lined up any more")
+        return 0
+    if len(a.after.split()) < 2:
+        raise bfu.Bad('say what it waits for, in plain words for Allen: --after "the 300M training"')
+    plan = bfu.read_plan(a.plan)
+    bfu.first_look(plan)
+    planned(plan)
+    words(plan["name"], later=dict(after=a.after, machine=plan["where"], at=time.time(), runs={n: r["arm"] for n, r in plan["runs"].items()}))
+    print(f"{plan['name']} is lined up on Allen's page, after {a.after}. Nothing starts by itself: bfu start {a.plan} when it is time, then it leaves that list")
+    return 0
+
+
+def lined_up(J: dict, W: dict) -> dict:
+    """What `bfu later` put there and nobody has started since"""
+    begun = {k.split("/")[0] for k, j in J.items() if j["state"] != "hidden"}
+    return {k: dict(id=k, machine=w["later"]["machine"], state="later", why="", ends="", note="", size=w.get("size", 0), speed=0, eta=None, at=w["later"]["at"], scores=None, S=None, after=w["later"]["after"], title=w.get("title") or k,
+                    about=w.get("about", ""), says=w.get("arms") or {}, verdict=None, answer="", arms=list(dict.fromkeys(w["later"]["runs"].values())),
+                    runs=[dict(name=n, arm=a, state="later", step=0, sps=0, win=None, ends=None, why="") for n, a in w["later"]["runs"].items()])
+            for k, w in W.items() if w.get("later") and k not in begun}
+
+
 # ---------------------------------------------------------------------------------------------------------------- jobs
 def one(m: str, p: dict, w: dict, names: list[str], arm: str = "") -> dict:
     """A plan, or one arm of it. Its runs come from the machine as they are (`forecast` in bfu_there.py)"""
@@ -153,7 +181,7 @@ def finished(J: dict, W: dict) -> dict:
         j["S"] = w.get("S") or j.get("S")
         if j["state"] != "hidden" and not w.get("hide"):
             out[k] = j
-    return out
+    return {**out, **lined_up(out, W)}
 
 
 # ------------------------------------------------------------------------------------------------------- the one state

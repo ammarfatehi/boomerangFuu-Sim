@@ -14,12 +14,18 @@ Static channels (wall without gates, hazard) come from per-arena rasters at 0.5 
 cell size and sampled at the cell centre, so thin walls still show in the coarse grid. Dynamic objects
 (gates, boxes, switches) are point clouds (0.25 pd spacing) moved to where they are now and scattered
 into the cells with max.  Gate positions come from `observe_map` / `VecSimCore.get_map_dynamic`.
+
+D318 (Allen: "It shouldn't even show the portal. It should just show what's past the portal. It's all virtual"): a portal is a window. What lies behind its mouth, seen from where he stands, is not the
+wall it hangs on but the place one comes out at, with its walls, gates, boxes, switches and the border there. For nets with map_truth; ALLEN_PORTAL_MAP=0: as before.
 """
 from __future__ import annotations
 
+import os
 from typing import Any
 
 import numpy as np
+
+from allen_bot.physics import WORLD_SCALE
 
 N_CH = 5
 NEAR_N, NEAR_CELL = 15, 1.0
@@ -28,6 +34,32 @@ GRID_DIM = N_CH * (NEAR_N * NEAR_N + FAR_N * FAR_N)  # 1730
 RES = 0.5  # static raster resolution (pd)
 PT = 0.25  # dynamic point-cloud spacing (pd)
 MARGIN = FAR_N * FAR_CELL * 0.5 + 2.0
+
+
+BEYOND = os.environ.get("ALLEN_PORTAL_MAP") != "0"
+DEEP = FAR_CELL / 2 + RES  # so far behind a mouth the picture itself is the other side: a cell is a mean over its square, and would see the wall behind the mouth in it
+
+
+def windows(mi: dict[str, Any]) -> np.ndarray:
+    """(n, 7) for a map marked `beyond`: middle of a mouth's face x, y, which way it looks x, y, half its width, and how far one is moved who goes in x, y (speed and direction stay: sim.rs, teleport_target).
+    A pair that does not look at each other is left out: one would come out facing it."""
+    T = (mi.get("teleportals") or []) if mi.get("beyond") else []
+    face = {int(t["exit"]): np.array([t["exit_up_x"], t["exit_up_y"]], np.float64) for t in T}  # which way a mouth looks is told by the one that leads to it
+    out = []
+    for k, t in enumerate(T if sorted(face) == list(range(len(T))) else []):
+        f, up, s = face[k], face[int(t["exit"])], t["shape"]
+        if f @ up < -0.99:
+            mid = np.array([s["cx"], s["cy"]]) + f * s["half_h"]
+            out.append([*mid, *f, s["half_w"], *(np.array([t["exit_x"], t["exit_y"]]) + up * (0.5 + t["exit_thickness"] / WORLD_SCALE) - mid - f * 0.5)])
+    return np.array(out, np.float32).reshape(-1, 7)
+
+
+def through(w: np.ndarray, x0, y0, x1, y1) -> np.ndarray:
+    """Does the line from (x0, y0) to (x1, y1) go into this mouth? float32 in this order, as in allen_feat.rs"""
+    a, b = (x0 - w[0]) * w[2] + (y0 - w[1]) * w[3], (x1 - w[0]) * w[2] + (y1 - w[1]) * w[3]
+    yes = (a > 0) & (b < 0)
+    t = a / np.where(yes, a - b, np.float32(1))
+    return yes & (np.abs((y0 + (y1 - y0) * t - w[1]) * w[2] - (x0 + (x1 - x0) * t - w[0]) * w[3]) <= w[4])
 
 
 def _pts_in_shape(px: np.ndarray, py: np.ndarray, s: dict[str, Any]) -> np.ndarray:
@@ -152,7 +184,11 @@ def raster(mi: dict[str, Any]) -> np.ndarray:
         r0, r1 = max(int((y0 - oy) / RES) - 1, 0), min(int((y1 - oy) / RES) + 2, H)
         if c1 > c0 and r1 > r0:
             haz[r0:r1, c0:c1] |= _pts_in_shape(gx[r0:r1, c0:c1], gy[r0:r1, c0:c1], s)
-    st = np.stack([wall, haz])
+    st = np.stack([wall, haz]); was = st.copy()
+    for w in windows(mi):
+        b, side = (gx - w[0]) * w[2] + (gy - w[1]) * w[3], (gy - w[1]) * w[2] - (gx - w[0]) * w[3]
+        r, c = np.nonzero((b < RES / 2) & (b > -DEEP) & (np.abs(side) <= w[4]))
+        st[:, r, c] = was[:, np.clip(((gy[r, c] + w[6] - oy) / RES).astype(int), 0, H - 1), np.clip(((gx[r, c] + w[5] - ox) / RES).astype(int), 0, W - 1)]
     return np.concatenate([_box_filter(st, int(NEAR_CELL / RES)), _box_filter(st, int(FAR_CELL / RES))]).astype(np.float16)  # as `static` keeps them
 
 
@@ -161,6 +197,7 @@ class MapGrid:
 
     def __init__(self, map_infos: list[dict[str, Any]]):
         self.A = len(map_infos)
+        self.win = [windows(mi) for mi in map_infos]  # D318
         rasters, origins = [], []
         mw_pts, mw_c0, prop_pts, sw_pts, sw_cd = [], [], [], [], []
         for mi in map_infos:
@@ -272,6 +309,11 @@ class MapGrid:
         org = self.origin[ai]
         for out, off, ch0 in ((out_n, self.off_n, 0), (out_f, self.off_f, 2)):
             p = pos[:, None, :] + off[None]  # (M, K, 2)
+            for m in [m for m in range(M) if len(self.win[ai[m]])]:
+                x, y = p[m, :, 0].copy(), p[m, :, 1].copy(); free = np.ones(len(x), bool)
+                for w in self.win[ai[m]]:
+                    k = through(w, pos[m, 0], pos[m, 1], x, y) & free
+                    p[m, k] += w[5:7]; free &= ~k
             ix = np.floor((p[..., 0] - org[:, 0:1]) * (1.0 / RES)).astype(np.int64)
             iy = np.floor((p[..., 1] - org[:, 1:2]) * (1.0 / RES)).astype(np.int64)
             ok = (ix >= 0) & (iy >= 0) & (ix < self.HW[ai, 1:2]) & (iy < self.HW[ai, 0:1])
@@ -307,8 +349,21 @@ class MapGrid:
                 val[sm] = np.where(sw[rr[sm], np.minimum(obj[sm], sw.shape[1] - 1)] <= 1e-4, 1.0, 0.5)
             live = val > 0
             rr, vl, cl = rr[live], val[live], ch[live]
-            relx = px[live] - pos[rr, 0]
-            rely = py[live] - pos[rr, 1]
+            px, py = px[live], py[live]
+            if any(len(self.win[a]) for a in np.unique(ai)):
+                part, keep = [], np.ones(len(rr), bool)
+                for m in range(M):
+                    j, W_ = np.nonzero(rr == m)[0], self.win[ai[m]]
+                    for i, w in enumerate(W_):
+                        keep[j] &= ~through(w, pos[m, 0], pos[m, 1], px[j], py[j])  # hidden behind what the mouth shows
+                        x, y = px[j] - w[5], py[j] - w[6]
+                        k = through(w, pos[m, 0], pos[m, 1], x, y)
+                        for v in W_[:i]:
+                            k &= ~through(v, pos[m, 0], pos[m, 1], x, y)
+                        part.append((x[k], y[k], rr[j[k]], vl[j[k]], cl[j[k]]))
+                px, py, rr, vl, cl = (np.concatenate([x[keep], *y]) for x, y in zip((px, py, rr, vl, cl), zip(*part)))
+            relx = px - pos[rr, 0]
+            rely = py - pos[rr, 1]
             # Values are 0.5 (cooling switch) or 1.0 and channels 1-2 have no static part, so "max" = write the
             # 0.5s first, then the 1.0s (ufunc.at is ~10x slower).
             for out, n, cell in ((out_n, NEAR_N, NEAR_CELL), (out_f, FAR_N, FAR_CELL)):
