@@ -18,7 +18,7 @@ from allen_bot.features import DISC_FEAT_DIM as W, DISC_SLICE_START as D, TOTAL_
 from allen_bot.goals import DISC, ENEMY, KEEP, N_GOALS, TAKE, block
 from allen_bot.recall import REC_W
 
-FILE = Path(__file__).with_name("auto_router.npz")
+FILE = Path(os.path.expanduser(os.environ["ALLEN_ROUTER"])) if os.environ.get("ALLEN_ROUTER") else Path(__file__).with_name("auto_router.npz")  # ALLEN_ROUTER: another one, to compare
 READS = TOTAL_FEAT_DIM_PATH + REC_W
 LIES = 9  # of a boomerang's numbers: it is on the ground
 STICK = float(os.environ.get("ALLEN_STICK", KEEP / 200))  # D187, D328: a place has to be rated this much better (.026) than the one he walks to, or he stays with that
