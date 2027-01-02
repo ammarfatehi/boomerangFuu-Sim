@@ -42,7 +42,7 @@ RUST_KINDS = "mick", "juker"  # bots with a compiled copy (sim_core/src/allen_mi
 
 def numbers_on(maps: str, n: int) -> list[int]:
     """The numbers of the first n rounds that are on these maps ("" = all six): a round's number says its map, its seat and its dice, so these are rounds of the six-map exam, not new ones"""
-    want = [m for m in maps.split(",") if m] or MAPS
+    want = [m.strip().partition("~")[0] for m in maps.split(",") if m.strip()] or MAPS  # maze~1, a start for practice, is scored as its map
     if odd := set(want) - set(MAPS):
         raise SystemExit(f"--maps {', '.join(sorted(odd))}: the exam has {', '.join(MAPS)}")
     return [k for k in range(n * len(MAPS) * 2) if MAPS[(k // 2) % len(MAPS)] in want][:n]
