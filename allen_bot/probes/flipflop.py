@@ -43,11 +43,13 @@ def count(net: str, foes: list, seconds: int, seed: int = 7) -> dict:
 
 
 if __name__ == "__main__":
+    seed = 9700000
+    if "--seed" in sys.argv: i = sys.argv.index("--seed"); seed = int(sys.argv[i + 1]); del sys.argv[i:i + 2]  # other rounds than the usual ones
     how, net, foes, n, *more = sys.argv[1:]; net = os.path.expanduser(net); foes = [os.path.expanduser(f) for f in foes.split(",")]
     if how == "one": print(json.dumps(count(net, foes, int(n)))); raise SystemExit
     ways = more[-1].split(","); d = tempfile.mkdtemp(); run = []
     for w in ways:
-        cmd = ["-m", "allen_bot.probes.flipflop", "one", net, ",".join(foes), n] if how == "count" else ["-m", "allen_bot.quickexam", net, "--vs", ",".join(foes), "--maps", "rooms,maze,enclosed", "--rounds", n, "--procs", more[0], "--json", f"{d}/{ways.index(w)}.json"]
+        cmd = ["-m", "allen_bot.probes.flipflop", "one", net, ",".join(foes), n] if how == "count" else ["-m", "allen_bot.quickexam", net, "--vs", ",".join(foes), "--maps", "rooms,maze,enclosed", "--rounds", n, "--procs", more[0], "--seed", str(seed), "--json", f"{d}/{ways.index(w)}.json"]
         run.append(subprocess.Popen([sys.executable, "-W", "ignore", *cmd], env={**os.environ, **env_of(w)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
     base = None
     for w, r in zip(ways, run):
