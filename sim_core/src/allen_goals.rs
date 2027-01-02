@@ -462,7 +462,7 @@ impl AllenGoals {
                         taken = true;
                     }
                     let n = length(v2).max(1e-3);
-                    let gets = reach(&around.walls(all.map), me, [v2[0] / n, v2[1] / n], &self.s.steps, *self.s.steps.last().unwrap_or(&far));
+                    let gets = reach(&around.walls(&all), me, [v2[0] / n, v2[1] / n], &self.s.steps, *self.s.steps.last().unwrap_or(&far));
                     fit = ((gets - l) / far).max(-1.0).min(1.0);
                 }
                 o[FIT + k] = fit;

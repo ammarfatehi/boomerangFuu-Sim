@@ -4,7 +4,7 @@
 //! What a move may be (`menu.py`) stays in Python. Rows are independent: the answer for one does not depend on who shares its batch.
 
 use numpy::ndarray::{Array2, Array3};
-use numpy::{IntoPyArray, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyReadonlyArray4};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3, PyReadonlyArray4};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
@@ -1173,4 +1173,32 @@ impl AllenNet {
         self.answer(o, e, n, d, s, to, ns);
         Ok((out.into_pyarray(py), (w > 0).then(|| new.into_pyarray(py))))
     }
+}
+
+/// One of the columns for every row, by chance, with the odds softmax(x) (policy.draw; Speed 47). dice: a number in [0, 1) per row
+#[pyfunction]
+pub fn allen_draw<'py>(py: Python<'py>, x: PyReadonlyArray2<'py, f32>, dice: PyReadonlyArray1<'py, f64>) -> PyResult<Bound<'py, PyArray1<i64>>> {
+    let (rows, n) = x.as_array().dim();
+    let (x, dice) = (x.as_slice()?, dice.as_slice()?);
+    if n == 0 || dice.len() != rows {
+        return Err(pyo3::exceptions::PyValueError::new_err("allen_draw: shapes"));
+    }
+    let mut sums = vec![0.0f32; n];
+    let mut out = Vec::with_capacity(rows);
+    for (q, &d) in x.chunks_exact(n).zip(dice) {
+        let top = q.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
+        let mut all = 0.0f32;
+        for (s, &v) in sums.iter_mut().zip(q) {
+            if v - top > -110.0 || v.is_nan() {
+                all += (v - top).exp(); // below that it is 0
+            }
+            *s = all;
+        }
+        if !(all > 0.0 && all.is_finite()) {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err("allen_draw: a row with inf or nan, or nothing to choose from"));
+        }
+        // the first place whose share of the sum is not below the dice; the last one holds everything
+        out.push(sums[..n - 1].partition_point(|&s| ((s / all) as f64) < d) as i64);
+    }
+    Ok(PyArray1::from_vec(py, out))
 }

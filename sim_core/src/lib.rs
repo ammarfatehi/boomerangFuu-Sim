@@ -3015,6 +3015,7 @@ fn _sim_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<allen_look::AllenClocks>()?;
     m.add_function(wrap_pyfunction!(allen_ways::allen_reach, m)?)?;
     m.add_function(wrap_pyfunction!(allen_edge::allen_flights, m)?)?;
+    m.add_function(wrap_pyfunction!(allen_net::allen_draw, m)?)?;
     m.add_function(wrap_pyfunction!(allen_exam::exam_look, m)?)?;
     m.add_function(wrap_pyfunction!(allen_exam::exam_step, m)?)?;
     m.add("NUM_PLAYERS", NUM_PLAYERS)?;
