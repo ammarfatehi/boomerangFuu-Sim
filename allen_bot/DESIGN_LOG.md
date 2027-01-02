@@ -7744,6 +7744,11 @@ On the laptop the nets play on the processor and nothing of this applies there: 
 
 **At 70M (21:55):** LSAME_11 76.8 and 58.6, mean 67.7 (+2.4); LSPLIT_11 74.6 and 62.1, mean 68.3 (+2.6). L300_12 was +1.8 at 60M and +5.1 at 80M, so both are on its path so far. The mark counts at 100M.
 
+**At 100M (2027-01-02, 00:55): number 3, it helps, but less than L300_12 looks.** LSAME_11 76.3 and 61.8, mean 69.1 (+3.8); LSPLIT_11 76.0 and 64.4, mean 70.2 (+4.5). G = 4.15, just under the 4.4 asked for.
+- Nearly all of it is at the strangers (+6.2 and +9.2); at the outside bots +1.3 and -.2. L300_12 had +7.2 there by 100M: that part was its own luck, or needs what it has (SAME_12 as start).
+- Split against half: 70.2 and 69.1, one pair, decides nothing.
+- Both finished on the old code (before Speeds 43 to 45).
+
 ## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (since Speed 43 the rule)
 Laptop only. It changes the numbers learning works with, so it was built switched off and Allen was asked; the answer was yes, the same evening (Speed 43).
 **What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
@@ -7874,6 +7879,41 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - **Starts at a doorway:** `maze~1` to `maze~3` in ARENAS are the same map, one player in front of the switch and the other at the doorway, up to 1.5 off; a coin says who is who. From there, squished per 100 rounds: EDGE_1 3.8 +- 1.1, RW_36 1.8 +- .5, flag2g .9, MFCW .7. Half of the training rounds begin so, the other half as in a match.
 - Two bots, from EDGE_1 and RW_36, 40M on Maze, a squish pays 3, any kill .1. Recipe of Gen 2.
 - **Marks, before the run.** Counted on plain Maze from the normal spawns at 5, 10, 20 and 40M beside the parent. Learned on purpose = at least 3 of 100 rounds AND 3 times the parent's, and of the switches it hits at least twice the parent's share squish him (more hits alone is luck, not aim). Neither bot there at 20M: both end, and the next try tells them that a hit now would squish him. Wins do not matter here.
+
+## D321 (2027-01-01): Saves of one bot share one bot's time in the league (row 230)
+**Allen**, to "Should I build the family rule now?": "ok". Before it: "there are other bots that would need the same type of treatment".
+**Why:** every net of the league had a bot's weight of its own. Gen 3 brings up to 20 versions a style, 300 in all, and three saves of L300_12 are to come. `strong()` counted only the newest version of a style as a strong bot already (D317); the older ones each had a full place in the rest.
+**Rule:** nets with the same `of` in league.toml are one family. Together they weigh what its members weigh on average, and inside it those we lose to most get more. The extra time for those we slip against is shared the same way. With `--pool-split` this goes for each of the four parts by itself: the newest version is a strong bot, the older ones together are one bot of the rest.
+**Use:** nothing to do in a plan. `bfu start` reads the families and passes `--pool-family`; without relatives in the pool there is no flag and the weights are those of before, to the bit. `bfu league stages` writes `of` by itself; by hand: `bfu league add L300_200=... --flagship --of L300 --at 200`.
+**Counted**, today's league with 300 Gen 3 versions (14 styles to 200M, one that ended at 10M) and three of L300, all beaten as often:
+| share of the time, % | all of Gen 3 | a style to 200M | a style that ended at 10M | L300 | flag4x |
+|---|---|---|---|---|---|
+| `--pool-keep 7 0.5`, before | 38.2 | 2.72 | .14 | .41 | .14 |
+| with families | 7.5 | .50 | .50 | .50 | .50 |
+| `--pool-split .35 .4 .15 .1`, before | 35.3 | 2.41 | 1.56 | 4.69 | 1.56 |
+| with families | 27.5 | 1.85 | 1.67 | 1.67 | 1.67 |
+
+**Not touched:** gen3pc and gen3lap name their opponents with fixed weights. No bot of today's league has an `of`, so nothing changes until Gen 3 or L300 goes in. flag_new, flag4x and flag4xb are within 5 points of each other (D296), so by that mark one bot, but three trainings: left as three until Allen says so.
+**Not tested:** whether a bot trained this way is better. It only keeps the shares as they were meant.
+
+## D322 (2027-01-01): The next flagship trains 20% of the time against the practice bots (row 233)
+**Allen:** "50% seems like a lot for these practice bots. I think 20% makes more sense", then, to the results below: "I think we should do 20%. I do not want to overfit on the tournament boss."
+**Recipe from now on:** `--pool-live --pool-split 0.2 0.55 0.15 0.1`. The 15 taken from the practice bots (35% since D305) go to the strong ones.
+**This is a decision, not a result.** What is known (D300, D305, 40M, two runs each, luck 2.2 a run): 25% against 50% was level in the mean (+1.2), better at the strangers (+3.6), worse at the tournament bots (-1.2); 35% against 50% +2.2, up in both. 20% was never trained, and nothing past 40M was looked at for a share under 35%.
+**Why it holds all the same:** what spoke for more practice time was mostly the score against the three tournament bots. They are the test. To choose the recipe by them is to fit to them, even if nobody trains against them.
+**What to watch:** bots that play unlike the league. With 25% Juker fell from 92 to 84 and Ammar from 87 to 82. The 10% for slipping is there for that. So the looks at the next flagship show Juker, d73 and the aimbot one by one.
+**Not touched:** what trains now, and gen3pc and gen3lap (practice bots: about an eighth, fixed weights).
+
+**SQ_EDGE_1 learns it, and aims** (2027-01-02, counted early, it was at 17M; plain Maze, normal spawns, 3,000 steps of 128 matches):
+| | rounds | squished him, of 100 rounds | share of its kills | switches hit a round | of those, squished him | wins |
+|---|---|---|---|---|---|---|
+| EDGE_1 (its start) | 354 | .3 | .6% | .41 | .7% | 55% |
+| 5M | 634 | 2.8 | 6.1% | .58 | 4.9% | 52% |
+| 10M | 600 | 4.0 | 8.3% | .74 | 5.4% | 50% |
+| 16M | 767 | 7.4 +- 1.0 | 16.1% | 1.30 | 5.7% | 48% |
+- Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
+- The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
+- The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
 
 ## D324 (2027-01-02): Do the memory and the playstyle input need more steps?
 **Allen** (row 231): "could it be possible that [...] they do actually help, but we just don't have enough training data and didn't do enough steps? [...] maybe the simpler model trained faster, but the more complex one would have a higher ceiling." Then: "let's try queuing a new autoencoder test that runs to 200 million. What about the LSTM test history one?"

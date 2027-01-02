@@ -580,6 +580,7 @@ def main() -> None:
     ap.add_argument("--pool-keep-as", type=float, nargs="+", default=None, metavar="W", help="D222: and those N share it among themselves by these fixed weights, not by who beats us (N numbers)")
     ap.add_argument("--pool-split", type=float, nargs=4, default=None, metavar=("PRACTICE", "STRONG", "REST", "SLIPPING"), help="D303: with --pool-live, fixed shares of the time for four groups of opponents, together 1. SLIPPING: for those we lose to more than we once did; what they do not need goes to STRONG")
     ap.add_argument("--pool-groups", type=int, nargs=2, default=None, metavar=("N", "M"), help="D303: the pool begins with N practice bots, then M strong ones; the others are the rest. `bfu start` fills it in")
+    ap.add_argument("--pool-family", type=int, nargs="*", default=None, metavar="ID", help="row 230: with --pool-live, one number for every opponent; those with the same number are the same bot at several steps of its training and share one bot's time. `bfu start` fills it in from league.toml")
     ap.add_argument("--allow-unweighted-pool", action="store_true")
     ap.add_argument("--pool-weights", type=float, nargs="*", default=[],
                     help="Sampling weight per --pool-ckpts entry (PFSP, e.g. (1-p_win)^2)")
@@ -792,6 +793,8 @@ def main() -> None:
         raise SystemExit("--pool-keep goes with --pool-live")
     if bool(args.pool_split) != bool(args.pool_groups) or args.pool_split and (not args.pool_live or args.pool_keep):
         raise SystemExit("--pool-split goes with --pool-groups and --pool-live, and not with --pool-keep")
+    if args.pool_family and (not args.pool_live or len(args.pool_family) != len(args.pool_ckpts)):
+        raise SystemExit("--pool-family goes with --pool-live and has one number for every one of --pool-ckpts")
     if args.pool_keep_as and (not args.pool_keep or len(args.pool_keep_as) != int(args.pool_keep[0])):
         raise SystemExit("--pool-keep-as wants --pool-keep N SHARE and N weights")
     if "self" in args.pool_ckpts and not (args.rollout_workers and args.workers > 1 and args.no_resume and not args.pool_live):
@@ -1163,7 +1166,7 @@ def main() -> None:
             pool.by_time, pool.ramp_start, pool.active = args.pool_by_time, args.opp_ramp, args.pool_active
             if args.pool_live:  # D66: init p_win from the measured weights (w = (1-p)^2), then update every game
                 init = [1.0 - min(1.0, max(0.0, w)) ** 0.5 for w in args.pool_weights] if args.pool_weights else None
-                pool.enable_live(init, window=args.pool_live_window, keep=args.pool_keep, keep_as=args.pool_keep_as, split=args.pool_split, groups=args.pool_groups)
+                pool.enable_live(init, window=args.pool_live_window, keep=args.pool_keep, keep_as=args.pool_keep_as, split=args.pool_split, groups=args.pool_groups, family=args.pool_family)
                 if was.get("pool_live") and len(was["pool_live"][0]) == len(pool.p_win):
                     pool.p_win, pool.n_games = map(list, was["pool_live"])
                     pool.carry_slip(was.get("pool_slip"))
@@ -1180,7 +1183,7 @@ def main() -> None:
         if args.workers > 1 and not look:
             env.set_pool(pool, {"ckpts": list(args.pool_ckpts), "weights": list(args.pool_weights) or None,
                                 "by_time": args.pool_by_time, "active": args.pool_active, "ramp": args.opp_ramp, "live": bool(args.pool_live), "p_win": list(pool.p_win) if pool.live else None,
-                                "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "split": args.pool_split, "groups": args.pool_groups, "slip": list(pool.slip) if pool.live else None, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
+                                "window": args.pool_live_window, "keep": args.pool_keep, "keep_as": args.pool_keep_as, "split": args.pool_split, "groups": args.pool_groups, "family": args.pool_family, "slip": list(pool.slip) if pool.live else None, "prob": args.snapshot_prob, "ticks": (pool.avg_ticks, pool.n_timed),
                                 "max_size": args.snapshot_max, "tmpl_ckpt": args.init, "card": card_plays(args, policy, device) and foes_too(), "self_sd": _weights(policy) if "self" in args.pool_ckpts else None})
         else:
             env.pool, env.snapshot_prob = pool, args.snapshot_prob

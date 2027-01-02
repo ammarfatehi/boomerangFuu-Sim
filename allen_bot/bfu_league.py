@@ -35,6 +35,14 @@ def pool(f: Path = LIST) -> dict[str, float]:
     return {f"past:{AT}/{n}.pt": 1 for n in read(f)}
 
 
+def families(pool: list[str], f: Path = LIST) -> list[int]:
+    """Row 230: one number for every opponent; the same bot at several steps of its training (`of` in league.toml) has the same one, and together they get one bot's time. [] if nobody in the pool has a relative there"""
+    L = read(f)
+    who = [L[m[1]].get("of", m[1]) if (m := re.fullmatch(rf"past:(?:(?:pc|laptop):)?{re.escape(AT)}/(\w+)\.pt", k)) and m[1] in L else k for k in pool]
+    first = {x: i for i, x in reversed(list(enumerate(who)))}
+    return [first[x] for x in who] if len(first) < len(who) else []
+
+
 def strong(f: Path = LIST, least: int = 10) -> set[str]:
     """D303: every flagship, and the newest generation of meta bots; with the one before it while the newest has under `least` bots.
     Of a bot that is in the league at several steps of its training (`of`, `at`: D317) only the furthest: up to 20 of each would leave the flagships next to nothing of this share"""
@@ -182,7 +190,9 @@ def main(a, B) -> int:
         b = B.fetch(m, path)
         for k in B.MACHINES:
             B.put(k, f"{AT}/{n}.pt", b)
-        says = f"gen = {a.gen}, " * (not a.flagship) + (f'box = "{a.box}", ' if a.box else "") + (f"win = {a.win:g}, " if a.win is not None else "")
+        if bool(a.of) != (a.at is not None) or a.of and not re.fullmatch(r"\w+", a.of):
+            raise B.Bad("--of L300 --at 200: a save of the bot L300 at 200M steps. All saves of one bot share one bot's time")
+        says = f"gen = {a.gen}, " * (not a.flagship) + (f'of = "{a.of}", at = {a.at}, ' if a.of else "") + (f'box = "{a.box}", ' if a.box else "") + (f"win = {a.win:g}, " if a.win is not None else "")
         LIST.write_text(with_line(s, "flagship" if a.flagship else "meta", f'{n} = {{ {says}sum = "{hashlib.sha256(b).hexdigest()[:16]}" }}\n'), encoding="utf-8")
         read()
         if old:
