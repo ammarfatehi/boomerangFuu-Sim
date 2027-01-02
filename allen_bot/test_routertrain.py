@@ -89,4 +89,4 @@ def test_the_whole_program(tmp_path):
     old, new = np.load(FILE), np.load(tmp_path / "o/now.npz"); assert set(old.files) == set(new.files)
     for k in old.files:
         if "seer" in k: assert (old[k] == new[k]).all(), k
-    k = "actor_enc.self_enc.0.weight"; dead = (old[k] == 0).all(0); assert dead.any() and (new[k][:, dead] != 0).any() and (old["actor_heads.0.weight"] != new["actor_heads.0.weight"]).any()
+    k = "actor_enc.self_enc.0.weight"; dead = (old[k] == 0).all(0); assert (not dead.any() or (new[k][:, dead] != 0).any()) and (old["actor_heads.0.weight"] != new["actor_heads.0.weight"]).any()

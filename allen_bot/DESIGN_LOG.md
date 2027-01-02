@@ -8172,3 +8172,18 @@ Sticking longer costs wins (mark 3). **Allen:** "We should not stick with the ch
 Right: positions, speeds, history, who holds what, which places exist, walking distances, first steps, the chosen place, the navigator's other numbers. The reviewers' tests: `test_routerinputs.py`.
 
 **Its own training** (`routertrain.py`): finished flagships do the walking and stay as they are, the router picks by chance and learns by PPO from who kills whom. 10,000 steps a second on the laptop.
+
+**The review of the trainer**: a third reviewer, two more planted bugs (gamma and lambda swapped, the clip upside down): both found. Real: the pay for variety counted the head start, so it paid for flip-flopping (`goals.spread` now); enemies always played their likeliest move (`past:` now); state saved too seldom.
+
+**Result of 50M steps** (seed 1, 74 minutes; walkers L300_200, L300_100, flag3g, flag4xb; 23 enemies). Its own score, picks by chance: 60% at the start, 65% at 25M, 65% at 50M: flat from 25M on.
+Exam, picks as in matches, 16 enemies without a router, new minus old (+-.85 for 240 rounds an enemy, +-.6 for 480):
+| walker | 25M | 50M | 50M, fresh rounds (480) |
+|---|---|---|---|
+| L300_200 (taught the router) | +.8 | +1.4 | +1.0 |
+| L300_300 (never met it) | | +1.4 | -.5 |
+| flag2g (never met it) | | +.1 | |
+
+The mark, set before the fresh rounds: clearly ahead there too, else it does not count as better. **Not met: level in wins.**
+What did change (L300_300, 64 matches of 60 s): 3.8 changes of mind a second instead of 4.8, 29% of them straight back instead of 41%; its own boomerang fetched in 82% instead of 79%, after 1.32 s instead of 1.63.
+How much is there to win? The same bot led by nonsense 65.5, always to the enemy 76.0, always to the center 60.6, by the old router 87.3. So the place matters a lot, and the old router, badly taught as it was, is hard to beat with bots that were raised on it. ANALYSIS (not tested): a bot raised on the new router may use it better.
+Same picks in training, pool, quick exam and match bot with the new weights in place: 71 tests pass (the 20 for the card were not run, the PC was down).
