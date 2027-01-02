@@ -7447,6 +7447,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 
 60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
 80M: both looks are up, +4.5 and +5.7. The mark is judged at 250 and 300M, not here. What it cannot tell yet: how much comes from the length and how much from training on the main three maps alone; SAME3 of plan `split` shows that.
+**Maps or length? Length, as far as 20M steps can show.** SAME3 went from 20M to 40M on the main three only, the same rounds: SAME3_11 75.0 and 55.6 (65.3), SAME3_12 72.2 and 51.3 (61.7), mean 63.5. The six-map runs at 40M: SAME_12 65.3, SAME_11 66.0 (from D300, main three of its six-map exam). So 20M steps on the three maps alone bring nothing; -2.2 is inside the luck of two nets a side. ANALYSIS, medium: the +6.7 at 100M comes from the steps. Left open: it is one run, and the maps could pay later than 20M.
 
 ## D307 (2027-01-01): The recall box in two, and only the main 3 maps
 **Allen** (rows 217, 218): "I heard that we weren't actually scoring the recalls correctly. Does that mean we need to clear some boxes [...] maybe we need to add a new meta box for like one for killing on boomerangs coming back, and then one for actually recalling and controlling that." And: "are we training on all the maps or just the main 3? It should just be the main 3 right now."
