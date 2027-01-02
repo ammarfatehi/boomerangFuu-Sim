@@ -32,6 +32,8 @@ struct Target {
     rest: f32,
     far: f32,
     slash: bool,
+    low: f32,       // the way is no shorter than this
+    straight: bool, // he can walk straight there
 }
 
 #[pyclass]
@@ -127,7 +129,8 @@ impl AllenArrow {
                         there.push(r);
                     } else {
                         let off = [0, 1].map(|x| me[r][x].max(edge[x]).min(edge[2 + x]) - me[r][x]);
-                        todo.push(Target { r, to: To::Area(cells), u: off, n: length(off), rest: 0.0, far: 0.0, slash: false });
+                        let n = length(off);
+                        todo.push(Target { r, to: To::Area(cells), u: off, n, rest: 0.0, far: 0.0, slash: false, low: n.min(ways.least(a, me[r], edge)), straight: false });
                     }
                     continue;
                 }
@@ -143,7 +146,8 @@ impl AllenArrow {
                 }
             }
             for (_, v) in two.iter().filter(|t| t.0 < INF) {
-                todo.push(Target { r, to: To::Place([me[r][0] + v[0], me[r][1] + v[1]]), u: *v, n: length(*v), rest: 1.2, far: 0.0, slash: false });
+                let (q, n) = ([me[r][0] + v[0], me[r][1] + v[1]], length(*v));
+                todo.push(Target { r, to: To::Place(q), u: *v, n, rest: 1.2, far: 0.0, slash: false, low: n.min(ways.least(a, me[r], [q[0], q[1], q[0], q[1]])), straight: false });
             }
         }
         crate::allen_walls!(path, py, w);
@@ -155,8 +159,9 @@ impl AllenArrow {
             for (i, t) in todo.iter_mut().enumerate() {
                 let m = t.n.max(1e-5);
                 (t.u, t.far) = ([t.u[0] / m, t.u[1] / m], t.n);
-                if !g.clear(&w, rows[t.r] as usize, ai[t.r] as usize, me[t.r], t.u, t.n - t.rest) {
-                    shut.push(i);
+                t.straight = g.clear(&w, rows[t.r] as usize, ai[t.r] as usize, me[t.r], t.u, t.n - t.rest);
+                if !t.straight || t.low < t.n - 1.0 {
+                    shut.push(i); // the way around, or through a portal though he could walk straight there
                 }
             }
         }
@@ -196,9 +201,12 @@ impl AllenArrow {
                 }
                 slash = far < INF && w.cast(row, p, u, self.k.ahead, self.k.body).hit && !open.cast(row, p, u, self.k.ahead, self.k.body).hit;
             }
+            if t.straight && !(far + 1.0 < t.n) {
+                continue;
+            }
             if far < INF {
                 (t.u, t.slash) = (u, slash);
-                t.far = (far as f64 + if t.rest > 0.0 { 1.0 } else { 0.0 }).max(t.n as f64) as f32;
+                t.far = (far as f64 + if t.rest > 0.0 { 1.0 } else { 0.0 }).max(t.low as f64) as f32;
             } else {
                 t.far = INF;
             }

@@ -61,6 +61,18 @@ pub(crate) struct Walk {
     pub(crate) near: i64,
 }
 
+/// D318: one mouth of a portal (portals.Cells): the cell before it, the cell whose place its front takes, where that is, the cell before the mouth he comes out of, how far it is from the cell to the
+/// front, and what it costs from the front through the portal to that other cell
+#[derive(Clone, Copy)]
+pub(crate) struct Door {
+    cell: usize,
+    mouth: usize,
+    front: V2,
+    to: usize,
+    near: f64,
+    out: f64,
+}
+
 type Steps = Box<[(u16, u16)]>; // straight and slanted steps from each cell
 
 #[pyclass]
@@ -84,6 +96,8 @@ pub struct AllenWays {
     searches: usize,
     spots: Vec<(u32, f64)>, // room to work in
     goals: Vec<(Goal, f64)>,
+    doors: Vec<Vec<Door>>, // for each map
+    legs: Vec<Vec<[f64; 5]>>, // portals.legs: where he goes in, where he comes out, how far that is at the least
 }
 
 /// What `clear` needs of the ground, with the picture of the water at hand.
@@ -109,6 +123,12 @@ impl Ground<'_> {
         for x in 0..WINDOW {
             let o = off(x);
             v[x] = [(0, k.at[0] + o.0), (1, k.at[1] + o.1)].map(|(z, c)| (self.me.org[a][z] as f64 + (c as f64 + 0.5)) as f32 - p[z]);
+            for m in &self.me.doors[a] {
+                let ny = self.me.n[a][1];
+                if (k.at[0] + o.0, k.at[1] + o.1) == (m.mouth as i64 / ny, m.mouth as i64 % ny) {
+                    v[x] = [m.front[0] - p[0], m.front[1] - p[1]]; // right up to the mouth
+                }
+            }
             d[x] = length(v[x]);
             if d[x] > 0.02 {
                 s[x] = k.f[x] + 0.98 * d[x];
@@ -349,9 +369,56 @@ impl AllenWays {
                 goal.extend(spots.iter().map(|s| (Goal::Cell(s.0), s.1)));
             }
         }
-        let f = self.window(cfg, &goal, at);
+        let a = self.cfgs[cfg].a;
+        let mut through: Vec<(i64, f32)> = vec![];
+        if !self.doors[a].is_empty() {
+            // Ways._through
+            let doors = self.doors[a].clone();
+            let mills = |r: f64| (r as f32 as f64 * 1000.0).round_ties_even() / 1000.0;
+            let mut rest: Vec<f64> = doors.iter().map(|m| mills(goal.iter().map(|(g, r)| r + self.far(cfg, *g, m.to)).fold(f64::INFINITY, f64::min))).collect();
+            for _ in 1..doors.len() / 2 {
+                // one portal after the other
+                for (k, m) in doors.iter().enumerate() {
+                    for (i, o) in doors.iter().enumerate().filter(|(i, o)| *i != k && o.cell != m.to) {
+                        rest[k] = rest[k].min(mills(self.far(cfg, Goal::Cell(o.cell as u32), m.to)) + (o.near + o.out) + rest[i]);
+                    }
+                }
+            }
+            for (m, r) in doors.iter().zip(&rest).filter(|x| *x.1 < f64::INFINITY) {
+                goal.push((Goal::Cell(m.cell as u32), r + m.out + m.near));
+            }
+            through.extend(doors.iter().zip(rest).map(|(m, r)| (m.mouth as i64, (r + m.out) as f32)));
+        }
+        let mut f = self.window(cfg, &goal, at);
+        for (m, r) in through {
+            let (i, j) = (m / self.n[a][1] - at[0], m % self.n[a][1] - at[1]);
+            if let Some(w) = (0..WINDOW).find(|w| off(*w) == (i, j)) {
+                f[w] = r;
+            }
+        }
         (self.spots, self.goals) = (spots, goal);
         Walk { at, f, near }
+    }
+
+    /// How far it is from this cell to that goal
+    fn far(&mut self, cfg: usize, goal: Goal, cell: usize) -> f64 {
+        match self.steps(cfg, goal)[cell] {
+            (NO_WAY, _) => f64::INFINITY,
+            s => s.0 as f64 + s.1 as f64 * std::f64::consts::SQRT_2,
+        }
+    }
+
+    pub(crate) fn has_door(&self, a: usize) -> bool {
+        !self.doors[a].is_empty()
+    }
+
+    /// No way through a portal is shorter than this (portals.least): from p to the place q, or to the area with these corners
+    pub(crate) fn least(&self, a: usize, p: V2, q: [f32; 4]) -> f32 {
+        let far = |x: V2, y: V2| ((x[0] as f64 - y[0] as f64).powi(2) + (x[1] as f64 - y[1] as f64).powi(2)).sqrt();
+        self.legs[a].iter().fold(f64::INFINITY, |b, m| {
+            let o = [m[2] as f32, m[3] as f32]; // both are f32 from the start
+            b.min(far(p, [m[0] as f32, m[1] as f32]) + m[4] + far(o, [o[0].max(q[0]).min(q[2]), o[1].max(q[1]).min(q[3])]))
+        }) as f32
     }
 
     /// What `tell` said about this map with its gates and pots like this; (-1, -1): nothing yet
@@ -391,13 +458,31 @@ impl AllenWays {
             return Err(shape_error("new"));
         }
         let two = |x: Vec<(i64, i64)>| x.into_iter().map(|q| [q.0, q.1]).collect();
+        let (doors, legs) = (vec![vec![]; org.len()], vec![vec![]; org.len()]);
         if !wet.bind(py).is_c_contiguous() {
             return Err(shape_error("new"));
         }
         Ok(Self {
             org: org.into_iter().map(|q| [q.0, q.1]).collect(), n: two(n), dots: two(dots), has, wet, xy, line, fine: sizes.0, body: sizes.1, reach: sizes.2, grain: sizes.3,
-            pics: vec![], cfgs: vec![], states: HashMap::new(), fresh: HashMap::new(), older: HashMap::new(), searches: 0, spots: vec![], goals: vec![],
+            pics: vec![], cfgs: vec![], states: HashMap::new(), fresh: HashMap::new(), older: HashMap::new(), searches: 0, spots: vec![], goals: vec![], doors, legs,
         })
+    }
+
+    /// One mouth of a portal of map a
+    #[allow(clippy::too_many_arguments)]
+    fn door(&mut self, a: usize, cell: usize, mouth: usize, front: (f32, f32), to: usize, near: f64, out: f64) -> PyResult<()> {
+        let most = self.n.get(a).map_or(0, |n| (n[0] * n[1]) as usize);
+        if cell >= most || to >= most || mouth >= most {
+            return Err(shape_error("door"));
+        }
+        self.doors[a].push(Door { cell, mouth, front: [front.0, front.1], to, near, out });
+        Ok(())
+    }
+
+    /// portals.legs of map a: (x, y) where he goes in, (x, y) where he comes out, how far at the least
+    fn legs(&mut self, a: usize, legs: Vec<[f64; 5]>) -> PyResult<()> {
+        *self.legs.get_mut(a).ok_or_else(|| shape_error("legs"))? = legs;
+        Ok(())
     }
 
     /// A picture (x, y) of where the middle of his body can't be, for `cfg` -> its number

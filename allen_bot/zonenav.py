@@ -27,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+from allen_bot import portals
 from allen_bot.nav import CELL, walkable_grid
 
 PATH_DIM = 5
@@ -44,11 +45,13 @@ _TS = np.linspace(0.15, 1.0, 6)
 _STEPS = [(dx, dy, CELL * math.hypot(dx, dy)) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
 
 
-def _field(ok: np.ndarray, target: np.ndarray, pen: np.ndarray | None = None) -> np.ndarray:
-    """ok/target (nx, ny) bool, pen (nx, ny) extra cost to stand in a cell -> walking distance (inf unreachable)."""
+def _field(ok: np.ndarray, target: np.ndarray, pen: np.ndarray | None = None, begin: np.ndarray | None = None) -> np.ndarray:
+    """ok/target (nx, ny) bool, pen (nx, ny) extra cost to stand in a cell -> walking distance (inf unreachable). begin: no more than this from each cell (D318)"""
     nx, ny = ok.shape
     D = np.full((nx + 2, ny + 2), np.inf, np.float32)
     D[1:-1, 1:-1][target & ok] = 0.0
+    if begin is not None:
+        np.minimum(D[1:-1, 1:-1], begin, out=D[1:-1, 1:-1])
     blocked = ~np.pad(ok, 1, constant_values=False)
     inner = D[1:-1, 1:-1]
     for _ in range(8 * (nx + ny)):
@@ -147,6 +150,12 @@ class ZoneNav:
             moving = {int(m["wall_index"]) for m in mi.get("moving_walls") or []}
             self.side.append(_own_side([w for i, w in enumerate(mi.get("solid_walls") or []) if i not in moving], self.ok[a].shape, *org[a], self.win) if mi.get("own_side") else None)
 
+        self.through = False  # D318, set by every call: does the way lead through the portals. MickBot has rules of its own for them and says no
+        self.doors = []  # the cell in front of each mouth, the one in front of the mouth he comes out of
+        for a, mi in enumerate(map_infos):
+            P = portals.cells(mi, org[a], self.ok[a].shape, self.cell_xy[a], self.ok[a], True)
+            self.doors.append([(P.mouth[k], P.mouth[d.to]) for k, d in enumerate(P.doors)])
+
     # ---- map configuration (gates where they are now, which crates are intact) --------------------------------
     def _gate_mask(self, a: int, g: int, c: tuple) -> np.ndarray:
         key = (a, g, c)
@@ -188,8 +197,9 @@ class ZoneNav:
                 self._cfgs.popitem(last=False)
         return v
 
-    def warm(self, a: int = 0) -> int:
+    def warm(self, a: int = 0, through: bool = False) -> int:
         """Precompute every enemy-block field for the starting gate layout (submission: on_round_start)."""
+        self.through = through
         gate_c, bits = self._state(a, None, None)
         cfg = self._cfg(a, gate_c, bits)
         nx, ny = self.shape[a]
@@ -217,7 +227,8 @@ class ZoneNav:
         return tuple(gc), bits
 
     def _field_for(self, cfg: tuple, tkey: tuple, tmask: np.ndarray) -> np.ndarray:
-        key = (cfg[0], tkey)
+        doors = self.doors[cfg[0][0]] if self.through else []
+        key = (cfg[0], tkey, bool(doors))
         f = self.cache.get(key)
         if f is not None:
             self.cache.move_to_end(key)
@@ -233,6 +244,14 @@ class ZoneNav:
                 tgt = np.zeros_like(ok)
                 tgt[k[0], k[1]] = True
         f = _field(ok, tgt, cfg[2])
+        while doors:  # from the cell in front of a mouth it is as far as from the one in front of the other, and a step; again for each portal on the way
+            less = np.full_like(f, np.inf)
+            for at, to in doors:
+                less[at] = f[to] + np.float32(portals.STEP)
+            less = np.minimum(f, np.where(ok, less, np.inf)).astype(np.float32)
+            if np.array_equal(less, f):
+                break
+            f = _field(ok, tgt, cfg[2], less)
         self.cache[key] = f
         if len(self.cache) > self.cache_size:
             self.cache.popitem(last=False)
@@ -270,11 +289,11 @@ class ZoneNav:
         x0, y0 = self.org[a]
         key = None
         if fkey is not None:
-            key = (fkey, int((pos[0] - x0) // HALF), int((pos[1] - y0) // HALF))
+            key = (fkey, self.through, int((pos[0] - x0) // HALF), int((pos[1] - y0) // HALF))
             t = self._wpc.get(key)
             if t is not None:
                 return self._dir_to(a, pos, t)
-        q = np.array([x0 + (key[1] + 0.5) * HALF, y0 + (key[2] + 0.5) * HALF], np.float32) if key else pos
+        q = np.array([x0 + (key[2] + 0.5) * HALF, y0 + (key[3] + 0.5) * HALF], np.float32) if key else pos
         nx, ny = self.shape[a]
         pi0, pj0 = self._cellij(a, q)
         t = (-1, -1)
@@ -323,13 +342,15 @@ class ZoneNav:
         return ("sw", s), m
 
     def _toggled(self, a: int, gate_c: tuple, s: int) -> tuple:
-        """Gate centres after switch s moves its target gates to their other position."""
+        """Gate centres after switch s moves its target gates to their next position."""
         gc = list(gate_c)
         for t in self.switches[a][s]["targets"]:
             if t >= len(gc):
                 continue
             ps = self.gates[a][t]["positions"]
             far = max(ps, key=lambda p: (p[0] - gc[t][0]) ** 2 + (p[1] - gc[t][1]) ** 2)
+            if len(ps) > 2:  # D320 (the map "moving"): the one that comes after the nearest
+                far = ps[(min(range(len(ps)), key=lambda i: (ps[i][0] - gc[t][0]) ** 2 + (ps[i][1] - gc[t][1]) ** 2) + 1) % len(ps)]
             gc[t] = (round(far[0] * 4) / 4, round(far[1] * 4) / 4)
         return tuple(gc)
 
@@ -393,8 +414,10 @@ class ZoneNav:
         return (b[0] + (r[0] - b[0]) / t, b[1] + (r[1] - b[1]) / t, b[2] + (r[2] - b[2]) / t, b[3] + (r[3] - b[3]) / t)
 
     def feats(self, ai: np.ndarray, obs277: np.ndarray, alive: np.ndarray | None = None, pb: np.ndarray | None = None,
-              mw: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """Zone route. ai (M,), raw obs (M, 277) -> feats (M, 5), dist (M,) (0 when inactive, inf if unreachable)."""
+              mw: np.ndarray | None = None, through: bool = False) -> tuple[np.ndarray, np.ndarray]:
+        """Zone route. ai (M,), raw obs (M, 277) -> feats (M, 5), dist (M,) (0 when inactive, inf if unreachable).
+        through: D318, a way may lead through the portals"""
+        self.through = through
         o = np.asarray(obs277, np.float32)
         ai = np.asarray(ai, np.int64)
         M = len(ai)
@@ -441,8 +464,9 @@ class ZoneNav:
 
     # ---- enemy target -----------------------------------------------------------------------------------------
     def enemy_feats(self, ai: np.ndarray, obs277: np.ndarray, rows, pb: np.ndarray | None = None,
-                    mw: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+                    mw: np.ndarray | None = None, through: bool = False) -> tuple[np.ndarray, np.ndarray]:
         """D61: route to the nearest (by walking) visible enemy for the given rows -> feats (M, 5), dist (M,)."""
+        self.through = through
         o = np.asarray(obs277, np.float32)
         M = len(ai)
         out = np.zeros((M, PATH_DIM), np.float32)
@@ -482,13 +506,13 @@ class ZoneNav:
         return out, dist
 
     def biased_feats(self, ai: np.ndarray, obs277: np.ndarray, alive: np.ndarray | None = None,
-                     pb: np.ndarray | None = None, mw: np.ndarray | None = None):
+                     pb: np.ndarray | None = None, mw: np.ndarray | None = None, through: bool = False):
         """D61 'biased direction': route to the zone while sudden death is shrinking, else to the nearest enemy.
         -> feats (M, 5), zone dist (M,), enemy dist (M,)."""
-        z, zd = self.feats(ai, obs277, alive, pb, mw)
+        z, zd = self.feats(ai, obs277, alive, pb, mw, through)
         rows = np.nonzero(z[:, 0] < 0.5)[0]
         if alive is not None:
             rows = rows[np.asarray(alive, bool)[rows]]
-        e, ed = self.enemy_feats(np.asarray(ai, np.int64), obs277, rows, pb, mw)
+        e, ed = self.enemy_feats(np.asarray(ai, np.int64), obs277, rows, pb, mw, through)
         out = np.where(z[:, :1] > 0.5, z, e)
         return out, zd, ed

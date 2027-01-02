@@ -4,12 +4,13 @@ where its OWN disc is becomes the way to walk there. No new input: the numbers t
     distance, direction (2), do I face it                    -> of the way
 menu.rel_columns takes its numbers from these, so the same seen from the line to the enemy follows by itself. Nothing is said while the disc is in the hand: it has no slot then.
 Where he can walk straight to it nothing changes, to the last bit: the straight line IS the way. It is one when his body gets within reach of the disc without meeting a wall, a gate or a pot as
-they are now, or water. Else the way comes from ways.py. No way at all (another island): the straight line stays.
+they are now, or water, and a portal is no shorter way (D318). Else the way comes from ways.py. No way at all (another island): the straight line stays.
 Left as they are: how the disc flies (speed, push, the forecast of the next half second) and everything about the enemy's disc. For actor and critic."""
 from __future__ import annotations
 
 import numpy as np
 
+from allen_bot import portals
 from allen_bot.features import DISC_BASE_W, DISC_ENG_W, DISC_FEAT_DIM, DISC_SLICE_END, DISC_SLICE_START, FRAME_STACK, N_DISC
 from allen_bot.ways import Ways
 
@@ -27,11 +28,12 @@ def put_way(feat, obs, nav, ai, walls, rows, wh, center, pb, mw, alive=None) -> 
     wh, center = np.broadcast_to(wh, (len(feat), 2)), np.broadcast_to(center, (len(feat), 2)); rows, ai = np.asarray(rows, np.int64), np.asarray(ai, np.int64)
     me = (center[r] + obs[r, :2] * wh[r] * np.float32(0.5)).astype(np.float32); off = (D[r, k, :2] * wh[r]).astype(np.float32)
     if getattr(nav, "ways", None) is None: nav.ways = Ways(nav, walls)
-    b = np.nonzero(~nav.ways.straight(ai[r], walls, rows[r], me, off))[0]
+    line, n = nav.ways.straight(ai[r], walls, rows[r], me, off), np.linalg.norm(off, axis=-1); low = portals.least(nav.ways.legs, ai[r], me, me + off, n)
+    b = np.nonzero(~line | (low < n - 1))[0]
     if b.size == 0: return feat
-    u, far = nav.ways.to(ai[r[b]], me[b], me[b] + off[b], pb[r[b]], mw[r[b]], walls, rows[r[b]]); there = np.isfinite(far); b, u, far = b[there], u[there], far[there]
+    u, far = nav.ways.to(ai[r[b]], me[b], me[b] + off[b], pb[r[b]], mw[r[b]], walls, rows[r[b]]); there = np.isfinite(far) & (~line[b] | (far + 1 < n[b])); b, u, far = b[there], u[there], far[there]
     if b.size == 0: return feat
-    r = r[b]; far = np.maximum(np.linalg.norm(off[b], axis=-1), far + 1.0).astype(np.float32); at = DISC_SLICE_START + k[b] * DISC_FEAT_DIM  # the way ends about 1 before the disc
+    r = r[b]; far = np.maximum(low[b], far + 1.0).astype(np.float32); at = DISC_SLICE_START + k[b] * DISC_FEAT_DIM  # the way ends about 1 before the disc
     v = u * far[:, None] / wh[r]
     for p in PLACES: feat[r, at + p], feat[r, at + p + 1] = v[:, 0], v[:, 1]
     feat[r, at + FAR] = np.clip(far * 0.05, 0.0, 2.0); feat[r, at + DIR], feat[r, at + DIR + 1] = u[:, 0], u[:, 1]; feat[r, at + FACE] = (feat[r, 4:6] * u).sum(-1)

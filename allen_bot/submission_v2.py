@@ -59,6 +59,7 @@ try:
 except Exception:  # never let a tuning tweak break the submission
     pass
 
+from allen_bot import portals
 from allen_bot.memory import MEM_W
 from allen_bot.stylein import STYLE_W, mix_heads, style_of
 from allen_bot.aimbot import V2_ENEMY_OFF
@@ -213,6 +214,7 @@ class AllenBotV2:
         self._live, self._live_cache = None, {}  # D148: gates, pots, portals and floor as they are now
         self._grid_cache: dict = {}
         self._map_state = None
+        self._ahead, self._ahead_cache = None, {}
         self._im2col: dict = {}
         from allen_bot import fastbot
         self.fast = fastbot.attach(self)
@@ -270,7 +272,7 @@ class AllenBotV2:
             else:
                 self._zonenav = ZoneNav(true_routes([map_info]) if "actor_enc.map_truth" in self.w else [map_info], cache_size=4096)
                 if self.path_w == 5 and self.fast is None:  # D61: precompute every enemy-block route now, not during act()
-                    self._zonenav.warm(0)
+                    self._zonenav.warm(0, portals.OLD)
                 if key is not None:
                     self._zone_cache[key] = self._zonenav
         if self.goals_on:
@@ -285,6 +287,12 @@ class AllenBotV2:
             from allen_bot.navigator import Navigator
             self._nav = Navigator([map_info], 1)
         self._free = np.array([bool(map_info.get("allow_oob"))])
+        from allen_bot import ahead  # D320: things that move by themselves
+        self._ahead = None
+        if ahead.moves(map_info) and {"actor_enc.body_route", "actor_enc.disc_way", "actor_enc.nav_input"} & set(self.w):
+            self._ahead = self._ahead_cache.get(aid) or ahead.Ahead(map_info); self._ahead_cache[aid] = self._ahead; self._ahead.forget()
+        for g in (self._goals, self._nav and self._nav.goals):
+            if g is not None: g.ahead = self._ahead
         self._live = None
         if self.fe.fix is not None:
             from allen_bot.livemap import LiveMap
@@ -542,6 +550,7 @@ class AllenBotV2:
             if self._truth is not None:
                 obs = self._truth.repair(np.zeros(1, np.int64), obs[None], mw[None], pb[None])[0]
         held = np.array([self._held]) if self.menu else self.last[2:3] > 0.5
+        if self._ahead is not None: self._ahead.see(self._map_state)
         feat = self.fe.transform(
             obs[None, :],
             self._arena_wh,
@@ -559,6 +568,7 @@ class AllenBotV2:
         if "actor_enc.disc_way" in self.w and self._zonenav is not None:  # D270
             from allen_bot.discway import put_way
             put_way(feat, obs[None, :], self._zonenav, np.zeros(1, np.int64), walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, pb[None], mw[None])
+            if self._ahead is not None: self._ahead.put_way(feat, obs[None, :], self._arena_wh, self._arena_center)
         if "actor_enc.push_input" in self.w:  # D262
             from allen_bot.pushes import put_push
             put_push(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
@@ -591,12 +601,13 @@ class AllenBotV2:
                     mw, pb = mw[None], pb[None]
                 r1 = np.nan_to_num(raw)[None]
                 if self.path_w == 5:  # D61: zone in sudden death, else nearest enemy; gates/crates/switches aware
-                    pf = self._zonenav.biased_feats(np.zeros(1, np.int64), r1, pb=pb, mw=mw)[0][0]
+                    pf = self._zonenav.biased_feats(np.zeros(1, np.int64), r1, pb=pb, mw=mw, through=portals.OLD)[0][0]
                     if "actor_enc.body_route" in self.w:
                         from allen_bot.bodyroute import put_route
                         pf = put_route(np.array(pf)[None], r1, self._zonenav, np.zeros(1, np.int64), walls, np.zeros(1, np.int64), pb, mw)[0]
+                        if self._ahead is not None: pf = self._ahead.put_route(pf[None], r1, self._zonenav.half[0], self._zonenav.centers[0])[0]
                 else:
-                    pf = self._zonenav.feats(np.zeros(1, np.int64), r1)[0][0][:4]
+                    pf = self._zonenav.feats(np.zeros(1, np.int64), r1, through=portals.OLD)[0][0][:4]
             feat = np.concatenate([feat, pf])
         if self.memory is not None:
             feat = np.concatenate([feat, self.memory.update(obs[None])[0]])

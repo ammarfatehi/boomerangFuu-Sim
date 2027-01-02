@@ -19,6 +19,7 @@ import os
 
 import numpy as np
 
+from allen_bot import fastfeat, portals
 from allen_bot.dashright import DashRight
 
 from bfu_sim._sim_core import VecSimCore
@@ -690,13 +691,13 @@ class AllenVecEnv:
         if self.fast is not None and getattr(self.zonenav, "_core", None) is not None:
             mw, _, pb = now or self.vec.get_map_dynamic()
             pf, zd, _ = self.fast.route(ai, np.ascontiguousarray(raw, np.float32), np.ascontiguousarray(alive, bool),
-                                        pb, mw, s1 - s0, self.bias_dir)
+                                        pb, mw, s1 - s0, self.bias_dir, *fastfeat.portal())
             return pf, zd
         mw, _, pb = (np.repeat(np.asarray(x), s1 - s0, axis=0) for x in self.vec.get_map_dynamic())  # D61: gates/crates
         if self.bias_dir:
-            pf, zd, _ = self.zonenav.biased_feats(ai, raw, alive=alive, pb=pb, mw=mw)
+            pf, zd, _ = self.zonenav.biased_feats(ai, raw, alive=alive, pb=pb, mw=mw, through=portals.OLD)
             return pf, zd
-        return self.zonenav.feats(ai, raw, alive=alive, pb=pb, mw=mw)
+        return self.zonenav.feats(ai, raw, alive=alive, pb=pb, mw=mw, through=portals.OLD)
 
     def seen_rays(self) -> np.ndarray:
         """D243: (N, active players, 32) wall and water rays of this moment, as maptruth.py makes them."""

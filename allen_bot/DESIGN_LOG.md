@@ -7847,6 +7847,23 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 
 **Proposed:** 1. the portal as a fifth kind of step in the routes, for the navigator, the arrow, the distances and the pay; 2. the enemy as seen through the portal (where, how far) and the portal on the map pictures, for a net that is taught them as in widen.py; 3. tested as in D314: the same nets without training first, then 2 short trainings with and 2 without.
 
+**Allen (Jan 1): "Yes. But like, the bot doesn't even need to know that it's a portal, right? I don't think it changes anything."** So point 2 is out: nothing drawn, no new input. Going through is a shift: same speed, same direction. What the bot has already counts the way through (`portals.py`): the cell in front of a mouth is next to the one in front of the other.
+- **Who:** the arrow to the enemy or the zone (bodyroute.py, allen_arrow.rs; zonenav.py and allen_feat.rs for older nets), the way to its own disc (discway.py), the router's places with their distances, the navigator and its pay (routes.py, goals.py). MickBot, a script with portal rules of its own, keeps them.
+- **Not:** the clear line to the enemy, cover and the clear shot (who sees whom), the sure throws (shots.py), the straight line to the enemy.
+- **Switches, to compare:** `ALLEN_PORTAL=0` as before; `ALLEN_PORTAL_OLD` the older nets' arrow by itself, so that both arms of a test meet the same opponents.
+
+**Marks, written before measuring:**
+1. Allen's round fed to the bot again: where the portal was 3 or more shorter the arrow points to it (cos above .8, it was -.85) and says about the way through it (within 3 of it).
+2. Untrained, on Maze, same seeds: at least twice as many trips through the portal, and no fewer wins than can be luck.
+3. Trained 5M from flag4x, two with and two without, same opponents, judged on the three maps: better or can't tell: it stays (the input was wrong before). Worse: out again.
+
+**Mark 1, the round fed again** (139 decisions, 6.7 away through the portal): flag4x passes: the arrow points to the portal (cos .99, was -.85; above .5 in all of them, was none) and says 6.4 (was 20.0). G1_RW_26, which has the old arrow, passes in direction (cos .99), **not in distance**: it says 12.5 (was 21.3), why was not looked at. Untrained, neither walks to the portal more than before: the net has to learn it.
+
+**Maps with several portal colours (row 236).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
+- The cell in front of a mouth was moved to the mouth, up to 1.5 away, while the tables went on counting 1 to it: he stopped in between or went to and fro. Now the cells stay, and the mouth is one more point he can walk to. Where a pair could not be reached all portals of that map were off; now only that pair is. Through several portals in a row is found too.
+- Same walkers, 40 trips a map, all there: teleportals (before 77% of 30), wheel and shrine (87%), maze_2 (70%), turn_teleportals, clouds, wide_canal, forest, river_crossing, maze. ring and city_parapet 95%: falls and one squish, not the portals.
+- **Gates (maze_2, "moving"):** maze_2 puts each of its four gates at random when a round starts; the tables knew 2 of the 16 ways, and 6 of 40 walkers ran against a shut gate. The gates of "moving" have four stops, the tables knew two. Now: all ways they can start, all stops, in the order a hit sends them on. Maze, rooms and enclosed: as before.
+- turn_teleportals (its portals sit on turning plates, which no map info mentions), split, tracks and drift (portals or floors that move) were not right with the tables: D320.
 **The map picture and the wall distances (AURORA session, row 229).** Allen, 22:34: "It shouldn't even show the portal. It should just show what's past the portal. It's all virtual." So a mouth is a window (`mapgrid.windows`, `through`): whatever cell lies behind it on the line from the bot shows the place one comes out at, moved by exactly what the simulator moves a body: walls, hazards, gates, boxes, switches, the border and the zone. The wall behind the mouth is gone from the picture. The 16 wall rays go on there too (`MapTruth._beyond`). Same size of input, no new numbers; only for nets with map_truth; MickBot and older nets see what they saw. `ALLEN_PORTAL_MAP=0`: as before. Of the three maps only Maze changes. Pairs that do not face each other (on other maps) are left out.
 - Checked (`test_portal_map.py`): what the mouth shows equals the picture of a bot that stands where it would come out; rays against a walk in small steps; Python equals Rust.
 - Nets that never trained with it, 400 rounds on Maze each, with and without: flag4x, flag3g, flag_new against Mick and Juker 90.5% and 89.7% on average. No harm; whether it helps, only a training can say.
@@ -7921,6 +7938,7 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 | 16M | 767 | 7.4 +- 1.0 | 16.1% | 1.30 | 5.7% | 48% |
 - Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
 - The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
+- **SQ_RW_36_1 at 5M: nothing yet.** .2 +- .1 squishes of 100 rounds (RW_36, its start: .6 +- .1), .5% of its switch hits squish (1.9%), wins 29% (32%). Looked at again at 10M and 20M; neither mark there at 20M ends it.
 - The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
 
 ## D327 (2027-01-02): One place for the shares; all of Gen 3 trains by it; collapse ends a run; 11 more styles
@@ -7950,6 +7968,11 @@ What changed against D317: L300 had half of the time, now it is one family of 14
 | recall few close open, and few far open | G1_CR_few (on the line between the two) | 45 | 62 |
 | recall many far open | G1_RW_81 (direct is its first here) | 32 | 64 |
 | return few far open | RFFO (83% from close here) | 23 | 58 |
+
+**Does the pay tell the styles apart?** (`paycount`, 11 pays on 11 nets, 500 steps, before any training.) Pay for the style, a round: for all 11 the best paid are bots that kill that way, the others get clearly less. The start net is first or second in every one; weak spots:
+- direct many far wall: DMFW .108, WT_far .097. It hardly asks for more dashes, so this one may end as the "few" one.
+- recall many far open: G1_RW_81 .018, the smallest of all 11 (the next smallest, return few far, .075). Least sure to work.
+- map: MMCO is paid most or nearly most by all three map pays, so the three may end alike.
 
 ## D325 (2027-01-02): Does a bot know that a wall is between us when it slashes?
 Allen on 20270102_025111_maze_botmatch_r5_Human_vs_4x_flagship (row 234): "it looks like the bot thought it was able to slash me, but I was next to a corner and it couldn't slash me. I'm wondering if the map, the egocentric map we give isn't high quality enough and misses the corner". **Allen is right: the picture shows the wall, but not where it ends.**
@@ -8038,8 +8061,39 @@ With the ways through portals (D318, a trial merge with that branch) it matters 
 **In play, without training on it** (flag4x, the same four, the same seeds): won 86.3% of 1,774 rounds against 85.8% of 1,786 (six maps), 82.3% of 908 against 82.1% of 897 (Maze): no difference that could be told. Time without a boomerang the same (56.8 and 56.9%), and so is the time the router takes.
 **Checks:** `test_fastgoals.py`: numpy = Rust to the bit on seven maps, the pick against the walk to each alone in both, in any order; a start on Maze that went round for ever arrives.
 
+
+## D320 (2027-01-01): On maps where things move the ways are looked up in the next ten seconds
+Row 237, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms and stuff. There's a lot to handle."
+
+**What moves.** 36 of the 79 maps have something that moves by itself: rafts and trams (19), rollers and turnstiles (5), cars (5, with the bull), floors that drop under his feet (9) or at random (2), two plates that turn walls and portals with them (turn_teleportals; no map info mentions them). Gates and switches, the only thing that moves on Maze, were in the tables already.
+
+**How it was before.** The ways came from one table per map, as if everything stood where the map file puts it. Walkers that only follow the navigator, in the real simulator, 30 trips a map (`probes/follow.py`): spin 17% got there, split 20%, drift 20%, city_crossroads 57%, city_tramlines 67%, city_canals 70%, tracks, turnstile and roller_sweep 77%.
+
+**Now (`ahead.py`, `sim_core/src/allen_ahead.rs`).** On these maps the next 10 s are played ahead in steps of 1/15 s: where each raft, wall, tile and portal will be, and where his body can be then. The way is the quickest one that is open when he gets there: he waits for the raft, rides it, steps off in time, is never where a wall will be, and goes through portals that move. Where there is no way in 10 s, the nearest switch is the way.
+- **How it knows the future:** everything but the bull runs the same lap every round. Each map is watched for 90 s once with nobody doing anything; in play the place and the speed of each thing say where in its lap it is. Only what a bot is told in a match is used, nothing hidden.
+- **Who uses it:** the router's places with their distances, the navigator, the arrow to the enemy and the way to its own boomerang, in the match bot. Rooms, enclosed, Maze and the maps with gates only: unchanged, to the bit.
+- **Not yet:** training on these maps (the environment of the trainer keeps the tables there). We train on the three main maps only.
+
+**Marks, written before the bots were measured:** 1. walkers: 95% or more on every one of the 36 maps; what is below is named with its cause. 2. The same net on both seats, one with and one without (`probes/moving.py`): the one with it falls and is squished less often and does not win less.
+
+**Mark 1, walkers** (40 trips a map, a seed none of the work had seen): **31 of 36 maps 100%**, among them spin, split, drift, tracks, turnstile, roller_sweep and big_raft. Below: circle_maze and washer 98%, city_canals 95% (fell 2), falling 95%. **Not passed on falling_2, 85%:** 5 times there was no way left because the floor had dropped, once he fell. Maps without moving things: 13 of 14 100%, mist 95% (fell 2).
+- **A mistake in the simulator, found by it:** big_raft stood at 82%, walkers ran into nothing. The walls on a raft that waits for a switch stayed where the last round had left them, until the raft moved again (big_raft, circle_maze, raft_pair, raft_switches_2). Put right (`reset_movers`); `test_a_new_round_is_like_the_first` compares a used arena with a new one on 25 maps, and caught just those four before. None of the three main maps has one.
+
+**Mark 2, flag4x on both seats, 480 fresh rounds on 8 maps: passed.** With it 279 wins, without 201; deaths in the water 53 against 155, squished 2 against 8, over the cliff 19 against 11.
+| map | wins with : without |
+|---|---|
+| spin | 49 : 11 |
+| raft_crusher | 36 : 24 |
+| tracks | 35 : 25 |
+| city_canals, roller_sweep | 34 : 26 each |
+| split, drift | 33 : 27 each |
+| **turnstile** | **25 : 35** |
+- **The first version lost there (turnstile 61 : 99, city_canals 29 : 51) though its walkers all got there.** Walkers obey to the letter, a net only roughly. So now: a dash only counts if it also lands 22.5 degrees off and a moment later; the straight line stays .25 inside the edge; the arrow to the enemy and the way to its own boomerang are ways on foot only, as they cannot say "dash here".
+- **Turnstile is still behind.** In all 16 falls looked at the router's place said "dash" and the net walked. ANALYSIS (likely): it learned on three maps where that mark is rare; that takes training on such maps, not another route.
+- Time: 4 to 12 ms a move of the processor on these maps, 33 ms is what there is.
+
 ## D328 (2027-01-02): Why the auto router flip-flops
-**Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 237)
+**Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 238)
 **What happened** (`probes/routed.py`: the recorded round fed to the bot again). Its boomerang lay 4 away from 5.4 s on, it was unarmed. Until 6.0 s the router went my disc, spot 2, away right, my disc, spot 2, away right, my disc; the bot walked to and fro and came 1 closer. At 6.5 s Allen slashed the boomerang away, 1.5 before the bot had it, and killed it unarmed.
 **Why.** 30 times a second the router rates all places anew, without a memory of what it thought before, and stays with the old one only if no other is rated .026 better. In this round:
 - from one decision to the next a rating moves by .016 on average, often by .05 to .1;

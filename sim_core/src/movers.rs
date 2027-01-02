@@ -260,6 +260,15 @@ impl SimWorld {
                 for i in home.falling.iter().flat_map(|f| f.tiles.iter().flat_map(|t| t.walls.iter())) {
                     m.solid_walls[*i] = home.solid_walls[*i].clone();
                 }
+                // and what stands on a raft: one that waits for a switch is not moved again before somebody hits it
+                for f in &home.moving_floors {
+                    for &i in &f.walls {
+                        m.solid_walls[i] = home.solid_walls[i].clone();
+                    }
+                    for &i in &f.switches {
+                        m.switches[i] = home.switches[i].clone();
+                    }
+                }
                 for (p, h) in m.breakable_props.iter_mut().zip(home.breakable_props.iter()) {
                     p.shape = h.shape.clone();
                 }

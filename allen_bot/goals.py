@@ -74,9 +74,9 @@ def _write(t: Routes, g) -> None:
 def kept(mi: dict, body: bool = False) -> Routes:
     """The table of this map from ~/.cache/allen_bot; the first who asks works it out and puts it there. About a second a map, and every worker, check, test and script made its own.
     The name of the file is all it depends on: the map and the files that work it out (with `body` more of the folder takes part)."""
-    from allen_bot import livemap, mapgrid, nav, physics, routes, ways, zonenav
-    h = hashlib.sha1(json.dumps(mi, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode() + np.__version__.encode() + b"file 2" + b"body" * body)
-    for m in (routes, nav) + (ways, livemap, zonenav, mapgrid, physics) * body:
+    from allen_bot import livemap, mapgrid, nav, physics, portals, routes, ways, zonenav
+    h = hashlib.sha1(json.dumps(mi, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode() + np.__version__.encode() + b"file 2" + b"body" * body + b"no portals" * (body and not portals.ON))
+    for m in (routes, nav) + (ways, livemap, zonenav, mapgrid, physics, portals) * body:
         h.update(Path(m.__file__).read_bytes().replace(b"\r\n", b"\n"))
     f = Path(os.environ.get("ALLEN_CACHE") or Path.home() / ".cache/allen_bot") / f"routes_{h.hexdigest()}.pkl"
     try:
@@ -104,6 +104,7 @@ class Goals:
     def __init__(self, arena_infos: list[dict], M: int, body: bool = False):
         """body: D272, every step he is led is one his body can take from where he stands (routes.py)"""
         self.body, self.t = body, [table(mi, body) for mi in arena_infos]
+        self.door = np.array([bool(t.doors) for t in self.t] + [False])[:, None]  # D318; the last row: on no map
         self.box = [np.array([mi["bounds"][k] for k in ("min_x", "min_y", "max_x", "max_y")], np.float32) for mi in arena_infos]
         self.M, self.gates, self.new = M, Gates(M), np.ones(M, bool)
         self.goal, self.held, self.seen = np.full(M, -1), np.zeros(M, np.int64), np.full(M, -1)  # seen: the place the net was shown when it chose its move
@@ -112,6 +113,7 @@ class Goals:
         self.jump, self.lever, self.crate = np.zeros((M, N_GOALS), bool), np.full((M, N_GOALS), -1), np.zeros((M, N_GOALS), bool)  # what the first step needs
         self.ask = np.ones(M, bool); self.sw = self.pb = None  # levers and crates at the last look
         self.core = None  # Speed 32: `refresh` and `pay` in Rust (allen_goals.rs); False: there is none
+        self.ahead = None  # D320: ahead.Ahead for a match bot on a map where things move by themselves
 
     def rust(self, walls):
         """AllenGoals for a LiveMap that is asked in Rust itself -> (it, the same walls without pots), else None: the numpy code, which is what it has to say"""
@@ -158,7 +160,7 @@ class Goals:
     def refresh(self, ai, feat, wh, center, side, dyn, reset=None, walls=None) -> np.ndarray:
         """ai (M,) arena (-1: nobody plays in this row, quickexam.py), feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
         dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player), walls: LiveMap with a row per player (for FIT) -> the GOAL_W inputs"""
-        fast = self.rust(walls) if feat.dtype == wh.dtype == center.dtype == side.dtype == np.float32 else None
+        fast = self.rust(walls) if self.ahead is None and feat.dtype == wh.dtype == center.dtype == side.dtype == np.float32 else None
         if fast: return self._refresh_rust(*fast, ai, feat, wh, center, side, dyn, reset, walls)
         M = self.M; mw, sw, pb = dyn; sudden = side[:, 4] > 0.5
         i, g = np.arange(M), np.maximum(self.seen, 0); lv = self.lever[i, g]
@@ -230,6 +232,7 @@ class Goals:
                 if self.body: k, g = np.nonzero(o & ~self.jump[m] & ~self.crate[m]); self.crate[m[k], g] = t.crate_touched(me[m[k]], p[k, g], pb[m[k]], walls, live, m[k])
             ok[m], dist[m], nxt[m] = o, np.where(np.isfinite(d), d, 40.0), p
         self.new[:] = False
+        if self.ahead is not None: self.ahead.lead(self, me, there, mine, at_, ok, dist, nxt, sw)
         self.me, self.next, self.ok, self.dist = me.astype(np.float32), nxt, ok, dist
         row = np.arange(M); self.ask = (self.goal < 0) | ~ok[row, np.maximum(self.goal, 0)]; self.seen = np.where(self.ask, -1, self.goal)
         # as inputs: directions seen from the line to the enemy, as the moves are
@@ -245,7 +248,7 @@ class Goals:
         out[keep, CHOOSE + 2:CHOOSE + 5] = each[keep, self.goal[keep], 1:]; g = self.goal[keep]
         out[keep, FLAGS], out[keep, FLAGS + 1] = self.jump[keep, g], self.crate[keep, g] | (self.lever[keep, g] >= 0)
         if DASH_FIT and walls is not None:
-            v = at_ - me[:, None]; l = np.linalg.norm(v, axis=-1); bent = dist > 1.15 * l + 1.0  # not the straight way: along the first leg, and all of the route counts
+            v = at_ - me[:, None]; l = np.linalg.norm(v, axis=-1); bent = (dist > 1.15 * l + 1.0) | self.door[ai] & (dist < l - 1.0)  # not the straight way, or through a portal (D318): along the first leg, and all of the route counts
             v = np.where(bent[..., None], nxt - me[:, None], v); l = np.where(bent, dist, l); r, g = np.nonzero(ok); q = v[r, g]; n = np.linalg.norm(q, axis=-1); fit = np.clip((FAR - l) / FAR, -1.0, 1.0).astype(np.float32); k = l[r, g] < FAR + 0.5  # further away it falls short whatever stands in the way
             r, g, q, n = r[k], g[k], q[k], n[k]; fit[r, g] = np.clip((reach(walls, r, me[r], q / np.maximum(n, 1e-3)[:, None]) - l[r, g]) / FAR, -1.0, 1.0); out[:, FIT:] = fit * ok
         self.sw, self.pb = np.array(sw), np.array(pb)
