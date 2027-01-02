@@ -7699,3 +7699,24 @@ On the laptop the nets play on the processor and nothing of this applies there: 
 2. G under 2.2: the climb of L300_12 by 100M was mostly its own luck; then 300M has to show itself by D306's marks alone.
 3. Between: it helps less than L300_12 looks.
 4. Split against half at 100M is one pair: shown, decides nothing.
+
+## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (switched off)
+Laptop only, and switched off: `ALLEN_LSTM_HALF=1` turns it on. It changes the numbers learning works with, so making it the rule is Allen's call.
+**What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
+**What it does:** in the memory's big products the numbers are rounded to 16 bits first (about the fourth digit). Apple's matrix unit is two to four times as fast with those. Sums, cells, gates and weights stay at 32 bits, every column of the gradients is brought to its own scale first, and the programs are held against the plain sums once before they are used (otherwise the old way runs and says so).
+
+| big net (SAME3_11: 768, memory 384) on the laptop | 32 bits | 16 bits |
+|---|---|---|
+| a step of the actor, nothing else on the chip | 58.2 ms | 41.6 ms |
+| of it the memory, both ways | 44.2 ms | 27.6 ms |
+| learning of one update, alone, in turns: middle (best) | 580 (572) and 568 (562) ms | 430 (380) and 388 (378) ms |
+| two whole trainings at once, each twice in turns, beside an 8-process check: learning | 1.02 and .95 s | .69 and .72 s |
+| the same: decisions a second, both together | 5,916 and 6,032 | 6,438 and 6,684 (10% more) |
+
+One training alone was not timed as a whole: the laptop was needed.
+
+**How far off?** The memory's gradients by 1.4 to 3e-4 of their size, its outputs by 2e-5. Two batches of the same rollout differ by about 100%. cuDNN, which all trainings on the PC used until Speed 40, was off by 7e-4.
+**Does it lean to one side?** No sign of it: over 16 updates on the same three rollouts the KL of old and half are within 7% of each other, sometimes one higher and sometimes the other, except where the limit for a second pass over the data falls the other way; a start moved by one part in 10,000 makes the same limit fall the same way with the same KL. No whole training has been judged with it.
+**Not worth it / not the same:** a shorter look back (`--lstm-context 64` instead of 240: about a third less learning time) changes the memory's gradients by 12 to 18%, so it is another recipe. There are no rows, cells or inputs to leave out. The map pictures as programs of our own on the PC's card: right, but under 1% of an update.
+Also in here: how much the critic foresees (`explained_variance`) is worked out only for the updates whose line is printed, every fifth; the log file has it only there.
+Tests: `test_metal_lstm.py` (`test_sixteen_bits_*`).
