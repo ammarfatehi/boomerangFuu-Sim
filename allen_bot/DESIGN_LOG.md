@@ -7780,6 +7780,24 @@ What trains already goes on as it was started. `ALLEN_LSTM_HALF=0` switches it o
 3. Between: cannot tell. Allen hears it so, with the cost of a second copy.
 Also shown: how often the Gen 2 parents beat L300_12 at all. If that is near half, the long one has not outgrown them, and the reason above is wrong.
 
+**Changed by Allen before any of it ran (Jan 1, about 20:45; row 225):** "for every single playstyle we're doing, we should run it to 100 million with checkpoints at every 10 million steps. And at each checkpoint, we should check if the bot is keeping its playstyle. And if it's not, we prune the training next. And then every single checkpointed bot can be added into our league. So basically, we'll keep training it up to 100 million as long as it keeps its playstyle." Then: "I meant 200 million."
+So the trial of four and its marks fall away: all 15 styles of Gen 2, and only the style decides whether one goes on. Plan `gen3try` was never started; plans `gen3pc` (8) and `gen3lap` (7) take its place, after L300_12 has ended.
+- **New in `bfu`: `style_every = 10_000_000`.** A run trains 10M, gives its place in the line back, is looked at, and goes on from its whole state only if it still has the style its arm names (`style = "bounce many far open"`, which is also what it is paid for). So all 15 get on at the same pace, and other trainings get their turn in between.
+- **Style lost** (`boxes.strays`): against its Gen 2 parent on the same rounds, the four foes of `bfu style`, main three maps, some 600 to 1,400 kills: the weapon was its first and no longer is, or brings less than half the share of its parent's; or dashes, distance or walls went clearly over to the other side. Only if a second look with other rounds says so too. The old test (`lost`) asks for the parent's first weapon whatever it is paid for: a bounce thrower would end the moment it bounces most.
+- **Into the league:** `bfu league stages PLAN` takes every net that kept its style, as G3_SMCO_10, G3_SMCO_20 and so on. Up to 300 bots.
+- **Opponents:** half of the time L300_12 (at 300, 250 and 200M), three eighths the six other big nets, one eighth the practice bots. One opponent alone would be learned by heart in 200M.
+- No other reason ends a run (`cut = false`), also not if it gets weaker. How strong they are is written down at every look.
+
+**Where they start** (Gen 2, same look; * = the weapon it is paid for is not its first one here): all 15 are on the side of their label in dashes, distance and walls.
+| | share of kills by its weapon | wins |
+|---|---|---|
+| slash: SMCO, WS_pat, SA_118 | 97, 98, 98 | 54, 47, 21 |
+| direct: DMCO, WT_near, SA_119, GA_far, DMFW, WT_far | 89, 94, 88, 84, 84, 88 | 55, 68, 26, 38, 50, 56 |
+| map: MFCO | 36 | 50 |
+| bounce: BMFO* | 27 | 57 |
+| recall: CR_many* | 24 | 65 |
+| return: ST_far*, RB_few*, RB_many* | 17, 29, 20 | 54, 66, 75 |
+
 ## Speed 44 (2027-01-01): on the laptop the critic learns on the processor, beside the actor
 Laptop only (`beside.py`). With two flagships the graphics chip was busy 95-98% of the time and the processor about a third, so only less work for the chip could help. The critic shares no weights with the actor and nobody reads it until the next rollout is scored: its steps are now taken by one thread on the processor while the actor learns and the next rollout is played.
 **What it brings:** an update needs 496 and 514 instead of 697 and 723 ms of the chip, 29% less (the driver's own count per program, in turns, beside the two trainings that ran). One such training beside two older ones: all three together about 8,350 decisions a second instead of 7,580, 8,180 and 8,290, for the older ones still fill the chip. Two new ones alone: not measured yet, the laptop was in use.

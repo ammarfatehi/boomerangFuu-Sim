@@ -23,6 +23,7 @@ started, another session's folder overwritten. `bfu` checks for each of them. If
 | bring the game on the laptop up to date | `bfu game`; `bfu status` says which commit it has and when it is behind |
 | know who is in the league, or put a bot in | `bfu league`; `bfu league add NAME=laptop:~/.../net.pt --box "slash many close open"`. The list is `league.toml`; in a plan `[pool] league = 1` stands for everybody |
 | know whether a bot still plays its style after training | `bfu style NAME`: every saved net against its parent, and the strongest that keeps it |
+| train practice bots long, and stop those that lose their style | `style_every = 10_000_000` and a `style` for every arm in the plan (`plans/gen3pc.toml`); `bfu league stages PLAN` puts every version that kept its style into the league |
 | get a new speedup into the trainings that already wait in line | `bfu speedup` (`bfu start` does it by itself) |
 | test what you changed | `bfu test` (all tests that use it), or `bfu test edges env.py`; `--all` for every test file. Never pytest on this PC |
 | run a measuring script of yours | `bfu run SCRIPT.py ARGS`: on the laptop, with your folder as it is |
