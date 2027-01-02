@@ -49,3 +49,8 @@ def test_a_pair_without_rounds(tmp_path):
     f.write_text(json.dumps(dict(names=["A", "B"], rows=[dict(run=k, a=a, b=b, rounds=0 if (k, a, b) == (1, "A", "Y") else 10, won=0 if b == "Y" else w, drawn=0) for k in range(2) for a, w in (("A", 8), ("B", 5)) for b in "XYZ"])))
     (_, a), (_, b) = T.table(f, 0), T.table(f, 1)
     assert round(T.apart(a, b)[0][0, 1]) == 30  # Y is left out
+
+
+def test_a_name_or_a_file():
+    from pathlib import Path
+    assert T.net("N1") == str(Path.home() / ".bfu/league/N1.pt") and T.net("~/x/K5_1.pt") == str(Path.home()) + "/x/K5_1.pt"

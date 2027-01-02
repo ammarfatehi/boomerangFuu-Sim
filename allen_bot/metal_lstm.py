@@ -9,7 +9,8 @@ cells) share a threadgroup, thread i does cell i of all of them, and a group sto
 
 `run` is for one layer, one direction, batch-second, without dropout. `reference` does the same with plain torch, on any device, slowly: the tests compare both with nn.LSTM.
 ALLEN_METAL_LSTM=0: torch's own. ALLEN_LSTM_UNIT=0: without the matrix unit (`unit`).
-ALLEN_LSTM_HALF=1: what goes into the products is rounded to 16 bits first (about the fourth digit), the sums and everything the cells keep stay at 32. The matrix unit is about three times as fast then."""
+What goes into the products of the big nets is rounded to 16 bits first (about the fourth digit), the sums and everything the cells keep stay at 32: the matrix unit is about three times as fast then
+(Speed 43, Allen's yes of 2027-01-01). ALLEN_LSTM_HALF=0: 32 bits everywhere."""
 from __future__ import annotations
 
 import os
@@ -19,7 +20,7 @@ import numpy as np
 import torch
 
 WIDEST = 512  # cells
-HALF = os.environ.get("ALLEN_LSTM_HALF", "0") == "1"
+HALF = os.environ.get("ALLEN_LSTM_HALF", "1") != "0"
 
 
 def side(H: int) -> int:

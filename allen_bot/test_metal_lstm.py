@@ -1,4 +1,6 @@
 """metal_lstm.py is nn.LSTM: outputs and all gradients. The plain version runs anywhere, the Metal one needs an Apple chip, cuda_lstm.py an NVIDIA card."""
+import os
+
 import numpy as np
 import pytest
 import torch
@@ -7,6 +9,20 @@ from allen_bot import metal_lstm as L
 
 mps = pytest.mark.skipif(not torch.backends.mps.is_available(), reason="Apple's graphics chip")
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="an NVIDIA card")
+
+
+USUAL = L.HALF
+
+
+@pytest.fixture(autouse=True)
+def _whole_numbers(monkeypatch):
+    """The tests here hold the programs against torch's own to 1e-4 and less; those of the 16 bits switch them on themselves"""
+    monkeypatch.setattr(L, "HALF", False)
+
+
+@pytest.mark.skipif("ALLEN_LSTM_HALF" in os.environ, reason="switched by hand")
+def test_sixteen_bits_are_the_rule():
+    assert USUAL
 
 
 def both(device, dtype, H, N, seed, longest=60):
