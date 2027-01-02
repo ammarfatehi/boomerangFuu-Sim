@@ -7557,6 +7557,19 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 3. **Real?** `bfu style`: another main weapon, pace or distance than U0's. If only charge or recall is held more and the kills are the same: no new style, whatever mark 1 says.
 4. An arm that passes 1 to 3: its better bot goes on to 20M, gets the look-alike test of D296 (nobody within 5 points) and goes into the league. Whether a flagship gains by it is another test.
 
+**Result of plan `unlike` (17:10): the pay of every moment fails, at both sizes.** Training numbers of the last 2M steps:
+| | rounds won | KL to the eight | held |
+|---|---|---|---|
+| U0_1, U0_2: only counted | .74, .75 | .15, .15 | nothing |
+| U2_1: .002 (at 4 to 5M) | .25 | 1.68 | charge, 71% of the decisions |
+| U8_1: .008 (10M) | .10 | 2.06 | recall, 44% |
+- **Why:** the pay comes 30 times a second, a kill once a round. Holding a button that the eight do not hold brought some 2 nats a decision, 14 times what the plain bot has; my sum above reckoned with twice. A smaller coef only moves the point, it does not close the door: U2 has a quarter of the pay of U8 and went the same way.
+- Stopped there: U2_2 and U8_2 never trained (50 minutes of the PC). One seed each; 25 and 10 against 74 and 75 is not luck.
+- The paper's games have no button that can be held: every decision there counts for the result.
+
+**Second form, `--unlike-kills`:** only a kill pays. Counted are the dashes, slashes, throws, charges and recalls that began in the 1.5 s before it, each once, by log p_new - log p_old; holding is one. Up to 4 nats nothing, from 12 on the whole coef. Measured with finished nets against four foes (23 to 96 kills each), nats a kill: U0_1 4.3, U0_2 4.4, flag3g 4.8, EDGE_1 3.8, G2_WT_near 5.7, G2_SA_118 8.4.
+**Plan `unlikekill`** (PC): coef .25 and .5, two seeds each, 10M. ANALYSIS: with .5 a bot could give up 20 points of wins for it at most, if all its kills were as unlike as can be.
+**Marks, before the runs:** 1 to 4 as above, against U0_1 and U0_2 (same settings, steps and opponents; to be checked in args.json).
 
 ## D313 (2027-01-01): The laptop slows itself down when it is too hot: two flagships at half speed
 **Seen:** SAME3_11 and SAME3_12 (plan split) began at 2,900 steps/s each and came down to 1,650 in 25 minutes. Two nets of that size made 3,500 each there at 15:00 (long40: SAME_11 and STRONG_11).

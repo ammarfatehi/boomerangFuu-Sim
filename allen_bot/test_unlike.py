@@ -7,7 +7,7 @@ import torch
 
 from allen_bot.menu import _CD, KIND, MOVES, N_MOVES
 from allen_bot.test_teachers import _menu_net, _rolls
-from allen_bot.unlike import EPS, KINDS, Unlike, kind_of, kinds, odds, spread
+from allen_bot.unlike import EPS, KINDS, Unlike, kind_of, kinds, WINDOW, led_to, odds, spread
 
 
 def test_every_move_has_its_kind_and_directions_do_not_count():
@@ -113,3 +113,25 @@ def test_the_spread_takes_who_is_furthest_from_all_that_are_in():
     at = np.array([0.0, 0.1, 5.0, 5.2, 9.0, 20.0])
     D = np.abs(at[:, None] - at)
     assert spread(D, 4, 0, np.array([True] * 5 + [False])) == [0, 4, 2, 3]  # 20 may not; 5.2 is .2 from one that is in, .1 is .1
+
+
+def test_a_kill_counts_what_began_just_before_it():
+    """Against the sum written out; over the edges of the rollouts; holding is one thing, walking none, another round nothing."""
+    g = torch.Generator().manual_seed(3)
+    T, B = 160, 40
+    far, chose = torch.randn(T, B, generator=g), torch.randint(0, 6, (T // 4, B), generator=g).repeat_interleave(4, 0)
+    fresh, kill = torch.rand(T, B, generator=g) < 0.02, torch.rand(T, B, generator=g) < 0.05
+    fresh[0] = True
+    got, past = [], None
+    for i in range(0, T, 16):
+        x, past = led_to(far[i:i + 16], chose[i:i + 16], fresh[i:i + 16], kill[i:i + 16], past)
+        got.append(x)
+    got = torch.cat(got)
+    for b in range(B):
+        start = 0
+        for t in range(T):
+            start = t if fresh[t, b] else start
+            want = sum(float(far[i, b]) for i in range(max(start, t - WINDOW + 1), t + 1) if chose[i, b] > 0 and (i == start or chose[i, b] != chose[i - 1, b]))
+            assert abs(float(got[t, b]) - (want if kill[t, b] else 0.0)) < 1e-4
+    held, _ = led_to(torch.full((40, 1), 5.0), torch.full((40, 1), 5), torch.zeros(40, 1, dtype=torch.bool), torch.arange(40)[:, None] == 39, None)
+    assert float(held.sum()) == 5.0  # 40 decisions with the recall button down

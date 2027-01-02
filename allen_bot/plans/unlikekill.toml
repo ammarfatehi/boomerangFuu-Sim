@@ -1,0 +1,27 @@
+name  = "unlikekill"
+where = "pc"
+title = "Paid for kills like nobody else's"
+about = "The bonus for being different now comes only with a kill, if eight old bots would not have made the moves before it. New style, and still winning?"
+metas = true
+why   = "D312, row 221: the bonus of every moment made bots that hold a button and lose (plan unlike: 10 and 25% won against 73). The controls are U0_1 and U0_2 of that plan"
+idea  = 221
+steps = 10_000_000
+test  = ["--unlike-coef"]
+cut   = false
+
+[pool]
+league = 1
+
+[all]
+NAV  = 0                            # the navigator pays for the way
+args = "--pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25 --unlike-kills --unlike ~/.bfu/league/flag4x.pt ~/.bfu/league/G1_CR_few.pt ~/.bfu/league/G2_ST_far.pt ~/.bfu/league/G2_CR_many.pt ~/.bfu/league/G1_SMCO.pt ~/.bfu/league/G1_RW_26.pt ~/.bfu/league/G1_ST_far.pt ~/.bfu/league/N1.pt"
+
+[arms.K2]
+title = "Up to a quarter of a kill more"
+seeds = [1, 2]
+args  = "--unlike-coef 0.25"
+
+[arms.K5]
+title = "Up to half a kill more"
+seeds = [1, 2]
+args  = "--unlike-coef 0.5"
