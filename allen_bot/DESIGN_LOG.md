@@ -8107,7 +8107,7 @@ Row 237, Allen: "can we make sure that for maps that are moving, the autorouter 
 - Time: 4 to 12 ms a move of the processor on these maps, 33 ms is what there is.
 
 ## D328 (2027-01-02): Why the auto router flip-flops
-**Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 238)
+**Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 239)
 **What happened** (`probes/routed.py`: the recorded round fed to the bot again). Its boomerang lay 4 away from 5.4 s on, it was unarmed. Until 6.0 s the router went my disc, spot 2, away right, my disc, spot 2, away right, my disc; the bot walked to and fro and came 1 closer. At 6.5 s Allen slashed the boomerang away, 1.5 before the bot had it, and killed it unarmed.
 **Why.** 30 times a second the router rates all places anew, without a memory of what it thought before, and stays with the old one only if no other is rated .026 better. In this round:
 - from one decision to the next a rating moves by .016 on average, often by .05 to .1;
@@ -8118,3 +8118,26 @@ Row 237, Allen: "can we make sure that for maps that are moving, the autorouter 
 1. A way that wins 2 points or more over today's, clear of 0, and again on fresh rounds, goes in at once.
 2. Level (within 2) and it fetches its boomerang sooner or more often: a training of its own decides, as the net was raised on the router that flip-flops and may only know how to live with that.
 3. 2 or more behind, clear of 0: out.
+
+**Result of the count and the exam** (96 matches of 90 s; 1,920 rounds a way, +-1.6; the three trial switches are deleted again):
+| way | changes a second | fetched after | wins |
+|---|---|---|---|
+| as it is | 4.8 | 1.76 s | 87.9 |
+| head start .08 | 2.1 | 1.99 s | 85.7 |
+| head start .15 | .9 | 3.25 s | 84.7 |
+| lying there: fetch it | 4.6 | 1.49 s | 87.8 |
+| lying and .08 | 2.1 | 1.50 s | 85.7 |
+| the whole rule | .3 | 1.46 s | 86.0 |
+
+Sticking longer costs wins (mark 3). **Allen:** "We should not stick with the choice. Also, because we added the new options to the auto router, I think we have to retrain it. So let's do that."
+
+**The real fault: it was taught on other situations than it meets.** Its 34,000 lessons (ORA_s4, ORC_s4, 3M nets) against L300_200 today: boomerang on the ground 3.5% : 12.1%, in the air 2.9% : 26.4%, unarmed 34.8% : 62.6%, cannot move now 64.4% : 19.0%; "my disc" could be picked in 4.6% of the lessons.
+
+**The review of its inputs** (Allen: "make sure that this router is bug free, especially with the inputs"). Two fresh reviewers, one reading and breaking, one with an oracle of its own over 41,680 decisions. Two bugs were planted that our tests missed (the navigator silent about levers; the chosen place's second direction not turned through a portal): both found both. Real ones:
+1. **"Cover" was often in the open.** It was where he cannot WALK straight, so water and the strip along walls counted. 24 to 32% of the covers he was sent to lay open to a throw; in the simulator 860 of 909 throws at such places hit. Now: where a disc cannot fly (`Routes._shots`, ALLEN_COVER=0 as before). "Clear shot" uses the same line.
+2. Sudden death was forgotten once the arena had finished shrinking: no "in bounds", and spots out there on offer. Rare.
+3. --disc-way with --nav-input put "my disc" up to 30 off: refused now. No net of ours has the pair.
+4. Left alone: the dash fit does not know portals (8 of 1,430 on Maze) and reads .44 short; the router is deaf to the 13 dash-fit numbers (weights 0: they are newer than its lessons).
+Right: positions, speeds, history, who holds what, which places exist, walking distances, first steps, the chosen place, the navigator's other numbers. The reviewers' tests: `test_routerinputs.py`.
+
+**Its own training** (`routertrain.py`): finished flagships do the walking and stay as they are, the router picks by chance and learns by PPO from who kills whom. 10,000 steps a second on the laptop.

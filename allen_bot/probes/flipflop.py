@@ -1,4 +1,4 @@
-"""Row 238 (Allen: "figure out why it flip-flops"): how often does the auto router change its mind, does he still get his boomerang, and does he win more when it changes less? Nothing is trained in between.
+"""Row 239 (Allen: "figure out why it flip-flops"): how often does the auto router change its mind, does he still get his boomerang, and does he win more when it changes less? Nothing is trained in between.
    python -m allen_bot.probes.flipflop count NET.pt FOE.pt,FOE.pt.. SECONDS WAY[,WAY ..]      matches as in training
    python -m allen_bot.probes.flipflop exam  NET.pt FOE.pt,FOE.pt.. ROUNDS PROCS WAY[,WAY ..] wins, the same rounds for each way
    WAY: now | walkcover (D328: cover as it was) | FILE.npz (another router, see routertrain.py)   Enemies without a router of their own, else theirs changes too"""

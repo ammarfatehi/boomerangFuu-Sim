@@ -1,4 +1,4 @@
-"""Row 238 (Allen: "make sure that this router is bug free, especially with the inputs"): what the auto router reads in real play, held against the game.
+"""Row 239 (Allen: "make sure that this router is bug free, especially with the inputs"): what the auto router reads in real play, held against the game.
    python -m allen_bot.probes.routerin NET.pt FOE.pt,FOE.pt.. SECONDS
    1 the answers of its prediction net: how far its inputs lie from what it was taught on   2 per place: how far the way and the distance jump in a decision, and how often a place comes and goes
    3 his own boomerang and the enemy: do the place's distance and direction agree with the simulator"""

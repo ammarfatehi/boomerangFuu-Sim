@@ -1,4 +1,4 @@
-"""D328, row 238 (Allen: "because we added the new options to the auto router, I think we have to retrain it", "let's add a bunch of steps"): the auto router learns by playing.
+"""D328, row 239 (Allen: "because we added the new options to the auto router, I think we have to retrain it", "let's add a bunch of steps"): the auto router learns by playing.
 
 Finished bots do the moving and stay as they are; the router picks the place on every decision, and only it learns (PPO), from who kills whom. Before (D187) it learned from 34,000 moments of a bot that could not move
 in 64% of them and had its boomerang on the ground in 3.5%.
