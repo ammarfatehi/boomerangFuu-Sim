@@ -213,6 +213,46 @@ def test_side_by_side_says_the_same(monkeypatch):
     assert len(rooms) > 2 and np.abs(box[0]["opp"]).max() > .1
 
 
+def _same(got, want) -> bool:
+    """Where a net has fewer outputs than the widest, nothing is written"""
+    return bool(np.array_equal(got[~np.isnan(got)], want[~np.isnan(got)]) and (~np.isnan(got)).any(1).all())
+
+
+def test_begun_early_says_the_same(monkeypatch):
+    """Speed 41: the card starts on the opponents before our inputs are there, while it answers another group and learns in between. Every number and every memory is the same bits as question by question"""
+    from allen_bot.cardplay import Card, buffers
+    from allen_bot.env import AllenVecEnv
+    monkeypatch.setenv("ALLEN_ARENAS", EVENT)
+    n, dim = 48, AllenVecEnv(num_envs=2, seed=3, **KW).obs_dim
+    foes, r = {k: net(dim, k + 2, w, "cuda") for k, w in enumerate((0, 64, 64, 0, 128, 384))}, np.random.default_rng(0)
+    calm, busy = [], []  # two groups each
+    for cards in (calm, busy):
+        for g in range(2):
+            me = net(dim, 1, 128, "cuda")
+            cards.append(Card(me, foes, {k: np.zeros(s, d) for k, (s, d) in buffers(me, foes, n, n).items()}))
+    other = torch.randn(1500, 1500, device="cuda")
+    asks = lambda few: dict(x=r.normal(0, .5, (n, dim)).astype(np.float32), net=np.where(r.random(n) < .2, -1, r.integers(0, few, n)).astype(np.int16), new=r.random(n) < .05)
+    for t in range(90):
+        few = 2 if t % 30 == 9 else 6  # few nets for all seats: these need more room, and are recorded anew while the other group's answer is under way
+        q, ours = [asks(few) for _ in range(2)], [(r.normal(0, .5, (n, dim)).astype(np.float32), r.random(n) < .05) for _ in range(2)]
+        for g in range(2):
+            for k, v in q[g].items():
+                calm[g].box[k][:] = v
+                busy[g].box[k][:] = v
+            calm[g].answer(*ours[g])
+        seen = []
+        busy[0].begin(); busy[1].begin(); other = (other @ other).tanh()
+        for g in ((0, 1) if t % 2 else (1, 0)):
+            b = busy[g].box
+            b["say"][:], b["opp"][:] = np.nan, np.nan
+            on, want = q[g]["net"] >= 0, calm[g].box
+            busy[g].answer(*ours[g], lambda: seen.append((_same(b["opp"][on], want["opp"][on]), bool(np.isnan(b["say"]).all()))))
+            assert np.array_equal(b["say"], calm[g].box["say"]), t
+            assert torch.equal(busy[g].state, calm[g].state) and all(torch.equal(a.mem[:, :, :-1], z.mem[:, :, :-1]) for a, z in zip(busy[g].sets, calm[g].sets) if a.mem is not None), t
+        assert seen == [(True, True)] * 2, t  # the opponents' answer is complete before ours is there
+    assert max(busy[0].room.values()) > 8 and np.abs(busy[0].box["say"]).max() > .1
+
+
 def test_all_at_once_is_one_by_one(monkeypatch):
     """The worker's half: a dozen nets the card answered, their moves drawn in one go or net by net. The same dice, the same moves, the same buttons held."""
     import copy

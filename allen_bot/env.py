@@ -352,6 +352,7 @@ class AllenVecEnv:
         if map_input and (not (true_inputs and menu) or self.active_players > 4):
             raise ValueError("map_input needs true_inputs and the menu, and sits in an enemy slot that is empty up to 4 players")
         self.navigator, self.pick_later = None, False  # pick_later: the graphics card picks the places (cardplay.py, Speed 37)
+        self.ask_foes = None  # called in step() as soon as all that the opponents see is there, before our own inputs are made (cardplay.py, Speed 41)
         if nav_input:
             if not (true_inputs and menu and oob_feats and path_feats and grid_feats) or self.goals is not None or self.active_players > 4 or mid_starts > 0 or reverse > 0:
                 raise ValueError("nav_input needs true_inputs, the menu and the zone, map and route inputs, sits in an enemy slot that is empty up to 4 players, and does not go with goals or mid_starts")
@@ -1310,6 +1311,9 @@ class AllenVecEnv:
             fresh = ended
             if self.mid is not None:
                 fresh = ended & ~self.mid.after_step(mid_died, mid_parry, ended, mid_kill)
+            if self.ask_foes is not None:
+                self._rays, self._rays_new = self._rays if self._rays_new else None, True  # the rays they ask for are good for ours too
+                self.ask_foes()
             self._refresh_features(reset_mask=np.repeat(fresh, L))
             if self.zone_shaping:  # D58: potential shaping on walking distance to the live zone
                 cap = 40.0

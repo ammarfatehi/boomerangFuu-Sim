@@ -7443,6 +7443,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | 40M (SAME_12) | 74.3 | 87.7, 65.4, 69.8 | 56.4 | 65.3 | |
 | 60M | 77.4 | 89.4, 68.5, 74.2 | 56.8 | 67.1 | +1.8 |
 | 80M | 78.8 | 86.9, 71.0, 78.3 | 62.1 | 70.4 | +5.1 |
+| 100M | 81.5 | 92.3, 75.4, 76.7 | 62.5 | 72.0 | +6.7 |
 
 60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
 80M: both looks are up, +4.5 and +5.7. The mark is judged at 250 and 300M, not here. What it cannot tell yet: how much comes from the length and how much from training on the main three maps alone; SAME3 of plan `split` shows that.
@@ -7557,6 +7558,19 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 3. **Real?** `bfu style`: another main weapon, pace or distance than U0's. If only charge or recall is held more and the kills are the same: no new style, whatever mark 1 says.
 4. An arm that passes 1 to 3: its better bot goes on to 20M, gets the look-alike test of D296 (nobody within 5 points) and goes into the league. Whether a flagship gains by it is another test.
 
+**Result of plan `unlike` (17:10): the pay of every moment fails, at both sizes.** Training numbers of the last 2M steps:
+| | rounds won | KL to the eight | held |
+|---|---|---|---|
+| U0_1, U0_2: only counted | .74, .75 | .15, .15 | nothing |
+| U2_1: .002 (at 4 to 5M) | .25 | 1.68 | charge, 71% of the decisions |
+| U8_1: .008 (10M) | .10 | 2.06 | recall, 44% |
+- **Why:** the pay comes 30 times a second, a kill once a round. Holding a button that the eight do not hold brought some 2 nats a decision, 14 times what the plain bot has; my sum above reckoned with twice. A smaller coef only moves the point, it does not close the door: U2 has a quarter of the pay of U8 and went the same way.
+- Stopped there: U2_2 and U8_2 never trained (50 minutes of the PC). One seed each; 25 and 10 against 74 and 75 is not luck.
+- The paper's games have no button that can be held: every decision there counts for the result.
+
+**Second form, `--unlike-kills`:** only a kill pays. Counted are the dashes, slashes, throws, charges and recalls that began in the 1.5 s before it, each once, by log p_new - log p_old; holding is one. Up to 4 nats nothing, from 12 on the whole coef. Measured with finished nets against four foes (23 to 96 kills each), nats a kill: U0_1 4.3, U0_2 4.4, flag3g 4.8, EDGE_1 3.8, G2_WT_near 5.7, G2_SA_118 8.4.
+**Plan `unlikekill`** (PC): coef .25 and .5, two seeds each, 10M. ANALYSIS: with .5 a bot could give up 20 points of wins for it at most, if all its kills were as unlike as can be.
+**Marks, before the runs:** 1 to 4 as above, against U0_1 and U0_2 (same settings, steps and opponents; to be checked in args.json).
 
 ## D313 (2027-01-01): The laptop slows itself down when it is too hot: two flagships at half speed
 **Seen:** SAME3_11 and SAME3_12 (plan split) began at 2,900 steps/s each and came down to 1,650 in 25 minutes. Two nets of that size made 3,500 each there at 15:00 (long40: SAME_11 and STRONG_11).
@@ -7618,3 +7632,31 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | rounds won | 85% | 87% | 85% | 86% |
 - The router never learned about free ones and sends him there all the same: the place has the same name for it. Nothing to teach it.
 - The wins are inside the luck of the rounds (about 3.4 points between two such counts).
+
+
+
+## Speed 41 (2027-01-01): the PC's card starts on the opponents while the workers still prepare our own inputs, and work handed to it "meanwhile" really starts
+PC only: the laptop's workers run the nets themselves.
+**What took the time:** with two trainings side by side the PC uses 6 of its 16 threads. A worker is busy 33 to 40% of the time; the rest it waits for the card: 12.8 ms of every 35 ms decision of L300_12, and all of the learning. So faster Python or Rust in the workers would gain little there.
+**Two reasons:**
+1. Everything was asked at once. The opponents' inputs come first and their nets are most of the card's work (2.5 ms of 3.5 on a quiet card, 4.6 of 7.4 beside two trainings; ours .7, the auto router .9), but the card was told only when our inputs were there too, 7 ms later.
+2. Under Windows, WSL included, the driver collects commands and sends them off when somebody waits for a result. The critic's steps that the card was to do while the workers play were handed over in time and began when the next answer was asked for, in front of it. The first version of point 1 gained nothing for the same reason: the opponents' half, handed over 7 ms early, still took 8.4 ms when it was needed. One question to the driver (`graphed.go`: is it done?, without waiting) sends the work off: then .3 ms.
+**Now:** `env.step` lets the worker write down what the opponents see as soon as the matches have moved (`env.ask_foes`), and the card starts (`Card.begin`). Our half follows in a recording of its own. Each half has its own line on the card, so neither waits for the other group of workers or for the critic; ours goes first. The opponents' moves are drawn while the card works on ours. `go()` after every recorded learning step.
+
+| 2 workers with 64 matches each, L300_12's 88 opponents and nets, learning on, beside the two trainings; in turns | before | now |
+|---|---|---|
+| a decision | 31.6, 31.6 ms | 27.7, 28.9 ms |
+| wait for the opponents' half when our inputs are there | all of it | .3 ms |
+| an update of 2,048 decisions | 708, 704 ms | 639, 666 ms |
+| the card's memory | 2.23 GB | 2.13 GB |
+
+
+| a whole flagship as it trains (6 workers, 384 matches) beside L300_12 | before | now |
+|---|---|---|
+| a decision | 46.9 ms | 41.3 ms |
+| learning in an update | 344 ms | 298 ms |
+| an update, decisions/s | 1,094 ms, 5,618/s | 959 ms, 6,409/s (14% more) |
+| the card's memory | 3.26 GB | 3.21 GB |
+
+**The same?** Yes, to rounding as before. `test_the_same_rollouts`: 140 of 140 rollouts with real worker processes are those of the workers' own nets, to the last move. New: `test_begun_early_says_the_same`: two groups, begun early and answered in any order with other work in between, against question by question: every number and every memory the same bits. `ALLEN_CARD_EARLY=0`: both questions one right after the other.
+**For other code:** whoever hands the card something to do beside other work calls `graphed.go()` after it, or it starts when somebody waits.

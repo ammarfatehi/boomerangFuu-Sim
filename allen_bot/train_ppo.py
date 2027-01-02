@@ -732,6 +732,7 @@ def main() -> None:
     ap.add_argument("--teach-until", type=float, default=0.5, help="D102: share of the run after which the pull is gone (falls in a straight line)")
     ap.add_argument("--unlike", nargs="+", default=None, metavar="CKPT", help="D312, with --lstm and --menu: paid for kinds of moves that no mix of these older nets would choose there")
     ap.add_argument("--unlike-coef", type=float, default=0.0, help="D312: pay for one unit (nat) of difference in one decision; 0: only counted")
+    ap.add_argument("--unlike-kills", action="store_true", help="D312: only a kill pays, up to --unlike-coef, by how unlike the older nets the moves before it were")
     ap.add_argument("--pull-to", default=None, metavar="CKPT", help="D249, with --lstm: stay near this older net in rounds against the first --pull-first pool members ('init' = same as --init)")
     ap.add_argument("--pull-coef", type=float, default=0.2, help="D249: strength, the same for the whole run (D125: .2)")
     ap.add_argument("--pull-first", type=int, default=0, metavar="N", help="D249: how many pool members, from the front; default: those of --pool-keep")
@@ -1186,7 +1187,7 @@ def main() -> None:
         if not (args.lstm and args.menu and args.rollout_workers and args.workers > 1) or args.goals or args.rewind or args.mid_starts > 0 or args.hold or args.two_step or args.overlap:
             raise SystemExit("--unlike needs --lstm, --menu and rollout workers, and does not go with --goals, --rewind, --mid-starts, --hold, --two-step or --overlap")
         from allen_bot.unlike import Unlike
-        unlike = Unlike(args.unlike, env.obs_dim, device, args.unlike_coef)
+        unlike = Unlike(args.unlike, env.obs_dim, device, args.unlike_coef, args.unlike_kills)
         for c, t in zip(args.unlike, unlike.nets):
             same_inputs(t, policy.arch, f"--unlike {c}")
     if look:
@@ -1441,7 +1442,7 @@ def main() -> None:
                         _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in _played]  # D199: at the temperature it was drawn with
                         _lp.copy_(joint_logp_entropy(_dd, _fa, _fd)[0])
                         if unlike is not None:
-                            b_rews += unlike.pay(b_obs, roll["fresh"], _played[0], b_acts[..., 0], b_masks)
+                            b_rews += unlike.pay(b_obs, roll["fresh"], _played[0], b_acts[..., 0], b_masks, b_rews > 0.5)  # a kill pays 1, his own death takes .15
                         if args.overlap:
                             _now = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.today()]
                             logp_now = joint_logp_entropy(_now, _fa, _fd)[0].reshape(T, B)
