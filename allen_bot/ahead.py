@@ -159,15 +159,16 @@ class Ahead:
         far = ahead[ahead > 1e-3]; far = float(far.min()) if len(far) else 0.0
         out[:, :2] += v[None] / speed * np.minimum(speed * 1.5 * L, far)[:, None]; return out
 
-    def ways(self, me, goals, dash_in: float = 0.0, near: float = 0.8):
+    def ways(self, me, goals, dash_in: float = 0.0, near: float = 0.8, foot: bool = False):
         """me (2), goals (k, 2): where they are now -> for each (seconds, or inf: not in the next 10, and then the way to as near as he can get; where to go now (2); dash; break what is in the way).
-        While he dashes: straight on, and then from where he comes down. One search a decision, however many ask"""
+        While he dashes: straight on, and then from where he comes down. One search a decision, however many ask; another one for who wants ways on foot only"""
         me = (float(me[0]), float(me[1])); key = (*me, max(0, math.ceil(dash_in / DT / LAYER)))
         if self.look is None or self.look[0] != key:
             ticks = self.tick - self.was[0] if self.tick is not None and self.was is not None else 0; v = [(a - b) / ticks / DT for a, b in zip(me, self.was[1])] if 0 < ticks <= 4 else [0., 0.]; fast = math.hypot(*v); self.was = (self.tick, me) if self.tick is not None else None
             down = (me[0] + v[0] * fast * SLIDE, me[1] + v[1] * fast * SLIDE) if 12 < fast < 60 else None  # faster than that: through a portal
-            self.look = key, self.core.look(down or me, self.pose, self.gone, self.broken, max(key[2], 8 if down else 0)), down
-        r = self.look[1].ways([(float(x), float(y)) for x, y in goals], near); down = self.look[2]
+            self.look = key, self.core.look(down or me, self.pose, self.gone, self.broken, max(key[2], 8 if down else 0)), down; self.walk = None
+        if foot and self.walk is None: self.walk = self.core.look(self.look[2] or me, self.pose, self.gone, self.broken, len(self.pose))
+        r = (self.walk if foot else self.look[1]).ways([(float(x), float(y)) for x, y in goals], near); down = self.look[2]
         return [(t, *down, False, False) for t, *_ in r] if down else r  # a slash would end the dash
 
     # ---- for a bot
@@ -182,6 +183,13 @@ class Ahead:
             if np.isfinite(cost[b]):
                 at = np.hypot(*(self.levers[b] - me)) < HIT + .1; i = ~np.isfinite(far); far[i] = cost[b] * WALK + 20.0; go[i] = self.levers[b] if at else L[b][1:3]; jump[i] = L[b][3] and not at; slash[i] = L[b][4] or at; lever[i] = b if at else -1
         return far, go, jump, slash, lever
+
+    def on_foot(self, me, goals):
+        """For the two inputs that say only which way to walk, and never that he would have to dash there (the arrow and the way to his disc; bodyroute.py and discway.py know no dashes either): who walks
+        along a dash falls. -> how far (by the quickest way, dashes too), where to go now (2), break what is in the way. No way on foot: as near as he gets on foot"""
+        r = self.ways(me, goals, foot=True); far = np.array([t * WALK for t, *_ in r], np.float32); bad = ~np.isfinite(far)
+        if bad.any(): far[bad] = self.to(me, np.asarray(goals, np.float32)[bad])[0]
+        return far, np.array([(x, y) for _, x, y, _, _ in r], np.float32).reshape(-1, 2), np.array([b for *_, b in r], bool)
 
     def lead(self, g, me, there, mine, at, ok, dist, nxt, sw) -> None:
         """Into what goals.Goals (one player) worked out from its tables: the ways as they are here. at (1, places, 2): where each place is"""
@@ -198,7 +206,7 @@ class Ahead:
         if path[0, 0] < .5 or 0.5 * (o[273] - o[271]) < 0.995 or 0.5 * (o[274] - o[272]) < 0.995 or o[275] > .5: return path
         h, c = np.asarray(half, np.float32).reshape(2), np.asarray(center, np.float32).reshape(2); me = c + o[:2] * h; v = o[15:95].reshape(5, 16); q = v[v[:, 4] > .5][:, :2] * 2 * h; q = q[np.argsort(np.hypot(q[:, 0], q[:, 1]))[:ENEMY_K]] + me
         if not len(q): return path
-        far, go, _, slash, _ = self.to(me, q); b = int(far.argmin()); d = go[b] - me; n = float(np.hypot(*d)); path[0, 1:3] = d / max(n, .25); path[0, 3] = min(far[b], DIST_CAP) / DIST_CAP; path[0, 4] = slash[b]
+        far, go, slash = self.on_foot(me, q); b = int(far.argmin()); d = go[b] - me; n = float(np.hypot(*d)); path[0, 1:3] = d / max(n, .25); path[0, 3] = min(far[b], DIST_CAP) / DIST_CAP; path[0, 4] = slash[b]
         return path
 
     def put_way(self, feat, obs, wh, center) -> np.ndarray:
@@ -207,9 +215,9 @@ class Ahead:
         from allen_bot.features import DISC_FEAT_DIM, DISC_SLICE_END, DISC_SLICE_START, N_DISC
         D = feat[0, DISC_SLICE_START:DISC_SLICE_END].reshape(N_DISC, DISC_FEAT_DIM); k = np.nonzero((D[:, 6] > .5) & (D[:, 7] > .5))[0]
         if not len(k): return feat
-        wh, center = np.asarray(wh, np.float32).reshape(2), np.asarray(center, np.float32).reshape(2); me = center + obs[0, :2] * wh * .5; far, go, *_ = self.to(me, me + D[k, :2] * wh)
+        wh, center = np.asarray(wh, np.float32).reshape(2), np.asarray(center, np.float32).reshape(2); me = center + obs[0, :2] * wh * .5; far, go, _ = self.on_foot(me, me + D[k, :2] * wh)
         for i, f, p in zip(k, far, go):
-            if not np.isfinite(f): continue
+            if not np.isfinite(f) or np.hypot(*(p - me)) < .3: continue  # no way, or as near as he gets on foot: the straight line stays
             at = DISC_SLICE_START + i * DISC_FEAT_DIM; u = (p - me) / max(float(np.hypot(*(p - me))), .25); v = u * f / wh
             for c in PLACES: feat[0, at + c:at + c + 2] = v
             feat[0, at + FAR] = np.clip(f * .05, 0, 2); feat[0, at + DIR:at + DIR + 2] = u; feat[0, at + FACE] = feat[0, 4:6] @ u

@@ -21,6 +21,7 @@ const FAR: f32 = 3.0;
 const LAND: [f32; 3] = [9.45 / 1.7556, 10.255 / 1.7556, 11.06 / 1.7556]; // routes.D_SAFE, the middle, D_FULL
 const DASH: usize = 4; // layers a dash takes
 const COST: usize = 12; // what it counts: as long as to walk as far, else he would dash over every corner of water
+const TIGHT: usize = 20; // layers more for a dash that only lands on ground if its direction is exact: a net's is not (routes.OFF)
 const SOFT: usize = 5; // layers a crate or pot costs
 const LONG: usize = 5; // the longest step, in layers
 const NONE: u32 = u32::MAX;
@@ -331,6 +332,15 @@ impl Now<'_> {
             let (q, l) = (mix(a, b, t), k + (d as f32 * t).round() as usize);
             (air || !self.wet(l, q, EDGE)) && (t < from || self.room(l, q) >= -0.03)
         })
+    }
+    /// Does a dash along u that leaves in layer k also end on ground when it goes a 16th of a turn to either side (routes._holds), or a little later?
+    fn firm(&self, k: usize, q: V2, u: V2) -> bool {
+        let (c, s) = (std::f32::consts::FRAC_PI_8.cos(), std::f32::consts::FRAC_PI_8.sin());
+        LAND.iter().all(|r| !self.wet_since(k + 2, k + 2 + DASH, [q[0] + u[0] * r, q[1] + u[1] * r], 0.0))
+            && [s, -s].iter().all(|&s| {
+                let v = [u[0] * c - u[1] * s, u[0] * s + u[1] * c];
+                LAND.iter().all(|r| !self.wet_since(k, k + DASH, [q[0] + v[0] * r, q[1] + v[1] * r], 0.0)) && (1..=8).all(|i| { let r = i as f32 * 0.8; self.room(k + i / 2, [q[0] + v[0] * r, q[1] + v[1] * r]) >= -0.05 })
+            })
     }
     /// Does he stay clear of the edge on the straight line from a (now) to b (layer l)? Not where he is at the edge already, or b is
     fn dry(&self, a: V2, b: V2, l: usize) -> bool {
@@ -659,10 +669,14 @@ impl<'a> Search<'a> {
             if best == NONE || self.is(k, best as usize) || self.is(k + COST, best as usize) || !self.can(l, best as usize) {
                 continue;
             }
+            let cost = if self.n.firm(k, q, u) { COST } else { COST + TIGHT };
+            if k + cost >= self.ends || cost > COST && self.is(k + cost, best as usize) {
+                continue;
+            }
             if LAND.iter().any(|&r| self.n.wet_since(k, l, at(r), -0.1)) || !(2..10).any(|i| self.n.wet(k + i / 3, at(i as f32 * 0.5), EDGE)) || !(1..=16).all(|i| self.n.room(k + i / 4, at(i as f32 * 0.4)) >= 0.0 && !self.n.soft(k, at(i as f32 * 0.4))) {
                 continue;
             }
-            self.put(k + COST, best as usize, Came { from, at: k as u16, how: LEAP + a as i8 });
+            self.put(k + cost, best as usize, Came { from, at: k as u16, how: LEAP + a as i8 });
         }
     }
     /// Into a mouth that is near, and on from the other one

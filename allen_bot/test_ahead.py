@@ -98,3 +98,17 @@ def test_a_bot_is_told_these_ways(monkeypatch, tmp_path):
         if s.done: break
     g = b._nav.goals; assert len(seen) >= t // 2 and np.isfinite(g.next).all() and g.ok[0, G.CENTER] and np.isfinite(g.dist).all()
     e, mi = info("maze"); b.on_round_start(mi); assert b._ahead is None and b._nav.goals.ahead is None
+
+
+def test_the_arrow_never_leads_over_the_edge():
+    """The arrow to the enemy and the way to his disc do not say that he would have to dash: where the quickest way is a dash over a drop they show the way on foot (turnstile: a net walked off the ledge along such an arrow)"""
+    m = Map("turnstile"); w = m.ahead; F = m.mi["floor_shapes"]; rng = np.random.default_rng(4); P = w.points[0]; told = 0
+    from allen_bot.nav import _inside_shape
+    def dry(p): return any(_inside_shape(np.array([p[0] + a]), np.array([p[1] + b]), f)[0] for f in F for a, b in ((0, 0), (.45, 0), (-.45, 0), (0, .45), (0, -.45)))
+    for n in range(30):
+        m.start(700 + n); w.see(m.env.get_map_state(m.mi))
+        for me in P[rng.choice(len(P), 6, replace=False)]:
+            q = P[rng.choice(len(P), 4, replace=False)]; quick = w.ways(me, q); far, go, _ = w.on_foot(me, q); told += sum(r[3] for r in quick)
+            assert all(dry(me + (g - me) * t) for g in go for t in (.25, .5, .75, 1)), (me, go)
+            assert all(abs(f / 7.5 - r[0]) < 10 for f, r in zip(far, quick) if np.isfinite(r[0]))
+    assert told > 7  # there are such places
