@@ -9,10 +9,10 @@ from pathlib import Path
 
 import numpy as np
 
-WEAPONS = ("slash", "direct", "bounce", "recall", "map")
+WEAPONS = ("slash", "direct", "bounce", "recall", "map", "squish")  # squish (row 227, Allen: "a new kill type [...] killing somebody by squishing them"): by a wall of a switch he hit, a "map" kill until 2027-01-02
 # Row 217 (Allen, 2027-01-01: "one for killing on boomerangs coming back, and then one for actually recalling and controlling that"): a kill with the boomerang on its way back is a "recall" if the
 # button pulled it, as box_recall_* pays, else a "return". Who kills most with those two together is a recaller if he calls in at least CALLED % of all his kills: the league had 18 to 31% or under 9%
-KINDS = ("slash", "direct", "bounce", "recall", "return", "map")
+KINDS = ("slash", "direct", "bounce", "recall", "return", "map", "squish")
 CALLED = (15.0, 5.0)  # and how far across it has to be to count as another style, as LINES
 FOES = tuple(f"past:~/.bfu/league/{n}.pt" for n in ("PC_s55", "ALW_1", "SA_118", "GP_far"))  # the first one is the one of league.toml
 MAPS = "rooms,maze,enclosed,square,temple,pinball"
@@ -178,7 +178,7 @@ def main() -> None:
     parent = R[nets[0]]
     kids = {n: R[n] for n in nets[1:]}
     best = pick(parent, kids)
-    print(f"{'net':24s} {'wins':>5s}  {'box':26s} slash direct bounce recall (button) map | dashes close wall | rounds | box against {Path(foes[0]).stem} alone")
+    print(f"{'net':24s} {'wins':>5s}  {'box':26s} slash direct bounce recall (button) map squish | dashes close wall | rounds | box against {Path(foes[0]).stem} alone")
     for n, r in R.items():
         gone = lost(parent, r) if n in kids else []
         name = f"{Path(n).parent.name}/{Path(n).stem}"[-24:]

@@ -40,9 +40,9 @@ USE_AT, USE_MIN = 1_000_000, 0.003  # share of movement choices that change when
 LOCK_MAX = 0.75  # D195: decisions in which the stick does nothing because of his own dash or slash. Good nets .45 to .62 at 1M, the ones with the wrong walking pay .80 to .89
 DROP_WARN, DROP_STOP, DROP_FROM = 0.04, 0.05, 5  # win rate below the run's best 1M; stop only from this many M on
 OLD_INPUTS = {"--path-feats", "--grid-feats", "--oob-feats"}  # in every net since D58, proven long ago
-PUT_RIGHT = ("--true-inputs", "--rel-inputs", "--ready-inputs", "--fight-inputs", "--kill-input", "--seat-input", "--shield-input", "--push-input", "--edge-input", "--map-input", "--dash-clock", "--map-truth", "--disc-way", "--body-route", "--portal-foe", "--opp-style")  # no group of their own that could be blanked: they put numbers right that are there anyway, or were judged in a test of their own
+PUT_RIGHT = ("--true-inputs", "--rel-inputs", "--ready-inputs", "--fight-inputs", "--kill-input", "--seat-input", "--shield-input", "--push-input", "--edge-input", "--map-input", "--change-input", "--dash-clock", "--map-truth", "--disc-way", "--body-route", "--portal-foe", "--opp-style")  # no group of their own that could be blanked: they put numbers right that are there anyway, or were judged in a test of their own
 GROUPS = {"--recall-feats": "button", "--dash-ahead": "dashes", "--nav-input": "way"}  # new-input flag -> the group that has to be used (see input_use)
-ONLY_SAID = {"--map-input": "index"}  # measured the same way and written down, but a net that does without is not stopped (D308: "it cannot hurt")
+ONLY_SAID = {"--map-input": "index", "--change-input": "change"}  # measured the same way and written down, but a net that does without is not stopped (D308: "it cannot hurt")
 
 # What each opponent is in the pool for: (what is measured, at least this much). A new scripted one has to be added here.
 ROLES = {
@@ -184,11 +184,11 @@ def _duel(net: str, opp, N: int, seed: int = 9, early: bool = True, flip: float 
     each: opp is a list, and each of them gets this many matches, which are its own to the end."""
     import torch
     from allen_bot.env import AllenVecEnv
-    from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_seat, ckpt_has_clock, ckpt_has_shield, ckpt_has_push, ckpt_has_edge, ckpt_has_nav, ckpt_has_index, ckpt_has_map, ckpt_has_way, ckpt_has_route, ckpt_has_foe, ckpt_has_ready, ckpt_has_true, ckpt_memory
+    from allen_bot.policy import AllenPolicy, ckpt_has_rec, ckpt_has_menu, ckpt_has_toggle, ckpt_has_kill, ckpt_has_dash, ckpt_has_goals, ckpt_has_fight, ckpt_has_seat, ckpt_has_clock, ckpt_has_shield, ckpt_has_push, ckpt_has_edge, ckpt_has_nav, ckpt_has_index, ckpt_has_change, ckpt_has_map, ckpt_has_way, ckpt_has_route, ckpt_has_foe, ckpt_has_ready, ckpt_has_true, ckpt_memory
     from allen_bot.snapshot import SnapshotPool, pool_member
     sd = torch.load(net, map_location="cpu", weights_only=True)
     env = AllenVecEnv(num_envs=N, learner_seats=1, active_players=2, seed=seed, obs_version=2, frame_skip=2, oob_feats=True, grid_feats=True,
-                      path_feats=True, round_end_early=early, seat_flip=flip, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), seat_input=ckpt_has_seat(sd), dash_clock=ckpt_has_clock(sd), shield_input=ckpt_has_shield(sd), push_input=ckpt_has_push(sd), edge_input=ckpt_has_edge(sd), nav_input=ckpt_has_nav(sd), map_input=ckpt_has_index(sd), map_truth=ckpt_has_map(sd), disc_way=ckpt_has_way(sd), body_route=ckpt_has_route(sd), portal_foe=ckpt_has_foe(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
+                      path_feats=True, round_end_early=early, seat_flip=flip, memory=ckpt_memory(sd), recall_feats=ckpt_has_rec(sd), throw_toggle=ckpt_has_toggle(sd), menu=ckpt_has_menu(sd), true_inputs=ckpt_has_true(sd), ready_inputs=ckpt_has_ready(sd), kill_input=ckpt_has_kill(sd), fight_inputs=ckpt_has_fight(sd), seat_input=ckpt_has_seat(sd), dash_clock=ckpt_has_clock(sd), shield_input=ckpt_has_shield(sd), push_input=ckpt_has_push(sd), edge_input=ckpt_has_edge(sd), nav_input=ckpt_has_nav(sd), map_input=ckpt_has_index(sd), change_input=ckpt_has_change(sd), map_truth=ckpt_has_map(sd), disc_way=ckpt_has_way(sd), body_route=ckpt_has_route(sd), portal_foe=ckpt_has_foe(sd), dash_ahead=ckpt_has_dash(sd), goals=ckpt_has_goals(sd))
     env.shaping_scale = 0.0
     p = AllenPolicy.from_checkpoint(sd, obs_dim=env.obs_dim, device="cpu", actor_only=True).eval()
     p.set_options(press_min=0.0)
@@ -245,7 +245,7 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
     env, p = _duel(net, opp, N)
     from allen_bot.recall import DASH_W, REC_ME, REC_W
     group = (GROUPS | ONLY_SAID)[flag]
-    if group not in ("button", "dashes", "way", "index") or not env.obs_dim > REC_W:
+    if group not in ("button", "dashes", "way", "index", "change") or not env.obs_dim > REC_W:
         raise RuntimeError(f"no blanking rule for {flag}")
     from allen_bot.recall import split_rec
     if not split_rec(env.obs_dim)[1]:
@@ -260,6 +260,9 @@ def input_use(net: str, flag: str, opp: str = "mickbot", N: int = 48, steps: int
     if group == "index":  # D308
         from allen_bot.mapindex import INDEX_AT, INDEX_W
         i, j = INDEX_AT, INDEX_AT + INDEX_W
+    if group == "change":  # row 228
+        from allen_bot.mapchange import CHANGE_AT, CHANGE_W
+        i, j = CHANGE_AT, CHANGE_AT + CHANGE_W
 
     def each(t, o, P, run):
         if t % 5 == 0:
@@ -404,7 +407,7 @@ NOT_THE_GAME = {"ALLEN_QUEUE", "ALLEN_QUEUE_DIR", "ALLEN_QUEUE_SLOTS", "ALLEN_QU
 SWITCHES = {"--true-inputs": "true_inputs", "--ready-inputs": "ready_inputs", "--kill-input": "kill_input", "--fight-inputs": "fight_inputs", "--seat-input": "seat_input", "--dash-clock": "dash_clock",
             "--map-truth": "map_truth", "--disc-way": "disc_way", "--body-route": "body_route", "--portal-foe": "portal_foe", "--shield-input": "shield_input", "--push-input": "push_input", "--stick-lock": "lock", "--no-slash": "no_slash", "--hold": "keep"}  # those that need no weights of their own
 WITH_MENU = ("--stick-lock", "--no-slash", "--hold", "--push-input")  # of these, the ones a net without the menu refuses
-SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--edge-input": "edge", "--nav-input": "nav", "--map-input": "index", "--own-router": "router", "--opp-label": "label", "--input-scales": "scale"}
+SHAPES = {"--menu": "menu", "--rel-inputs": "rel", "--aim-lock": "aim", "--two-step": "two_step", "--dash-ahead": "dash", "--goals": "goals", "--throw-toggle": "toggle", "--trunk-norm": "norm", "--edge-input": "edge", "--nav-input": "nav", "--map-input": "index", "--change-input": "change", "--own-router": "router", "--opp-label": "label", "--input-scales": "scale"}
 NUMBERS = {"--lstm": "lstm", "--attn": "attn", "--router-lstm": "router_lstm", "--style-heads": "style"}
 
 

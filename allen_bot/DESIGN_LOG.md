@@ -7459,6 +7459,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | 100M | 81.5 | 92.3, 75.4, 76.7 | 62.5 | 72.0 | +6.7 |
 | 150M | 83.1 | 91.7, 74.4, 83.1 | 65.1 | 74.1 | +8.8 |
 | 200M | 84.9 | 91.7, 80.0, 82.9 | 67.3 | 76.1 | +10.8 |
+| 250M | 78.5 | 82.5, 71.0, 82.1 | 66.1 | 72.3 | +7.0 |
 
 60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
 80M: both looks are up, +4.5 and +5.7. The mark is judged at 250 and 300M, not here. What it cannot tell yet: how much comes from the length and how much from training on the main three maps alone; SAME3 of plan `split` shows that.
@@ -7853,3 +7854,23 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 **2. Walls near a ray** (both machines, `allen_path.rs`, `Index`). Our maps have up to 636 lines and 626 corner circles, and every ray asked each of them: 17% of a worker's time on the laptop. Now four small tables per map say which can touch the box of the ray, a bit each. Gates that move are always asked; whoever looks as far as where broken pots are parked asks everybody. One ray: .6-1.1 -> .12-.44 us. `ALLEN_WALL_INDEX=0` switches it off.
 **What it brings**, one worker with 64 matches, new and old in turns beside running trainings: laptop, opponents mixed as in gen3lap (flag4x in place of L300_12): 23.2, 21.3 instead of 26.1, 27.4 ms a decision, 17% less. PC, a Gen 2 bot: the worker's own work without the nets (there the card does them) 17.3 instead of 19.5 ms, 11% less. A whole training was not timed yet.
 **Same play:** the fingerprint of whole rollouts is equal with the index on and off and for the build before, on both machines; on the laptop the new kernel's equals that of our plain loop (Accelerate's was another one by rounding). 108,000 rays on all ten maps, with gates moved, pots broken, from outside of the map and without end, meet what numpy says (test_fastpath.py); every kind of net and batch size gives the bits of the plain loop, also from several threads (test_fastnet.py).
+
+## D319 (2027-01-01): Squished by a wall is a kill of its own, and every bot is told that the walls are moving
+**Allen** (row 227): "Can we add a new kill type called like map hazard or something? [...] on maze where you have switches, and it gets a huge bonus if it kills somebody by squishing them [...] should we merge this as part of the bot that pushes people off the map? Or should it be separate?" And (row 228): "I think we should have some feature that tells it, hey, the map is changing right now."
+
+**1. Separate.** Merged is what there was: `box_map_*` paid for squishes all along, and the 11 map killers make 0 to 20% of their Maze kills that way. Over 43,842 Maze rounds of saved exams (the game's own cause, `probes/causes.py`) 3.1% of all deaths are squishes, 20% of our deaths against Ammar's bot. Nothing moves on Rooms and Enclosed.
+- The simulator counts it (`get_tick_extra`, column 7: own deaths by a wall). The kill belongs to whoever hit the switch (1.5 s).
+- New pay `box_squish_{far,close}_{open,wall}`; a squish is no `box_map_*` kill any more, in pay and in count alike (`boxes.py`, the page's seventh column). A map killer's share on Maze drops by what it squished. `vary` still has the two together.
+
+**2. One new input, `--change-input`** (`mapchange.py`), for every bot from here on (standard.py): the map is changing (0 or 1), and how long still until all walls stand. In the first .2 s after a hit nothing moves, and the only sign was a switch that cools down on the map picture.
+- Left out on Allen's word: "a slash now hits a switch", a list of switches and walls, who would be squished. The bot has its place, the map's number and the map picture to learn that from.
+- It is the same number in training, for pool opponents, in the quick exam and in a match (`test_mapchange.py`): against the walls themselves on Maze, Square and Island, also when a second switch turns them round on the way. Older nets are taught it and play move for move as before. Walls that slide only.
+- Nobody knows yet what it is worth; the watch writes down at 1M how many walks change when it is blanked. On Rooms and Enclosed it is always 0.
+
+**3. Plan `squish`.** Allen: "let's actually train it for 40 million steps each. We should, though, make sure that the bots are actually learning from squishing, or like to squish."
+- **The count came first and changed the plan** (`probes/squishes.py`, Maze, four foes, the kill only if this bot set the wall off). Squished per 100 rounds: EDGE_1 .8 (126 rounds), G2_MFCO .7, flag2g .5, RW_36 .4, and 0 for G2_WS_pat (700 rounds), MFCW, MMCO2, GP_far. Pay that comes this seldom teaches little (D298).
+- The saved exams had named G2_WS_pat as the best (6.6%). Wrong reading: there a squish counts for the winner whoever hit the switch. It hits .02 switches a round.
+- **Where it kills** (`probes/squishmap.py`): only a place in the strip the wall comes to stand in, about half a unit wide and four long, .3 s after the hit. So the skill is: hit the switch as he comes through the doorway.
+- **Starts at a doorway:** `maze~1` to `maze~3` in ARENAS are the same map, one player in front of the switch and the other at the doorway, up to 1.5 off; a coin says who is who. From there, squished per 100 rounds: EDGE_1 3.8 +- 1.1, RW_36 1.8 +- .5, flag2g .9, MFCW .7. Half of the training rounds begin so, the other half as in a match.
+- Two bots, from EDGE_1 and RW_36, 40M on Maze, a squish pays 3, any kill .1. Recipe of Gen 2.
+- **Marks, before the run.** Counted on plain Maze from the normal spawns at 5, 10, 20 and 40M beside the parent. Learned on purpose = at least 3 of 100 rounds AND 3 times the parent's, and of the switches it hits at least twice the parent's share squish him (more hits alone is luck, not aim). Neither bot there at 20M: both end, and the next try tells them that a hit now would squish him. Wins do not matter here.

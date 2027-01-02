@@ -49,7 +49,7 @@ def numbers_on(maps: str, n: int) -> list[int]:
 
 
 UNIT = int(os.environ.get("ALLEN_EXAM_UNIT", "8"))  # Mac: rows from which on the nets' dense layers use Apple's matrix unit, where it gives the same bits; 0: never
-PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "map_input", "portal_foe", "style_gate.weight")]
+PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "map_input", "change_input", "portal_foe", "style_gate.weight")]
 F32 = np.float32
 
 
@@ -290,12 +290,12 @@ class Seats:
         cdf = np.cumsum(np.exp(z - z.max(-1, keepdims=True)), -1)
         return np.where(self.greedy[r], z.argmax(-1), np.minimum((cdf <= (self.dice[r, self.at[r], k] * cdf[:, -1])[:, None]).sum(-1), z.shape[1] - 1))
 
-    def decide(self, r: np.ndarray, ai: np.ndarray, raw: np.ndarray, mw, sw, pb, shields: np.ndarray | None = None) -> None:
-        """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb, who has a shield (R, 6) -> self.seq, their buttons for the next two ticks."""
+    def decide(self, r: np.ndarray, ai: np.ndarray, raw: np.ndarray, mw, sw, pb, shields: np.ndarray | None = None, moving: np.ndarray | None = None) -> None:
+        """Rows r (R,) play, each on map ai (R,), sees raw (R, 277), gates mw, switches sw, broken pots pb, who has a shield (R, 6), how long the walls still move (R,) -> self.seq, their buttons for the next two ticks."""
         from allen_bot.features import adapt_obs_277, oob_side_277, put_seat, put_shield
         from allen_bot.submission_v2 import DIRS, NVEC, V2_ENEMY_OFF, decode_menu, holding, walk_on
         order = np.argsort(self.kind[r], kind="stable")  # the rows of a net next to each other, and the nets of a team: then each gets its piece without a copy
-        r, ai, raw, mw, sw, pb, shields = (None if x is None else x[order] for x in (r, ai, raw, mw, sw, pb, shields))
+        r, ai, raw, mw, sw, pb, shields, moving = (None if x is None else x[order] for x in (r, ai, raw, mw, sw, pb, shields, moving))
         W, n, raw = self.world, self.n, np.nan_to_num(raw)
         seen = adapt_obs_277(raw)
 
@@ -308,7 +308,7 @@ class Seats:
         if self.fresh.any() and not self.old:
             self.rec.reset(self.fresh)
         a = full(ai)
-        map_truth, dash_clock, disc_way, seat_input, push_input, edge_input, shield_input, body_route, nav_input, map_input, portal_foe, style_gate, dash, goes = self.has[:, r]
+        map_truth, dash_clock, disc_way, seat_input, push_input, edge_input, shield_input, body_route, nav_input, map_input, change_input, portal_foe, style_gate, dash, goes = self.has[:, r]
         mapped = map_truth  # D243
         if mapped.any():
             from allen_bot.maptruth import RAYS, MapTruth, put_edge
@@ -351,6 +351,10 @@ class Seats:
             from allen_bot.mapindex import INDEX_AT, INDEX_W, index_rows
             self.index = index_rows(W.info) if self.index is None else self.index
             feat[r[told], INDEX_AT:INDEX_AT + INDEX_W] = self.index[ai[told]]
+        told = change_input
+        if told.any():
+            from allen_bot.mapchange import put_change
+            feat[r[told]] = put_change(feat[r[told]], moving[told])
         told = shield_input
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
@@ -581,7 +585,8 @@ class Table:
                     continue
                 i, seat, row = np.array(at).T
                 if t % 2 == 0:
-                    hall.decide(row, ai[i], obs[i, seat], mw[i], sw[i], pb[i], None if self.shield is None else np.array([slots[j].env._sim.get_shields() for j in i]))
+                    hall.decide(row, ai[i], obs[i, seat], mw[i], sw[i], pb[i], None if self.shield is None else np.array([slots[j].env._sim.get_shields() for j in i]),
+                                np.array([slots[j].env._sim.get_map_moving() for j in i], F32) if hall.has[PARTS.index("actor_enc.change_input")].any() else None)
                 act[i, seat] = hall.seq[t % 2, row]
             if self.rust is not None:
                 on = np.zeros((n, NUM_PLAYERS), bool)

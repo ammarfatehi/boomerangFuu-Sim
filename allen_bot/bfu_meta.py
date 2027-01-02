@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 GAME = "http://localhost:8765/?mode=playtest&bot="
-WEAPONS = {"slash": "Slash", "direct": "Throw", "bounce": "Bounced throw", "recall": "Calls it back", "return": "Comes back by itself", "map": "The map"}  # what most of its kills are made with
+WEAPONS = {"slash": "Slash", "direct": "Throw", "bounce": "Bounced throw", "recall": "Calls it back", "return": "Comes back by itself", "map": "The map", "squish": "Squished by a wall"}  # what most of its kills are made with
 ROWS = {"few far": ("Few dashes", "from afar"), "few close": ("Few dashes", "up close"), "many far": ("Many dashes", "from afar"), "many close": ("Many dashes", "up close")}
 STRONG, HEALTHY, FIRST = 45, 65, 4  # % against PC_s55 from which a style counts as covered (D246), % against the three friends from which a flagship is healthy (D288), bots a box shows before "more"
 CSS = """main:has(#meta-tab:not([hidden])){max-width:1360px}nav{display:flex;gap:22px;margin-bottom:10px}nav a{font-size:22px;font-weight:650;color:var(--dim);text-decoration:none;padding-bottom:4px;border-bottom:3px solid transparent}nav a.on{color:var(--ink);border-color:var(--go)}
@@ -22,7 +22,7 @@ a.b:focus-visible,a.fl:focus-visible,.seg button:focus-visible,.more:focus-visib
 .flags{display:grid;grid-template-columns:repeat(6,1fr);gap:12px}@media(max-width:1000px){.flags{grid-template-columns:repeat(3,1fr)}}@media(max-width:560px){.flags{grid-template-columns:repeat(2,1fr)}}
 .fl{display:block;color:var(--ink);text-decoration:none;background:color-mix(in srgb,var(--c) 11%,var(--card));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-radius:14px;padding:14px 16px;transition:transform .12s,border-color .12s}a.fl:hover{transform:translateY(-2px);border-color:var(--c)}.fl b{display:block;font-size:30px;line-height:1.1;color:var(--c);font-variant-numeric:tabular-nums}.fl span{display:block;font-size:14px;font-weight:600;margin-top:6px}
 .old{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.old .b{background:var(--card);border:1px solid var(--line)}
-#grid{display:grid;grid-template-columns:104px repeat(6,minmax(168px,1fr));gap:12px;min-width:1190px}.col{font-weight:650;font-size:15px;padding:0 4px}.row{font-weight:650;font-size:15px;align-self:center}.row small{display:block;font-weight:400;font-size:13px;color:var(--dim)}
+#grid{display:grid;grid-template-columns:104px repeat(7,minmax(168px,1fr));gap:12px;min-width:1370px}.col{font-weight:650;font-size:15px;padding:0 4px}.row{font-weight:650;font-size:15px;align-self:center}.row small{display:block;font-weight:400;font-size:13px;color:var(--dim)}
 .cell{background:color-mix(in srgb,var(--c) 11%,var(--card));border:1px solid color-mix(in srgb,var(--c) 45%,transparent);border-radius:14px;padding:12px 8px 8px;min-height:104px}.cell.no{background:none;border-style:dashed;border-color:var(--line)}
 .st{display:flex;justify-content:space-between;font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--c);padding:0 8px 6px}.st em{font-style:normal;font-weight:500;color:var(--dim)}
 .b{display:flex;gap:6px;align-items:baseline;padding:4px 8px;border-radius:8px;font-size:14px;font-weight:550;color:var(--ink);text-decoration:none;white-space:nowrap}a.b:hover{background:color-mix(in srgb,var(--go) 22%,transparent)}span.b{color:var(--dim)}.b i{font-style:normal;font-weight:650;color:var(--c);margin-left:auto;font-variant-numeric:tabular-nums}.b small{font-weight:400;font-size:12px;color:var(--dim)}

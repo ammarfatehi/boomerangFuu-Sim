@@ -666,6 +666,7 @@ def main() -> None:
     ap.add_argument("--fight-inputs", action="store_true", help="D153, with --true-inputs: stun clocks, can he slash now, clear line, how long I have to react to his slash")
     ap.add_argument("--nav-input", action="store_true", help="D286, with --true-inputs --menu: which way the navigator leads, to the place the auto router names (navigator.py; --init: widen.py nav)")
     ap.add_argument("--map-input", action="store_true", help="D308, with --true-inputs --menu: which map this is (mapindex.py; --init: widen.py index)")
+    ap.add_argument("--change-input", action="store_true", help="row 228, with --true-inputs --menu: a switch was hit, the walls are moving (mapchange.py; --init: widen.py change)")
     ap.add_argument("--nav-pay", type=float, default=0.0, help="D286, with --nav-input: weight of the pay for walking there next to the normalised advantage (as --goal-pay)")
     ap.add_argument("--edge-input", action="store_true", help="D264, with --true-inputs --menu: where each of the 8 dashes lands and how near a drop it comes (--init: widen.py edge)")
     ap.add_argument("--push-input", action="store_true", help="D262, with --true-inputs --menu: who is thrown into water or over the border if we clash (--init: widen.py push)")
@@ -874,6 +875,7 @@ def main() -> None:
         edge_input=args.edge_input,
         nav_input=args.nav_input,
         map_input=args.map_input,
+        change_input=args.change_input,
         shield_prob=args.shield_rounds,
         dash_ahead=args.dash_ahead,
         goals=args.goals,
@@ -1015,6 +1017,11 @@ def main() -> None:
     if args.map_input and (args.no_history or not (args.true_inputs and args.menu)):
         raise SystemExit("--map-input needs --true-inputs and --menu and does not go with --no-history")
     arch["index"] = args.map_input
+    if args.init and bool(arch.get("change")) != args.change_input:
+        raise SystemExit("--change-input: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt change)")
+    if args.change_input and (args.no_history or not (args.true_inputs and args.menu)):
+        raise SystemExit("--change-input needs --true-inputs and --menu and does not go with --no-history")
+    arch["change"] = args.change_input
     if args.init and bool(arch.get("dash")) != args.dash_ahead:
         raise SystemExit("--dash-ahead: the --init net was trained the other way")
     arch["dash"] = args.dash_ahead
