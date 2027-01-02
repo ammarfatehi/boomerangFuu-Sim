@@ -7618,7 +7618,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | - nobody takes it; it lies for; rounds won | 38%; 21 s; 50% | 48%; 25 s; 55% |
 - **What it can be worth** (ANALYSIS, rough: as if every lost race became a won one, and nothing else differed): 2 to 3.5 points.
 - **Proposed:** "my disc" becomes the nearest boomerang he may take, his own or nobody's on the ground. First without training on flag4x and flag3g (is it picked up more often?), then a training with two seeds an arm.
-**Allen: "Yes"** (19:20). Built: `goals.TAKE`, in numpy and in Rust; `ALLEN_LOOSE=0` is the old way, for comparing.
+**Allen: "Yes"** (Jan 1, about 17:00 PC time). Built: `goals.TAKE`, in numpy and in Rust; `ALLEN_LOOSE=0` is the old way, for comparing.
 **Marks, before any count with it:**
 1. *Without training,* flag4x and flag3g against PC_s55, SA_118, SK_118 and main2 (none of them has a router, so only our side changes), the same seeds, old and new: of all boomerangs knocked out of a hand we take at least 1.5 times the share, with both, and neither wins 3 points less. If they are not taken more often, look at how often the router sends him there: under half of the time, and the router has to be taught, not the bot.
 2. *With training,* 5M from flag4x, two seeds with and two without, each arm played with its own setting, `bfu judge`: better, it stays. Cannot tell: it stays if mark 1 holds, as it is the game's own rule. Worse: out.
