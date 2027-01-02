@@ -1,5 +1,5 @@
 name  = "portal"
-where = "pc"
+where = "laptop"
 title = "Know the way through the portal"
 about = "On Maze our bots did not know the portal is a short cut: their arrow pointed the long way round. Does our best bot win more when its ways go through it?"
 why   = "D318, IDEAS row 226. Both arms see what lies past the portal on the map picture (ALLEN_PORTAL_MAP). From the finished 4x flagship, each arm trained and played with its own setting"
