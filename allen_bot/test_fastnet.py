@@ -14,6 +14,7 @@ from allen_bot.recall import DASH_W, GOAL_W, REC_W
 
 pytestmark = pytest.mark.skipif(not fastnet.available(), reason="simulator without AllenNet")
 FULL, OLD = F.TOTAL_FEAT_DIM_PATH + REC_W, F.TOTAL_FEAT_DIM_PATH
+unit = lambda: getattr(__import__("bfu_sim._sim_core", fromlist=["AllenNet"]).AllenNet, "unit", bool)()  # Speed 45: our own programs on Apple's matrix unit
 KINDS = {"recipe": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128)), "aim": (FULL, dict(menu=True, rel=True, true=True, lock=True, aim=True, lstm=128)),
          "res": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128, res=2)), "res_wide": (FULL, dict(menu=True, rel=True, true=True, lock=True, lstm=128, hidden=768, res=1)),
          "two_step": (FULL, dict(menu=True, rel=True, lock=True, two_step=True, keep=True, lstm=128)), "old": (OLD, {}), "wide": (OLD, dict(hidden=512, emb=128, self_w=256, depth=3)),
@@ -152,7 +153,7 @@ def test_the_matrix_unit_says_the_same(kind, monkeypatch):
     a = fastnet.attach(net(kind)).fast.run(x, s)
     for u, v in zip([*a[0], a[1]], [*b[0], b[1]]):
         assert (u - v).abs().max() < 2e-5 * max(1.0, float(u.abs().max()))
-    assert any(not torch.equal(u, v) for u, v in zip(a[0], b[0]))  # it really was in use
+    assert any(not torch.equal(u, v) for u, v in zip(a[0], b[0])) != unit()  # it really was in use; used directly (Speed 45) it has our own bits
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple's matrix unit")
@@ -180,7 +181,8 @@ def test_the_matrix_unit_with_our_own_bits(kind, monkeypatch):
         a, b, c = (f.run(x[:n], s[:, :n]) for f in (own, same, any_))
         assert all(torch.equal(u, v) for u, v in zip([*a[0], a[1]], [*b[0], b[1]])), n
         other += any(not torch.equal(u, v) for u, v in zip(a[0], c[0]))
-    assert other  # without that care some of them round in another way
+        assert not (unit() and other), n
+    assert other or unit()  # without that care some of them round in another way
 
 
 @pytest.mark.parametrize("n", [1, 2, 3, 5, 6, 7, 13])
@@ -225,3 +227,31 @@ def test_wrong_sizes_are_refused():
         p.fast.core.run(np.zeros((2, 100), np.float32), np.zeros((2, p.fast.n_extra), np.float32), np.zeros((2, 2, 128), np.float32))
     with pytest.raises(ValueError):
         p.fast.run(rows(2, FULL), None)
+
+
+@pytest.mark.skipif(not unit(), reason="a Mac with SME2")
+@pytest.mark.parametrize("kind", ["wide", "router_all"])
+def test_our_own_programs_on_the_matrix_unit(kind, monkeypatch):
+    """Speed 45: every batch size gives the bits of the plain loop, whatever the widths, and also from threads that have not used the unit before."""
+    from concurrent.futures import ThreadPoolExecutor
+    d, kw = KINDS[kind]
+    monkeypatch.setattr(fastnet, "BLAS", 0)
+    own = fastnet.attach(net(kind)).fast
+    monkeypatch.setattr(fastnet, "BLAS", 8)
+    p = net(kind)
+    w = p.lstm + (p.actor_enc.router.lstm if p.router else 0)
+    jobs = [(n, rows(n, d, n), torch.randn(2, n, w) if w else None, fastnet.attach(net(kind)).fast) for n in (1, 2, 5, 15, 16, 17, 33, 130)]
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda j: j[3].run(j[1], j[2]), jobs))
+    for (n, x, s, _), b in zip(jobs, got):
+        a = own.run(x, s)
+        assert all(torch.equal(u, v) for u, v in zip([*a[0], *([] if a[1] is None else [a[1]])], [*b[0], *([] if b[1] is None else [b[1]])])), n
+
+
+@pytest.mark.skipif(not unit() or "ALLEN_SME" in __import__("os").environ, reason="a Mac with SME2")
+def test_older_macs():
+    """Without the unit (ALLEN_SME=0) Accelerate does the big batches as before."""
+    import os
+    import subprocess
+    r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", __file__, "-k", "matrix_unit_says or own_bits"], env={**os.environ, "ALLEN_SME": "0", "BFU_PART": "0/1"}, capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and "...." in r.stdout, r.stdout[-2000:] + r.stderr[-500:]

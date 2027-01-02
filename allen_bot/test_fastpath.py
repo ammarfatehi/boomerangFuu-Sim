@@ -148,3 +148,29 @@ def test_sequences_are_cut_as_before():
         assert np.array_equal(c["who"][:k], [i for i, _ in ids]) and np.array_equal(c["early"][:k], [b < 0 for _, b in ids])
         assert np.array_equal(c["seat"], seats[c["who"]]) and np.array_equal(c["pos"], W + np.arange(T)[:, None] - start[seq])
         assert np.array_equal(c["at"][:, :k], np.minimum(start[None] + np.arange(W + T)[:, None], W + T - 1))
+
+
+def test_who_is_near_a_ray_is_looked_up(monkeypatch):
+    """Speed 45: with the index of the walls every ray meets what numpy says, on all maps, with gates elsewhere and pots broken, and also from outside of the map or without end."""
+    monkeypatch.setenv("ALLEN_ARENAS", ALL)
+    from allen_bot.env import AllenVecEnv
+    from allen_bot.livemap import LiveMap
+    infos = AllenVecEnv(num_envs=2, learner_seats=2, active_players=2, seed=1, true_inputs=True, menu=True, oob_feats=True, path_feats=True, grid_feats=True, recall_feats=True, opp_mix=(1, 0, 0)).arena_infos
+    A, g, f = len(infos), np.random.default_rng(5), np.float32
+    M = 6 * A
+    a, b = LiveMap(infos, M), fastpath.attach(LiveMap(infos, M))
+    assert a.n_mw and a.n_pr and b.fast is not None and hasattr(b.fast.core, "index")
+    hits = 0
+    for turn in range(4):
+        ai = g.integers(0, A, M)
+        mw = a.home[ai] + g.normal(0, 3, (M, a.n_mw, 2)).astype(f) * (turn > 0)
+        pb = (g.random((M, a.n_pr)) < 0.4 * (turn > 1)).astype(f)
+        a.sync(ai, mw, pb), b.sync(ai, mw, pb)
+        for radius in (0.0, 0.3, 0.48):
+            for far in (0.3, 2.0, 9.0, 60.0, 3e8, np.inf):
+                K, t = 1500, g.random(1500) * 2 * np.pi
+                q = (g.integers(0, M, K), g.uniform(-20, 20, K).astype(f), g.uniform(-14, 14, K).astype(f), np.cos(t).astype(f), np.sin(t).astype(f), np.full(K, far, f))
+                with np.errstate(all="ignore"):
+                    x, y = a.cast(*q, radius), b.cast(*q, radius)
+                same(tuple(x), tuple(y), f"radius {radius}, reach {far}"); hits += int(x[0].sum())
+    assert hits > 20_000

@@ -36,6 +36,9 @@ class Fast:
                               [bool(x) for x in live.has_portal], float(live.thick), [None if f is None else (float(f[0]), float(f[1]), f[2], f[3]) for f in live.floors])
         if hasattr(self.core, "real"):
             self.core.real(live.real)
+        if hasattr(self.core, "index") and os.environ.get("ALLEN_WALL_INDEX") != "0":  # Speed 45: who is near a ray is looked up
+            gate = lambda obj: (obj > 0) & (obj <= live.n_mw)  # what sync moves about; pots stand where they are or are gone
+            self.core.index(live.tmpl.seg_aabb, live.tmpl.cir_c, live.tmpl.cir_r, gate(live.sobj), gate(live.cobj))
         self.falls, self._edge = hasattr(_sim_core, "AllenEdge"), None  # the inputs about falling (pushes.py, edges.py)
         self.sync = None  # Speed 33: LiveMap.sync
         if hasattr(_sim_core, "AllenSync") and look():

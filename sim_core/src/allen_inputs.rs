@@ -1591,7 +1591,7 @@ impl AllenInputs {
                 let ((maps, s), (_, c)) = (shape("seg_len")?, shape("cir_r")?);
                 Some(Still {
                     s, c, f: v.try_into().unwrap(), b: [list::<bool>(d, "seg_inter")?, list::<bool>(d, "cir_inter")?], ai: (0..maps as i64).collect(),
-                    map: Fixed { portal: vec![], n_portal: 0, has_portal: vec![false; maps], thick: 0.0, floors: (0..maps).map(|_| None).collect(), real: vec![] },
+                    map: Fixed { portal: vec![], n_portal: 0, has_portal: vec![false; maps], thick: 0.0, floors: (0..maps).map(|_| None).collect(), real: vec![], index: vec![] },
                 })
             }
         };

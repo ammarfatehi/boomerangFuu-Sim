@@ -182,28 +182,21 @@ pub(crate) struct Nearby {
 impl Nearby {
     /// Everything within `far` of p to each side. `far` has to cover the way, the body and the padding of a cast.
     pub(crate) fn take(&mut self, w: &Walls, row: usize, p: V2, far: f32) {
-        let real = if w.cut { (w.s, w.c) } else { w.map.real.get(w.ai[row] as usize).copied().unwrap_or((w.s, w.c)) };
-        let (x0, x1, y0, y1) = (p[0] - far, p[0] + far, p[1] - far, p[1] + far);
+        let me = [p[0] - far, p[0] + far, p[1] - far, p[1] + far];
         self.seg.iter_mut().for_each(|v| v.clear());
         self.seg_inter.clear();
-        for i in row * w.s..row * w.s + real.0 {
-            let q = &w.aabb[4 * i..4 * i + 4];
-            if (q[1] >= x0) & (q[0] <= x1) & (q[3] >= y0) & (q[2] <= y1) {
-                for (v, x) in self.seg.iter_mut().zip([&w.seg_a[2 * i..2 * i + 2], &w.seg_dir[2 * i..2 * i + 2], &w.seg_len[i..i + 1], &w.seg_n[2 * i..2 * i + 2], q]) {
-                    v.extend_from_slice(x);
-                }
-                self.seg_inter.push(w.seg_inter[i]);
+        w.lines(row, me, |i| {
+            for (v, x) in self.seg.iter_mut().zip([&w.seg_a[2 * i..2 * i + 2], &w.seg_dir[2 * i..2 * i + 2], &w.seg_len[i..i + 1], &w.seg_n[2 * i..2 * i + 2], &w.aabb[4 * i..4 * i + 4]]) {
+                v.extend_from_slice(x);
             }
-        }
+            self.seg_inter.push(w.seg_inter[i]);
+        });
         (self.cir_c.clear(), self.cir_r.clear(), self.cir_inter.clear());
-        for i in row * w.c..row * w.c + real.1 {
-            let (q, r) = (&w.cir_c[2 * i..2 * i + 2], w.cir_r[i]);
-            if (q[0] + r >= x0) & (q[0] - r <= x1) & (q[1] + r >= y0) & (q[1] - r <= y1) {
-                self.cir_c.extend_from_slice(q);
-                self.cir_r.push(r);
-                self.cir_inter.push(w.cir_inter[i]);
-            }
-        }
+        w.circles(row, me, |i| {
+            self.cir_c.extend_from_slice(&w.cir_c[2 * i..2 * i + 2]);
+            self.cir_r.push(w.cir_r[i]);
+            self.cir_inter.push(w.cir_inter[i]);
+        });
         self.ai[0] = w.ai[row];
         self.exact[0] = w.exact(row);
     }
@@ -225,6 +218,114 @@ pub(crate) struct Fixed {
     pub(crate) thick: f64,
     pub(crate) floors: Vec<Option<Floor>>,
     pub(crate) real: Vec<(usize, usize)>, // per map: how many lines and circles come before the filling; empty = not known
+    pub(crate) index: Vec<Index>, // per map: where to look for them; empty = not built
+}
+
+/// Which lines and circles of a map can touch a box, without asking each (up to 636 and 626 on our maps; Speed 45). Width and height are cut into `BINS` places. Four tables say
+/// for every place who ends there or later, who begins there or sooner (x), and the same for y, a bit for each: who is in all four may touch the box, nobody else does. The place
+/// of a number never falls when the number grows, so nobody is missed by rounding. What moves (gates) is in every table.
+pub(crate) struct Index {
+    from: V2,
+    per: V2, // places per unit
+    lines: usize, // words of 64 lines; those of the circles follow
+    words: usize,
+    bits: Vec<u64>, // table, place, word
+}
+const BINS: usize = 128;
+const FAR: f32 = 1e8; // broken pots stand at 1e9 (livemap.GONE): who looks that far asks everybody
+
+impl Index {
+    /// boxes: x from, x to, y from, y to of every line and every circle; None = it moves
+    fn new(lines: &[Option<[f32; 4]>], circles: &[Option<[f32; 4]>]) -> Self {
+        let all = || lines.iter().chain(circles).flatten();
+        let end = |k: usize, f: fn(f32, f32) -> f32, z: f32| all().map(|q| q[k]).fold(z, f);
+        let from = [end(0, f32::min, 1e6), end(2, f32::min, 1e6)];
+        let per = [(1, 0), (3, 1)].map(|(k, a)| BINS as f32 / (end(k, f32::max, -1e6) - from[a]).max(1.0));
+        let (wl, wc) = (lines.len().div_ceil(64), circles.len().div_ceil(64));
+        let mut x = Index { from, per, lines: wl, words: wl + wc, bits: vec![0; 4 * BINS * (wl + wc)] };
+        for (i, q) in lines.iter().enumerate().chain(circles.iter().enumerate().map(|(i, q)| (64 * wl + i, q))) {
+            let on = match q {
+                None => [(0, BINS); 4],
+                Some(q) => [(0, x.place(0, q[1]) + 1), (x.place(0, q[0]), BINS), (0, x.place(1, q[3]) + 1), (x.place(1, q[2]), BINS)],
+            };
+            for (t, (a, b)) in on.into_iter().enumerate() {
+                for p in a..b {
+                    x.bits[(t * BINS + p) * x.words + i / 64] |= 1 << (i % 64);
+                }
+            }
+        }
+        x
+    }
+
+    #[inline(always)]
+    fn place(&self, axis: usize, v: f32) -> usize {
+        (((v - self.from[axis]) * self.per[axis]) as usize).min(BINS - 1) // below zero and what is not a number: 0
+    }
+
+    /// The four rows of words for this box
+    #[inline(always)]
+    fn rows(&self, [x0, x1, y0, y1]: [f32; 4]) -> [&[u64]; 4] {
+        let row = |t: usize, p: usize| &self.bits[(t * BINS + p) * self.words..][..self.words];
+        [row(0, self.place(0, x0)), row(1, self.place(0, x1)), row(2, self.place(1, y0)), row(3, self.place(1, y1))]
+    }
+}
+
+/// Which boxes (x from, x to, y from, y to) touch the box `me`: bit k for box k of at most 64. Four at a time: most walls are nowhere near a ray, and asking one by one took
+/// longer than all the rest of a cast (Speed 45).
+#[inline(always)]
+fn touching(boxes: &[f32], me: [f32; 4]) -> u64 {
+    let mut m = 0u64;
+    let fours = boxes.chunks_exact(16);
+    let (rest, from) = (fours.remainder(), boxes.len() / 16 * 4);
+    for (j, q) in fours.enumerate() {
+        m |= (unsafe { four(q.as_ptr(), me) } as u64) << (4 * j);
+    }
+    for (j, q) in rest.chunks_exact(4).enumerate() {
+        m |= (((q[1] >= me[0]) & (q[0] <= me[1]) & (q[3] >= me[2]) & (q[2] <= me[3])) as u64) << (from + j);
+    }
+    m
+}
+
+/// `touching` for the four boxes (16 numbers) at q
+#[cfg(target_arch = "aarch64")]
+#[inline(always)]
+unsafe fn four(q: *const f32, me: [f32; 4]) -> u32 {
+    use std::arch::aarch64::*;
+    let v = vld4q_f32(q);
+    let x = vandq_u32(vcgeq_f32(v.1, vdupq_n_f32(me[0])), vcleq_f32(v.0, vdupq_n_f32(me[1])));
+    let y = vandq_u32(vcgeq_f32(v.3, vdupq_n_f32(me[2])), vcleq_f32(v.2, vdupq_n_f32(me[3])));
+    vaddvq_u32(vandq_u32(vandq_u32(x, y), vld1q_u32([1u32, 2, 4, 8].as_ptr())))
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn four(q: *const f32, me: [f32; 4]) -> u32 {
+    use std::arch::x86_64::*;
+    // x from <= x1, -(x to) <= -x0, ...: one comparison for a whole box; turning the sign of both sides changes no answer, and what is not a number touches nothing
+    let (turn, lim) = (_mm_setr_ps(0.0, -0.0, 0.0, -0.0), _mm_setr_ps(me[1], -me[0], me[3], -me[2]));
+    let one = |k: usize| _mm_castps_si128(_mm_cmple_ps(_mm_xor_ps(_mm_loadu_ps(q.add(4 * k)), turn), lim));
+    let all = _mm_packs_epi16(_mm_packs_epi32(one(0), one(1)), _mm_packs_epi32(one(2), one(3)));
+    _mm_movemask_ps(_mm_castsi128_ps(_mm_cmpeq_epi32(all, _mm_set1_epi32(-1)))) as u32
+}
+
+#[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+#[inline(always)]
+unsafe fn four(q: *const f32, me: [f32; 4]) -> u32 {
+    let q = std::slice::from_raw_parts(q, 16);
+    (0..4).map(|k| (((q[4 * k + 1] >= me[0]) & (q[4 * k] <= me[1]) & (q[4 * k + 3] >= me[2]) & (q[4 * k + 2] <= me[3])) as u32) << k).sum()
+}
+
+/// The places of the bits that are set, in order.
+struct Bits(u64);
+
+impl Iterator for Bits {
+    type Item = usize;
+    #[inline(always)]
+    fn next(&mut self) -> Option<usize> {
+        let k = self.0.trailing_zeros();
+        self.0 &= self.0.wrapping_sub(1);
+        (k < 64).then_some(k as usize)
+    }
 }
 
 pub(crate) struct Hit {
@@ -235,6 +336,60 @@ pub(crate) struct Hit {
 }
 
 impl Walls<'_> {
+    /// How many lines and circles this row has, and the index of its map
+    #[inline(always)]
+    fn stock(&self, row: usize, me: [f32; 4]) -> ((usize, usize), Option<&Index>) {
+        if self.cut {
+            return ((self.s, self.c), None);
+        }
+        let map = self.ai[row] as usize;
+        let near = (me[0] > -FAR) & (me[1] < FAR) & (me[2] > -FAR) & (me[3] < FAR);
+        (self.map.real.get(map).copied().unwrap_or((self.s, self.c)), self.map.index.get(map).filter(|_| near))
+    }
+
+    /// Every line of this row whose box touches `me` (x from, x to, y from, y to), in their order
+    #[inline(always)]
+    fn lines(&self, row: usize, me: [f32; 4], mut each: impl FnMut(usize)) {
+        let (real, index) = self.stock(row, me);
+        let b = row * self.s;
+        if let Some(x) = index {
+            let [p, q, r, s] = x.rows(me).map(|w| &w[..x.lines]);
+            for k in 0..x.lines {
+                for i in Bits(p[k] & q[k] & r[k] & s[k]).map(|j| b + 64 * k + j) {
+                    let q = &self.aabb[4 * i..4 * i + 4];
+                    if (q[1] >= me[0]) & (q[0] <= me[1]) & (q[3] >= me[2]) & (q[2] <= me[3]) {
+                        each(i);
+                    }
+                }
+            }
+            return;
+        }
+        for (k, q) in self.aabb[4 * b..4 * (b + real.0)].chunks(4 * 64).enumerate() {
+            Bits(touching(q, me)).for_each(|j| each(b + 64 * k + j));
+        }
+    }
+
+    /// And every circle
+    #[inline(always)]
+    fn circles(&self, row: usize, me: [f32; 4], mut each: impl FnMut(usize)) {
+        let (real, index) = self.stock(row, me);
+        let b = row * self.c;
+        let mut ask = |i: usize| {
+            let (q, r) = (&self.cir_c[2 * i..2 * i + 2], self.cir_r[i]);
+            if (q[0] + r >= me[0]) & (q[0] - r <= me[1]) & (q[1] + r >= me[2]) & (q[1] - r <= me[3]) {
+                each(i);
+            }
+        };
+        if let Some(x) = index {
+            let [p, q, r, s] = x.rows(me).map(|w| &w[x.lines..]);
+            for k in 0..x.words - x.lines {
+                Bits(p[k] & q[k] & r[k] & s[k]).for_each(|j| ask(b + 64 * k + j));
+            }
+            return;
+        }
+        (b..b + real.1).for_each(ask);
+    }
+
     /// physics._stack_circle_cast for one query. Of equally near ones the last counts, as after numpy's stable sort.
     pub(crate) fn cast(&self, row: usize, o: V2, d: V2, max_dist: f32, radius: f64) -> Hit {
         let (r, pad) = (radius as f32, (radius + 1e-3) as f32);
@@ -243,14 +398,8 @@ impl Walls<'_> {
         let (x0, x1) = (o[0].min(e[0]) - pad, o[0].max(e[0]) + pad);
         let (y0, y1) = (o[1].min(e[1]) - pad, o[1].max(e[1]) + pad);
         let mut best = Hit { hit: false, t: f32::INFINITY, n: [0.0, 0.0], inter: false };
-        let real = if self.cut { (self.s, self.c) } else { self.map.real.get(self.ai[row] as usize).copied().unwrap_or((self.s, self.c)) };
-        let (s, b) = (real.0, row * self.s);
-        let ab = &self.aabb[4 * b..4 * (b + s)];
-        for (i, q) in ab.chunks_exact(4).enumerate() {
-            if !((q[1] >= x0) & (q[0] <= x1) & (q[3] >= y0) & (q[2] <= y1)) {
-                continue;
-            }
-            let i = b + i;
+        let me = [x0, x1, y0, y1];
+        self.lines(row, me, |i| {
             let sa = [self.seg_a[2 * i], self.seg_a[2 * i + 1]];
             let sn = [self.seg_n[2 * i], self.seg_n[2 * i + 1]];
             let base_sd = (o[0] - sa[0]) * sn[0] + (o[1] - sa[1]) * sn[1];
@@ -258,25 +407,22 @@ impl Walls<'_> {
             let sign = if base_sd >= 0.0 { 1.0f32 } else { -1.0 };
             let (sd, den) = (base_sd * sign, base_den * sign);
             if !((sd >= r_eps) & (den < -1e-6)) {
-                continue;
+                return;
             }
             let t = ((r - sd) / den).max(0.0);
             if !(t <= max_dist) {
-                continue;
+                return;
             }
             let (cx, cy) = (o[0] + d[0] * t, o[1] + d[1] * t);
             let proj = (cx - sa[0]) * self.seg_dir[2 * i] + (cy - sa[1]) * self.seg_dir[2 * i + 1];
             if (proj >= 0.0) & (proj <= self.seg_len[i]) & (t <= best.t) {
                 best = Hit { hit: true, t, n: [sn[0] * sign, sn[1] * sign], inter: self.seg_inter[i] };
             }
-        }
-        let (c, b) = (real.1, row * self.c);
+        });
         let lim = max_dist.min(best.t);
         let mut round: Option<(f32, usize)> = None;
-        for (i, (q, &cr)) in self.cir_c[2 * b..2 * (b + c)].chunks_exact(2).zip(&self.cir_r[b..b + c]).enumerate() {
-            if !((q[0] + cr >= x0) & (q[0] - cr <= x1) & (q[1] + cr >= y0) & (q[1] - cr <= y1)) {
-                continue;
-            }
+        self.circles(row, me, |i| {
+            let (q, cr) = (&self.cir_c[2 * i..2 * i + 2], self.cir_r[i]);
             let rs = r + cr;
             let rs2 = rs * rs;
             let inner = (rs - 1e-4).max(0.0);
@@ -284,18 +430,18 @@ impl Walls<'_> {
             let oc2 = oc[0] * oc[0] + oc[1] * oc[1];
             let bb = oc[0] * d[0] + oc[1] * d[1];
             if !((oc2 >= inner * inner) & (bb < 0.0)) {
-                continue;
+                return;
             }
             let flush = oc2 <= rs2;
             let disc = bb * bb - (oc2 - rs2);
             if !(flush | (disc >= 0.0)) {
-                continue;
+                return;
             }
             let t = if flush { 0.0 } else { -bb - disc.max(0.0).sqrt() };
             if (t >= 0.0) & (t <= lim) & round.map_or(true, |x| t <= x.0) {
-                round = Some((t, b + i));
+                round = Some((t, i));
             }
-        }
+        });
         if let Some((t, i)) = round {
             let nd = [o[0] + d[0] * t - self.cir_c[2 * i], o[1] + d[1] * t - self.cir_c[2 * i + 1]];
             let l = unsafe { hypotf(nd[0], nd[1]) };
@@ -1015,13 +1161,37 @@ impl AllenPath {
             bools: [seg_inter, cir_inter],
             ai,
             exact,
-            map: Fixed { portal, n_portal, has_portal, thick, floors: fl, real: vec![] },
+            map: Fixed { portal, n_portal, has_portal, thick, floors: fl, real: vec![], index: vec![] },
         })
     }
 
     /// LiveMap.real: how many lines and circles each map really has. The rest is filling that nothing ever meets.
     fn real(&mut self, n: Vec<(usize, usize)>) {
         self.map.real = n;
+        self.map.index = vec![];
+    }
+
+    /// Speed 45, after `real`: looks up who is near instead of asking everybody. seg_aabb (maps, S, 4), cir_c (maps, C, 2) and cir_r of `LiveMap.tmpl`, and what moves (gates)
+    /// as the map goes on: `LiveMap.sync` may put only that somewhere else, and broken pots far away.
+    fn index(&mut self, seg_aabb: PyReadonlyArray3<f32>, cir_c: PyReadonlyArray3<f32>, cir_r: PyReadonlyArray2<f32>, seg_moves: PyReadonlyArray2<bool>, cir_moves: PyReadonlyArray2<bool>) -> PyResult<()> {
+        let (b, c, r, sm, cm) = (seg_aabb.as_array(), cir_c.as_array(), cir_r.as_array(), seg_moves.as_array(), cir_moves.as_array());
+        let (maps, s, k) = (b.shape()[0], b.shape()[1], c.shape()[1]);
+        if self.map.real.len() != maps || b.shape()[2] != 4 || c.shape() != [maps, k, 2] || r.shape() != [maps, k] || sm.shape() != [maps, s] || cm.shape() != [maps, k] || self.map.real.iter().any(|n| n.0 > s || n.1 > k) {
+            return Err(PyValueError::new_err("AllenPath.index: these are not the walls of its maps"));
+        }
+        self.map.index = (0..maps)
+            .map(|m| {
+                let lines: Vec<_> = (0..self.map.real[m].0).map(|i| (!sm[[m, i]]).then(|| [b[[m, i, 0]], b[[m, i, 1]], b[[m, i, 2]], b[[m, i, 3]]])).collect();
+                let circles: Vec<_> = (0..self.map.real[m].1)
+                    .map(|i| {
+                        let (x, y, r) = (c[[m, i, 0]], c[[m, i, 1]], r[[m, i]]);
+                        (!cm[[m, i]]).then(|| [x - r, x + r, y - r, y + r])
+                    })
+                    .collect();
+                Index::new(&lines, &circles)
+            })
+            .collect();
+        Ok(())
     }
 
     #[staticmethod]

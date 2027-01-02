@@ -8,6 +8,8 @@ mod allen_exam;
 mod allen_inputs;
 mod allen_mick;
 mod allen_net;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod sme;
 mod allen_path;
 mod allen_shots;
 mod allen_tick;
