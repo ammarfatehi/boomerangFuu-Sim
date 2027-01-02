@@ -610,8 +610,10 @@ class AllenVecEnv:
             raw = raw.copy()
             raw[:, RAYS] = self.seen_rays()[:, : self.L].reshape(len(raw), -1)
         walls, w_idx = self.arena_walls, ai_rep
+        now = tuple(np.asarray(x) for x in self.vec.get_map_dynamic())  # once for all of this (Speed 47)
+        dyn = now if self.L == 1 else tuple(np.repeat(x, self.L, axis=0) for x in now)
+        mw, _, pb = dyn
         if self.live is not None:  # D148: the map as it is now
-            mw, _, pb = (np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic())
             walls, w_idx = self.live.sync(ai_rep, mw, pb), np.arange(len(ai_rep))
         if self.mouths is not None:  # D318: what the net hears and the moves it makes are about the same place
             self._look = look(self.mouths, raw, ai_rep, wh_rep, c_rep, walls, w_idx, self.alive.reshape(-1), self.disc_way)
@@ -651,9 +653,9 @@ class AllenVecEnv:
             put_edge(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), wh_rep, self.alive.reshape(-1))
         part = [self._feat_obs]  # side by side at the end: they are long
         if self.mapgrid is not None:
-            part.append(self.grid_for(0, self.L, self.alive.reshape(-1), self.map_truth))
+            part.append(self.grid_for(0, self.L, self.alive.reshape(-1), self.map_truth, now))
         if self.zonenav is not None:
-            pf, d = self.path_for(0, self.L, self.alive.reshape(-1), self.map_truth)
+            pf, d = self.path_for(0, self.L, self.alive.reshape(-1), self.map_truth, now)
             self._zone_d = d.reshape(self.N, self.L)
             self._zone_act = ((pf[:, 0] > 0.5) & (d != 0.0)).reshape(self.N, self.L) if self.bias_dir else (pf[:, 0] > 0.5).reshape(self.N, self.L)
             if self.path_feats:
@@ -670,10 +672,10 @@ class AllenVecEnv:
             from allen_bot.dashahead import inputs
             self._feat_obs = np.concatenate([self._feat_obs, inputs(walls, self._feat_obs, raw, wh_rep, c_rep, self.alive.reshape(-1))], -1)
         if self.goals is not None:
-            side, dyn = self.oob_side[:, : self.L].reshape(self.num_agents, -1), [np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic()]
+            side = self.oob_side[:, : self.L].reshape(self.num_agents, -1)
             self._feat_obs = np.concatenate([self._feat_obs, self.goals.refresh(ai_rep, self._feat_obs, wh_rep, c_rep, side, dyn, reset_mask, walls if self.live is not None else None)], -1)
         if self.navigator is not None:  # last: the router reads all the others
-            side, dyn = self.oob_side[:, : self.L].reshape(self.num_agents, -1), [np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic()]
+            side = self.oob_side[:, : self.L].reshape(self.num_agents, -1)
             self.navigator.put(self._feat_obs, self.alive.reshape(-1), ai_rep, wh_rep, c_rep, side, dyn, reset_mask, walls,
                                self.pick_later and not self.opp_label and self.style_bank is None,  # those two write into the inputs after this
                                self._look, self.fe.fight_in)
@@ -681,12 +683,13 @@ class AllenVecEnv:
             self._look.put(self._feat_obs, self.fe.fight_in)
         return self._feat_obs
 
-    def path_for(self, s0: int, s1: int, alive: np.ndarray, truth=False):
-        """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1). truth: as in grid_for, the rows whose way starts on their side of the wall."""
+    def path_for(self, s0: int, s1: int, alive: np.ndarray, truth=False, now=None):
+        """D58: route-to-zone feats (N*(s1-s0), 4) and walking distance for seats [s0, s1). truth: as in grid_for, the rows whose way starts on their side of the wall.
+        now: what get_map_dynamic says at this moment, if the caller has it"""
         ai = np.repeat(self.get_arena_indices(), s1 - s0) + len(self.arena_infos) * np.asarray(truth, np.int64)
         raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
         if self.fast is not None and getattr(self.zonenav, "_core", None) is not None:
-            mw, _, pb = self.vec.get_map_dynamic()
+            mw, _, pb = now or self.vec.get_map_dynamic()
             pf, zd, _ = self.fast.route(ai, np.ascontiguousarray(raw, np.float32), np.ascontiguousarray(alive, bool),
                                         pb, mw, s1 - s0, self.bias_dir, *fastfeat.portal())
             return pf, zd
@@ -712,13 +715,13 @@ class AllenVecEnv:
         o[:, : self.active_players, RAYS] = self.seen_rays()
         return o
 
-    def grid_for(self, s0: int, s1: int, alive: np.ndarray, truth=False) -> np.ndarray:
-        """D51: (N*(s1-s0), GRID_DIM) egocentric grids for seats [s0, s1) of every env. truth: the rows (or all) that see the hazards of map_truth."""
+    def grid_for(self, s0: int, s1: int, alive: np.ndarray, truth=False, now=None) -> np.ndarray:
+        """D51: (N*(s1-s0), GRID_DIM) egocentric grids for seats [s0, s1) of every env. truth: the rows (or all) that see the hazards of map_truth. now: as in path_for"""
         K = s1 - s0
         ai = np.repeat(self.get_arena_indices(), K) + len(self.arena_infos) * np.asarray(truth, np.int64)
         raw = self.raw277[:, s0:s1].reshape(-1, self.raw277.shape[-1])
         if self.fast is not None:
-            mw, sw, pb = self.vec.get_map_dynamic()
+            mw, sw, pb = now or self.vec.get_map_dynamic()
             return self.fast.grid(np.ascontiguousarray(ai, np.int64), np.ascontiguousarray(raw, np.float32), mw, sw, pb,
                                   np.ascontiguousarray(alive, bool), K)
         mw, sw, pb = (np.repeat(np.asarray(x), K, axis=0) for x in self.vec.get_map_dynamic())

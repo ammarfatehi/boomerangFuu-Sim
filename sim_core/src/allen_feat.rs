@@ -860,23 +860,55 @@ impl AllenFeat {
             let rect = [o[[row, 271]] * h[0] + c[0], o[[row, 272]] * h[1] + c[1], o[[row, 273]] * h[0] + c[0], o[[row, 274]] * h[1] + c[1]];
             let r = [rect[0].max(b[0]), rect[1].max(b[1]), rect[2].min(b[2]), rect[3].min(b[3])];
             let dst = &mut out[row * GRID_DIM..(row + 1) * GRID_DIM];
+            let front = g.win[a].iter().any(|w| (px - w[0]) * w[2] + (pyy - w[1]) * w[3] > 0.0); // does he stand before a mouth at all
             for (base_o, offs, k_n, ch0) in [(0usize, &g.off_n, NEAR_K, 0usize), (N_CH * NEAR_K, &g.off_f, FAR_K, 2usize)] {
-                for (k, off) in offs.iter().enumerate() {
-                    let (mut x, mut y) = (px + off[0], pyy + off[1]);
-                    if let Some(w) = g.win[a].iter().find(|w| through(w, [px, pyy], x, y)) {
-                        x += w[5];
-                        y += w[6];
+                // `offsets`: k = line * n + column, so where a column and a line lie is worked out once each (Speed 47)
+                let n = if k_n == NEAR_K { NEAR_N } else { FAR_N };
+                let (mut col, mut off_x) = ([usize::MAX; NEAR_N], [false; NEAR_N]);
+                for k in 0..n {
+                    let x = px + offs[k][0];
+                    let ix = ((x - org[0]) * 2.0).floor() as i64;
+                    if ix >= 0 && ix < g.hw[a][1] {
+                        col[k] = ix as usize;
                     }
+                    off_x[k] = x < r[0] || x > r[2];
+                }
+                let [solid, _, _, second, beyond] = [0, 1, 2, 3, 4].map(|c| base_o + c * k_n);
+                for l in 0..n {
+                    let y = pyy + offs[l * n][1];
+                    let iy = ((y - org[1]) * 2.0).floor() as i64;
+                    if iy >= 0 && iy < g.hw[a][0] {
+                        let at = ((a * 4 + ch0) * g.hm + iy as usize) * g.wm;
+                        let (one, two) = (&g.static_flat[at..at + g.wm], &g.static_flat[at + plane..at + plane + g.wm]);
+                        for (k, &c) in col[..n].iter().enumerate() {
+                            if c < g.wm {
+                                dst[solid + l * n + k] = one[c];
+                                dst[second + l * n + k] = two[c];
+                            }
+                        }
+                    }
+                    let off_y = y < r[1] || y > r[3];
+                    for (d, &o) in dst[beyond + l * n..beyond + (l + 1) * n].iter_mut().zip(&off_x) {
+                        if o | off_y {
+                            *d = 1.0;
+                        }
+                    }
+                }
+                // the cells he sees through a mouth show what lies behind it
+                for (k, off) in offs.iter().enumerate().take(if front { k_n } else { 0 }) {
+                    let (x, y) = (px + off[0], pyy + off[1]);
+                    let Some(w) = g.win[a].iter().find(|w| through(w, [px, pyy], x, y)) else { continue };
+                    let (x, y) = (x + w[5], y + w[6]);
                     let ix = ((x - org[0]) * 2.0).floor() as i64;
                     let iy = ((y - org[1]) * 2.0).floor() as i64;
-                    if ix >= 0 && iy >= 0 && ix < g.hw[a][1] && iy < g.hw[a][0] {
-                        let base = ((a * 4 + ch0) * g.hm + iy as usize) * g.wm + ix as usize;
-                        dst[base_o + k] = g.static_flat[base];
-                        dst[base_o + 3 * k_n + k] = g.static_flat[base + plane];
-                    }
-                    if x < r[0] || x > r[2] || y < r[1] || y > r[3] {
-                        dst[base_o + 4 * k_n + k] = 1.0;
-                    }
+                    let (one, two) = if ix >= 0 && iy >= 0 && ix < g.hw[a][1] && iy < g.hw[a][0] {
+                        let at = ((a * 4 + ch0) * g.hm + iy as usize) * g.wm + ix as usize;
+                        (g.static_flat[at], g.static_flat[at + plane])
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    (dst[solid + k], dst[second + k]) = (one, two);
+                    dst[beyond + k] = (x < r[0] || x > r[2] || y < r[1] || y > r[3]) as u8 as f32;
                 }
             }
             for qi in g.q_off[a]..g.q_off[a + 1] {

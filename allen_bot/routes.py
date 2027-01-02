@@ -268,15 +268,22 @@ class Routes:
     def first(self, c, i, live, rows, me, to, on, lines):
         """D272: from where he stands, me (K, 2) in cell i, to the cells to (K, G), where on (K, G) -> the next point (K, G, 2), its kind, how far it is in all. As _steps, but every step is one his body
         can take from here: what is left gets shorter by each step he takes, so he never sticks. A jump only from where it holds; else to the middle of his cell first."""
+        return self._jump_first(c, i, live, rows, me, to, on, *self._first(c, i, live, rows, me, to, on, lines))
+
+    def walk(self, c, i, live, rows, me, to, lines):
+        """D326: how far it is to the cells to (K, G) from where he stands, not from the middle of his cell: it shrinks by every step he takes the way `first` tells him, so the nearest of several stays the nearest"""
+        return self._first(c, i, live, rows, me, to, np.ones(to.shape, bool), lines)[2]
+
+    def _first(self, c, i, live, rows, me, to, on, lines):
+        """`first` without a look at the jumps -> the point, its kind, how far in all from where he stands, and from the middle of his cell"""
         f = self._rust(live)
         if f:
-            p, kind, cost, far = f[0].first(f[1], f[2], *(np.ascontiguousarray(x, np.int64) for x in (c, i, rows)), np.ascontiguousarray(me, np.float32), np.ascontiguousarray(to, np.int64), np.ascontiguousarray(on, bool), *lines)
-            return self._jump_first(c, i, live, rows, me, to, on, p, kind, cost, far)
+            return f[0].first(f[1], f[2], *(np.ascontiguousarray(x, np.int64) for x in (c, i, rows)), np.ascontiguousarray(me, np.float32), np.ascontiguousarray(to, np.int64), np.ascontiguousarray(on, bool), *lines)
         n, K, G = self.n, *to.shape; C, I = c[:, None], i[:, None]; k = self._around(me); z = np.minimum(k, n - 1); d = np.linalg.norm(self.cells[z] - me[:, None], axis=-1)
         D = np.where(((k < n) & self.ok[C, z])[..., None], self.D[c[:, None, None], z[..., None], to[:, None]], np.inf)
         s = (0.98 * d + self._through(me, z)).astype(np.float32)[..., None] + D; s[(d < 0.02)[..., None] & (D > 0)] = np.inf; s = np.where(on[:, None], s, np.inf).astype(np.float32)
         b, cost = self._best(s, live, rows, me, z, lines); p = self.cells[np.where(b >= 0, np.take_along_axis(z, np.maximum(b, 0), 1), self.way[C, I, to])].copy(); kind = self.kind[C, I, to].copy()
-        return self._jump_first(c, i, live, rows, me, to, on, p, kind, np.where(b >= 0, cost, self.D[C, I, to]), self.D[C, I, to])
+        return p, kind, np.where(b >= 0, cost, self.D[C, I, to]), self.D[C, I, to]
 
     def _jump_first(self, c, i, live, rows, me, to, on, p, kind, cost, far):
         """The jumps of `first`"""

@@ -180,7 +180,7 @@ impl Ground<'_> {
         if l.asked == 2 {
             l.near.take(w, row, p, far + 0.6);
         }
-        self.walks(&l.near.walls(w.map), 0, p, q, 0.0)
+        self.walks(&l.near.walls(w), 0, p, q, 0.0)
     }
 
     /// Routes._clear for one line: from p to q, or until it is `short` from there
@@ -1012,7 +1012,7 @@ pub fn allen_reach<'py>(py: Python<'py>, path: PyRef<AllenPath>, rows: PyReadonl
             around.take(&w, row, p, DASH_BOX);
             whose = (row, p);
         }
-        out.push(reach(&around.walls(&path.map), p, at2(u, i), &steps, far));
+        out.push(reach(&around.walls(&w), p, at2(u, i), &steps, far));
     }
     Ok(out.into_pyarray(py))
 }

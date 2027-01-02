@@ -15,6 +15,9 @@ Heads: MultiDiscrete [17, 2, 2, 2] logits + scalar value.
 
 from __future__ import annotations
 
+import functools
+import os
+
 import numpy as np
 import torch
 import torch.nn as nn
@@ -84,10 +87,23 @@ SELF_W = 128
 DEPTH = 2
 
 
+@functools.lru_cache(None)
+def _draw():
+    try:
+        from bfu_sim._sim_core import allen_draw
+    except ImportError:
+        return None
+    return allen_draw if os.environ.get("ALLEN_DRAW", "1") != "0" else None
+
+
 def draw(logits: list[torch.Tensor]) -> np.ndarray:
-    """torch.distributions.Categorical(logits=x).sample() of every head, side by side: the same sums and the same dice, without the checks and objects around them."""
-    out = np.empty((len(logits[0]), len(logits)), np.int64)
+    """torch.distributions.Categorical(logits=x).sample() of every head, side by side: without the checks and objects around them.
+    In Rust where it is there (Speed 47): the same odds, but one die a row, where torch rolls one for every move of the table. ALLEN_DRAW=0: torch's dice, for comparing bit for bit."""
+    out = np.empty((len(logits[0]), len(logits)), np.int64); rust = _draw()
     for j, x in enumerate(logits):
+        if rust is not None and x.dtype is torch.float32 and x.device.type == "cpu":
+            out[:, j] = rust(np.ascontiguousarray(x.detach().numpy()), torch.rand(len(x), dtype=torch.float64).numpy())
+            continue
         p = torch.ones_like(x) if x.shape[1] == 1 else torch.softmax(x - x.logsumexp(-1, keepdim=True), -1)
         out[:, j] = torch.multinomial(p, 1, True)[:, 0].numpy()
     return out
