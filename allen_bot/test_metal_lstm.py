@@ -57,7 +57,7 @@ def test_metal_version(H, N, seed, longest, unit, monkeypatch):
     if unit and L.unit(H) is None:
         pytest.skip("no matrix unit")
     if not unit:
-        monkeypatch.setattr(L, "unit", lambda H, half=False: None)
+        monkeypatch.setattr(L, "unit", lambda H: None)
     a, b = both("mps", torch.float32, H, N, seed, longest)
     close(a, b, 1e-4)
 
@@ -72,45 +72,6 @@ def test_the_matrix_unit_is_in_use_and_gives_the_same_bits():
 
 
 @mps
-@pytest.mark.parametrize("N,seed,longest", [(19, 5, 60), (70, 6, 256)])
-def test_sixteen_bits_in_the_products(N, seed, longest, monkeypatch):
-    """Speed 43: as near as the PC's card was with cuDNN in all trainings before Speed 40 (7e-4 of the largest number), gradients a million times smaller included; nets of up to 256 cells and a switch that is off: as ever"""
-    if L.unit(384, True) is None:
-        pytest.skip("no matrix unit")
-    small = [both("mps", torch.float32, 128, N, seed, longest)[1], both("mps", torch.float32, 384, N, seed, longest)[1]]
-    monkeypatch.setattr(L, "HALF", True)
-    a, b = both("mps", torch.float32, 384, N, seed, longest)
-    close(b, a, 7e-4)
-    assert not all(torch.equal(x, y) for x, y in zip(b, small[1])), "it was not in use"
-    for x, y in ((a[2], b[2]), (a[3], b[3])):  # every gate of every cell by itself
-        assert ((x - y).norm(dim=1) <= 2e-3 * x.norm(dim=1)).all()
-    assert all(torch.equal(x, y) for x, y in zip(small[0], both("mps", torch.float32, 128, N, seed, longest)[1]))
-
-
-@mps
-def test_sixteen_bits_with_gates_of_very_different_gradients():
-    """What one gate gets is a billionth of what the other does: both right, nothing falls to nought or runs over"""
-    torch.manual_seed(0)
-    dz = (torch.randn(4096, 64) * torch.logspace(-12, 2, 64)).to("mps")
-    x = (torch.randn(4096, 48) * 20).to("mps")
-    got, want = L._grads(dz, x.half())[0].cpu().double(), dz.cpu().double().t() @ x.cpu().double()
-    assert ((got - want).norm(dim=1) <= 2e-3 * want.norm(dim=1)).all()
-    assert torch.equal(L._grads(dz * 0, x.half())[0], torch.zeros(64, 48, device="mps"))
-
-
-@mps
-def test_sixteen_bits_and_a_gradient_that_grows_on_its_way_back():
-    """Weights that triple it at every step: too big for 16 bits after ten of them. It stops there and stays a number"""
-    if L.unit(384, True) is None:
-        pytest.skip("no matrix unit")
-    H, n = 384, 40
-    w, gates = torch.eye(H).repeat(4, 1).to("mps") * 12, torch.full((n, 4 * H), .5, device="mps")
-    dz = L._steps_back(L.unit(H, True), torch.ones(n, H, device="mps"), w, torch.zeros(1, H, device="mps"), torch.tensor([[0, n]], device="mps"), gates, torch.zeros(n, H, device="mps"))
-    plain = L._steps_back(None, torch.ones(n, H, device="mps"), w, torch.zeros(1, H, device="mps"), torch.tensor([[0, n]], device="mps"), gates, torch.zeros(n, H, device="mps"))
-    assert plain.abs().max() > 1e5 and torch.isfinite(dz).all() and (dz[-3:] - plain[-3:]).abs().max() <= 1e-3 * plain[-3:].abs().max()
-
-
-@mps
 @pytest.mark.parametrize("unit", [True, False])
 @pytest.mark.parametrize("H", [128, 384])
 def test_what_lay_in_the_memory_before_does_not_matter(H, unit, monkeypatch):
@@ -118,7 +79,7 @@ def test_what_lay_in_the_memory_before_does_not_matter(H, unit, monkeypatch):
     if unit and L.unit(H) is None:
         pytest.skip("no matrix unit")
     lib = L.unit(H)
-    monkeypatch.setattr(L, "unit", lambda H, half=False: lib if unit and not half else None)
+    monkeypatch.setattr(L, "unit", lambda H: lib if unit else None)
     a = both("mps", torch.float32, H, 19, 2)[1]
     empty = torch.empty_like
     monkeypatch.setattr(torch, "empty_like", lambda x, *k, **w: empty(x, *k, **w).fill_(float("nan")))
