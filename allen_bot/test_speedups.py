@@ -141,7 +141,10 @@ def test_a_waiting_folder_gets_the_speedup_and_nothing_else(tmp_path, monkeypatc
     show = lambda f: U.git(tmp_path, "show", f"{new}:allen_bot/{f}.py").decode()
     assert show("recipe") == "gae = .95\n" and "line2 = 2" in show("net") and "line20 = 'fast'" in show("net") and show("fresh") and U.level(tmp_path, new) == 9
     assert U.sums(tmp_path, new) == U.sums(tmp_path, U.with_speedups(tmp_path, base, [fast]))  # put together again later, it is the same
+    assert U.newest_code(tmp_path) == "HEAD"  # no shared branch
     clash = commit("Speed 10: fast\n\nSpeedup: 10", recipe="gae = fast(.80)\n")
+    g("update-ref", f"refs/remotes/{U.SHARED}", clash); assert U.newest_code(tmp_path) == "HEAD"  # as new as this
+    g("checkout", "-q", fast); assert U.newest_code(tmp_path) == U.SHARED and max(U.speedups(tmp_path, U.newest_code(tmp_path))) == 10  # started from an older folder
     with pytest.raises(ValueError):
         U.with_speedups(tmp_path, base, [clash])
 

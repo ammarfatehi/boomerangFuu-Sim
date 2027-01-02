@@ -310,7 +310,7 @@ def report(hours: float = 24) -> dict:
             if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name) or d.parents[2].name.startswith("bfu-test-") or "everything fits together" in tail(d / "train.log", 300):
                 continue  # the last three: moved aside by hand, a folder of `bfu test`, a look before the trials (Speed 12)
             said = " ".join(tail(d / "STOPPED.txt", 300).split())
-            early = said if re.match(r"GOOD|clearly worse|style lost", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
+            early = said if re.match(r"GOOD|clearly worse|style lost|collapsed", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
             ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists() or bool(early)
             g = [x for x in tail(d / "preflight.txt", 20000).splitlines() if re.match(r"FAIL |GATE FAIL|.*ERROR", x) and "directions do the same" not in x and "offered in" not in x]  # those two: true of every net with a menu
             out["ended"].append(dict(name=d.name, folder=d.parents[2].name, ok=ok, early=early, at=max(f), why="" if ok else why_ended(d), step=(numbers(d) or {}).get("step", 0), check="; ".join(x[:110] for x in g[-2:])))
@@ -665,7 +665,7 @@ class Runner:
     def in_stages(self, want: dict) -> int:
         """Row 225 (Allen, 2027-01-01: "checkpoints at every 10 million steps. And at each checkpoint, we should check if the bot is keeping its playstyle. And if it's not, we prune the training"):
         every run trains `style_every` further, then asks for its place in the line again, behind all others; meanwhile boxes.py looks whether it still has the style its arm names. A style counts as lost
-        only if a second look with other rounds says so too. Each net that keeps it stays as stages/RUN_10M.pt; `bfu league stages PLAN` puts them in. out/stages.json: what came out."""
+        only if a second look with other rounds says so too. One that has collapsed (`fallen`) ends the same way (Allen, 2027-01-02: "pruning bots that are like collapsing or like ditching their playstyle"). Each net that keeps it stays as stages/RUN_10M.pt; `bfu league stages PLAN` puts them in. out/stages.json: what came out."""
         every, steps, runs, f, jobs = self.p["style_every"], self.p["steps"], self.p["runs"], Path("out/stages.json"), {}
         Path("stages").mkdir(exist_ok=True)
         book = {n: load(f).get(n, []) for n in runs}
@@ -712,18 +712,21 @@ class Runner:
                     (shutil.copy if at + every > steps else shutil.move)(d / "final.pt", net(n, at))  # with a final.pt a run counts as finished
                     look(n, at, 0)
                     continue
-                r = next((v for k, v in load(Path(seen[1])).get("nets", {}).items() if Path(k).name == net(n, at).name), None)
+                seen_by = load(Path(seen[1])).get("nets", {})
+                r = next((v for k, v in seen_by.items() if Path(k).name == net(n, at).name), None)
                 if p.returncode or r is None:
                     bad.append(n)
                     fate(n, state="failed", why=f"the look at its style broke: {' '.join(tail(Path(f'out/style_{n}.log'), 400).split())[-250:]}")
                     continue
-                if r["strays"] and seen[0] == 0:
+                start = next((v["win"] for k, v in seen_by.items() if Path(k).name != net(n, at).name and "win" in v), None)  # the net it began from, in the same rounds
+                weak = fallen(r["win"], start, [x["win"] for x in book[n]])
+                if (r["strays"] or weak) and seen[0] == 0:
                     look(n, at, 1)
                     continue
-                book[n].append(dict(at=at, net=net(n, at).as_posix(), lost=r["strays"], box=r["box"], win=r["win"], kills=r["kills"], kinds=r["kinds"], dashes=r["dashes"]))
+                book[n].append(dict(at=at, net=net(n, at).as_posix(), lost=r["strays"] + weak, box=r["box"], win=r["win"], start=start, kills=r["kills"], kinds=r["kinds"], dashes=r["dashes"]))
                 save(f, book)
-                if r["strays"]:
-                    why = f"{LOST} at {at / 1e6:g}M: {'; '.join(r['strays'])}"
+                if r["strays"] or weak:
+                    why = f"{LOST if r['strays'] else FELL} at {at / 1e6:g}M: {'; '.join(r['strays'] + weak)}"
                     (d / "STOPPED.txt").write_text(why + "\n")
                     fate(n, state="cut", why=why)
                     self.tell(say=f"{n}: {why}")
@@ -832,7 +835,8 @@ def scorers() -> int:
     return getattr(queue(), "MANY", 4) if MAC else 4
 
 
-LOST = "style lost"  # how STOPPED.txt begins when a run ended at a look at its style
+LOST, FELL = "style lost", "collapsed"  # how STOPPED.txt begins when a run ended at a look at its style
+FALL = 15  # points of wins
 STAGE = r"""P=$(python3 -I allen_bot/trainq.py take check style_{run} --pid $$ --total 0); [[ $P =~ ^[1-9]$ ]] || P=2
 trap 'python3 -I allen_bot/trainq.py give check --pid $$ > /dev/null' EXIT
 python -W ignore -m allen_bot.boxes $P {out} {parent} {net} --seeds {seeds} --maps {maps} --style '{style}'"""  # the parent plays again each time: the same dice, and its own numbers stand beside
@@ -850,7 +854,14 @@ def best_seen(seen: dict[str, dict], few: int = 0) -> str | list[str]:
 def cut_for(d: Path) -> str:
     """Why curvewatch.py ended this run, or "" """
     said = " ".join(tail(d / "STOPPED.txt", 300).split())
-    return said if said.startswith(("clearly worse", LOST)) else ""
+    return said if said.startswith(("clearly worse", LOST, FELL)) else ""
+
+
+def fallen(win: float, start: float | None, before: list[float]) -> list[str]:
+    """Has a run in steps collapsed? FALL points or more under the net it began from or under its own best look, or under half of it. One save differs from the next by up to 8 (D306), and a bot paid for
+    its style gives up some wins for it (the squisher: 55 -> 48), so less than that is no collapse."""
+    top = max([x for x in (start, *before) if x is not None], default=win)
+    return [f"wins {top:.0f}% -> {win:.0f}%"] if win <= top - FALL or win < top / 2 else []
 
 
 def _without(args: list[str], flag: str) -> list[str]:

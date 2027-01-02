@@ -378,7 +378,7 @@ def test_style_takes_what_is_finished_and_not_yet_looked_at(monkeypatch, capsys)
 
 
 def test_judges_of_the_league_can_be_kept_out_of_the_training():
-    d = dict(name="lea", where="pc", why="w", title="Judges", about="Who may train", steps=1_000_000, pool={"league": 1}, all={"args": "--pool-live --pool-keep 7 0.5"}, arms={"A": {"seeds": [1]}})
+    d = dict(name="lea", where="pc", why="w", title="Judges", about="Who may train", steps=1_000_000, pool={"league": 1}, arms={"A": {"seeds": [1]}})
     names = lambda x: [k for k in bfu.plan_of(x)["runs"]["A_1"]["pool"]]
     every = names(d); two = [k[len("past:~/.bfu/league/"):-3] for k in every[-2:]]; d["pool"] = {"league": 1, "without": two[::-1]}; some = names(d)  # whoever is in it today
     assert [k for k in every if k not in some] == every[-2:] and len(some) == len(every) - 2
@@ -475,18 +475,24 @@ def test_a_big_net_from_nothing_says_its_whole_size():
     bfu.plan_of({**d, "all": {"args": "--lstm 384", "INIT": "laptop:~/x/PC_s55w.pt"}})  # as wide as the net it goes on from
 
 
-def test_a_league_without_a_share_for_the_practice_bots_is_refused():
-    d = dict(name="lea", where="pc", why="w", title="Judges", about="Who may train", steps=1_000_000, pool={"league": 1}, all={"args": "--pool-live"}, arms={"A": {"seeds": [1]}})
-    with pytest.raises(bfu.Bad, match="D218"):
-        bfu.plan_of(d)
-    d["all"]["args"] += " --pool-keep 7 0.8"; pool = list(bfu.plan_of(d)["runs"]["A_1"]["pool"])
-    assert pool[:7] == list(bfu.PRACTICE) and len(pool) > 50  # the share is that of the first seven
-    with pytest.raises(bfu.Bad, match="NO_SHARE"):  # one or the other
-        bfu.plan_of({**d, "all": {**d["all"], "NO_SHARE": "win rates decide alone"}})
-    with pytest.raises(bfu.Bad, match="NO_SHARE"):
-        bfu.plan_of({**d, "all": {"args": "--pool-live", "NO_SHARE": "1"}})
+def test_the_shares_stand_in_one_place(tmp_path):
+    """D327. Allen, 2027-01-02: "I thought we changed this practice distribution. Did you not get the update? This should be centralized in the right place" """
+    L = bfu._league(); d = dict(name="lea", where="pc", why="w", title="Judges", about="Who may train", steps=1_000_000, pool={"league": 1}, arms={"A": {"seeds": [1]}})
+    args = lambda x: there.flags(bfu.plan_of(x)["runs"]["A_1"]["args"])
+    a, m = args(d), args({**d, "metas": True, "arms": {"A": {"seeds": [1], "INIT": "laptop:~/a.pt", "title": "Some meta bot"}}})
+    assert a["--pool-split"].split() == L.shares("flagship") and m["--pool-split"].split() == L.shares("meta") and "--pool-live" in a and "--pool-live" in m
+    flags = sum(x["kind"] == "flagship" for x in L.read().values())
+    assert a["--pool-groups"].split() == ["7", str(len(L.strong()))] and m["--pool-groups"].split() == ["7", str(flags)]
+    for typed in ("--pool-live --pool-split 0.35 0.4 0.15 0.1", "--pool-live --pool-keep 7 0.5"):  # an old number in a plan
+        with pytest.raises(bfu.Bad, match="league.toml"): bfu.plan_of({**d, "all": {"args": typed}})
+    with pytest.raises(bfu.Bad, match="NO_SHARE"): bfu.plan_of({**d, "all": {"args": "--pool-live", "NO_SHARE": "1"}})
     r = bfu.plan_of({**d, "all": {"args": "--pool-live", "NO_SHARE": "win rates decide alone"}})["runs"]["A_1"]
-    assert "--pool-keep" not in r["args"] and "--pool-live" in r["args"] and "NO_SHARE" not in r["env"] and list(r["pool"]) == pool
+    assert "--pool-split" not in r["args"] and "--pool-live" in r["args"] and "NO_SHARE" not in r["env"] and len(r["pool"]) > 50
+    f = tmp_path / "l.toml"; f.write_text("[shares.meta]\npractice = 0.3\nstrong = 0.5\nrest = 0.1\nslipping = 0.2\n")
+    for k in ("meta", "flagship"):
+        with pytest.raises(ValueError, match="together 1"): L.shares(k, f)
+    for n in ("gen3pc", "gen3lap", "gen3pc2", "gen3lap2"):  # every generation by the same rule
+        for x in bfu.read_plan(Path(bfu.__file__).parent / f"plans/{n}.toml")["runs"].values(): assert there.flags(x["args"])["--pool-split"].split() == L.shares("meta") and f"past:{L.AT}/L300_300.pt" in x["pool"]
 
 
 def test_four_groups_of_opponents_are_sorted_and_counted():
@@ -557,7 +563,7 @@ def test_a_net_is_scored_with_the_settings_it_trained_with(tmp_path, monkeypatch
     assert r.score() == "" and said == [([f"nets/x/{names[0]}.pt", f"nets/x/{names[2]}.pt"], None), ([f"nets/x/{names[1]}.pt"], "0")]
     assert set(there.load(Path(r.s["scores"]))) == {f"{n} vs a" for n in names}
 
-STAGED = dict(steps=30_000_000, style_every=10_000_000, score=False, cut=False, metas=True, test=["--bias", "--init"],
+STAGED = dict(pool={"league": 1}, steps=30_000_000, style_every=10_000_000, score=False, cut=False, metas=True, test=["--bias", "--init"],
               arms={"W_A": dict(title="Slasher", style="slash many close open", seeds=[1], INIT="laptop:~/a.pt", args="--bias box_slash_close_open=0.9"),
                     "W_B": dict(title="Bouncer", style="bounce many far open", seeds=[1], INIT="laptop:~/b.pt", args="--bias box_bounce_far_open=0.9")})
 
@@ -568,6 +574,7 @@ def test_a_plan_in_steps_names_every_style():
     for bad in (dict(style_every=7_000_000), dict(style_every=500_000), dict(stop_at=10_000_000), dict(score={})):
         with pytest.raises(bfu.Bad, match="style_every"):
             plan(**{**STAGED, **bad})
+    with pytest.raises(bfu.Bad, match="whole league"): plan(**{**STAGED, "pool": {"juker": 1}})
     for k, v in dict(style="bounce often", INIT=None).items():
         a = json.loads(json.dumps(STAGED["arms"])); a["W_B"].pop(k); a["W_B"] |= {k: v} if v else {}
         with pytest.raises(bfu.Bad, match="style"):
@@ -609,6 +616,32 @@ def test_a_run_goes_on_as_long_as_it_keeps_its_style(tmp_path, monkeypatch):
     assert [x[0] for x in new] == ["G3_A_20", "G3_A_30", "G3_B_10"] and new[2][1:] == ("~/src/bfu-x/stages/W_B_1_10M.pt", 'gen = 3, of = "G3_B", at = 10, box = "bounce many far open", ')
     s = L.with_line(L.LIST.read_text(encoding="utf-8"), "meta", f'G9_A_20 = {{ {new[0][2]}sum = "{"0" * 16}" }}\n')
     f = tmp_path / "l.toml"; f.write_text(s, encoding="utf-8"); assert set(L.read(f)) == set(L.read()) | {"G9_A_20"} and L.read(f)["G9_A_20"]["kind"] == "meta"
+
+
+def test_a_bot_that_collapses_ends_too(tmp_path, monkeypatch):
+    """Allen, 2027-01-02: "pruning bots that are like collapsing or like ditching their playstyle" """
+    f = there.fallen
+    assert f(50, 62, []) == [] and f(47, 62, []) and f(47, None, [55]) == [] and f(47, None, [55, 62]) and f(12, 26, []) and f(14, 26, []) == [] and f(50, None, []) == []
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(there, "RUNS", tmp_path / "r"); monkeypatch.setattr(there.time, "sleep", lambda s: None); (tmp_path / "out").mkdir()
+    wins = {("W_A_1_10M", 0): 70, ("W_A_1_20M", 0): 54, ("W_A_1_20M", 1): 60, ("W_B_1_10M", 0): 50, ("W_B_1_20M", 0): 34, ("W_B_1_20M", 1): 33}  # A has one bad look, B has fallen from its start (50)
+    real, went = subprocess.Popen, []
+
+    def go(self, n, r, total, **more):
+        went.append(n); d = tmp_path / "runs/xs" / n; d.mkdir(parents=True, exist_ok=True); (d / "final.pt").write_text("x"); (d / "resume.pt").write_text("x")
+        return real([sys.executable, "-c", ""])
+
+    def popen(cmd, **k):
+        net, out = re.search(r"stages/(\S+)\.pt", cmd[2]).group(1), re.search(r"out/\S+\.json", cmd[2]).group(0)
+        (tmp_path / out).write_text(json.dumps(dict(nets={"/p.pt": dict(win=50), f"stages/{net}.pt": dict(strays=[], box="b", win=wins.get((net, int(out[-6])), 65), kills=100, kinds={}, dashes=30)})))
+        return real([sys.executable, "-c", ""])
+    for k, x in dict(go=go, look=lambda s, w: "", trials=lambda s, w: "").items():
+        monkeypatch.setattr(there.Runner, k, x)
+    monkeypatch.setattr(there, "asked", lambda p: {n: dict(missing=[], error="", flags={}) for n in p["runs"]}); monkeypatch.setattr(there, "got", lambda n: {}); monkeypatch.setattr(there.subprocess, "Popen", popen)
+    monkeypatch.setattr(there, "queue", lambda: type("Q", (), dict(processes=staticmethod(lambda: {os.getpid(): (1, 0.0, "x")}))))
+    p = json.loads(json.dumps(plan(**STAGED))); r = there.Runner(p); assert r.run() == 0
+    assert went.count("W_A_1") == 3 and went.count("W_B_1") == 2 and r.s["runs"]["W_B_1"]["state"] == "cut" and r.s["runs"]["W_B_1"]["why"] == "collapsed at 20M: wins 50% -> 33%"
+    assert there.cut_for(tmp_path / "runs/xs/W_B_1").startswith("collapsed") and json.loads((tmp_path / "out/stages.json").read_text())["W_B_1"][1]["lost"]
+    went.clear(); assert there.Runner(p).run() == 0 and not went
 
 
 def test_all_saves_of_one_bot_share_its_time_in_a_plan(tmp_path, monkeypatch):

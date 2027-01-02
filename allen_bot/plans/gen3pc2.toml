@@ -1,0 +1,67 @@
+name  = "gen3pc2"
+where = "pc"
+title = "Gen 3, masters of their style, third part"
+about = "Each practice bot trains up to 200M steps. Every 10M we look at its style: lost means it ends there, kept means that version joins the league."
+metas = true
+why   = "D317, D327, row 225 (Allen): every single playstyle, so also the 11 without a Gen 2 bot, from the best Gen 0 or Gen 1 bot that plays it. Same recipe and opponents as gen3pc and gen3lap"
+idea  = 225
+steps = 200_000_000
+style_every = 10_000_000
+test  = ["--bias", "--init", "--start-recalls", "--lstm", "--arch"]
+trial = 40_000
+cut   = false                       # Allen: as long as it keeps its style
+score = false
+
+[pool]                              # the whole league, most of the time the flagships: [shares.meta] of league.toml (D327)
+league = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+ALLEN_LOOSE = 0                     # the router's rule that L300_12 and Gen 2 trained with (before D314); the looks at the style have it too
+ARENAS = "rooms,maze,enclosed"
+args = "--lr-max 0.001 --dash-right --shaping-anneal 0.02 --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"   # shaping-anneal pays nothing here, the critic sees it: done after 4M, as in Gen 2
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.W_GP_walk]
+title = "Straight thrower, few dashes, up close"
+style = "direct few close open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_GP_walk.pt"
+args = "--bias box_direct_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.W_WTF_wall]
+title = "Straight thrower, few dashes, from afar, at walls"
+style = "direct few far wall"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/WT_far.pt"
+args = "--bias box_direct_far_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.W_DMCW]
+title = "Straight thrower, many dashes, up close, at walls"
+style = "direct many close wall"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMCW.pt"
+args = "--bias box_direct_close_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.W_DMF_wall]
+title = "Straight thrower, many dashes, from afar, at walls"
+style = "direct many far wall"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/DMFW.pt"
+args = "--bias box_direct_far_wall=0.9 pace_many=1 pace_now=0.4"
+
+[arms.W_RFFO]
+title = "Kills as it flies back, few dashes, from afar"
+style = "return few far open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/RFFO.pt"
+args = "--bias box_return_far_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.W_CR_close]
+title = "Recaller, few dashes, up close"
+style = "recall few close open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G1_CR_few.pt"
+args = "--bias box_recall_close_open=0.9 pace_few=1 pace_now=0.4 --start-recalls"
