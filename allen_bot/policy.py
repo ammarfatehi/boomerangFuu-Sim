@@ -212,6 +212,7 @@ class Res(nn.Module):
 
 class GridEncoder(nn.Module):
     """D51: near (5x15x15) + far (5x11x11) egocentric grids -> conv, conv/2, flatten, linear."""
+    quick = None  # beside.quick: both pairs of layers in large steps, for a net that learns on the processor
 
     def __init__(self, out_near: int = 128, out_far: int = 64, small: bool = False):
         super().__init__()
@@ -237,7 +238,8 @@ class GridEncoder(nn.Module):
         n = g[:, :nn_].contiguous().reshape(B, N_CH, NEAR_N, NEAR_N)
         f = g[:, nn_:].contiguous().reshape(B, N_CH, FAR_N, FAR_N)
         two = lambda net, x: metal_pictures.run(net, x) if metal_pictures.fits(net, x) else net(x)  # Speed 31: both layers as one job on Apple's chip
-        return torch.cat([self.near_fc(two(self.near, n).flatten(1)), self.far_fc(two(self.far, f).flatten(1))], -1)
+        near, far = (q(x) for q, x in zip(self.quick, (n, f))) if self.quick else (two(self.near, n), two(self.far, f))
+        return torch.cat([self.near_fc(near.flatten(1)), self.far_fc(far.flatten(1))], -1)
 
 
 GRID_DIM_ = PATH_START - GRID_START
@@ -1246,6 +1248,8 @@ class AllenPolicy(nn.Module):
         return out
 
     def get_value(self, obs: torch.Tensor, priv: torch.Tensor | None = None) -> torch.Tensor:
+        if (here := next(self.critic_head.parameters()).device) != obs.device:  # beside.Critic: it lives on the processor
+            return self.get_value(obs.to(here), None if priv is None else priv.to(here)).to(obs.device)
         if self.critic_priv_dim > 0:
             if priv is None:
                 raise ValueError("Privileged critic requires `priv` tensor")
