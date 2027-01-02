@@ -173,3 +173,12 @@ def test_the_kind_of_a_plan_comes_from_its_settings():
     big = ["--arch", "768", "64", "128", "2"]
     assert k() == dict(kind="1x", envs=384) and k(big) == dict(kind="4x", envs=384) and k(big, MB=512, ENVS=192) == dict(kind="4x512", envs=192) and k(big, MB="256", ENVS="96") == dict(kind="4x256", envs=96)
     assert bfu_there.size_of({}) == {} and k(MB=256)["kind"] == "1x"
+
+
+def test_a_laptop_that_is_too_hot_counts_as_slow():
+    hot, sh = dict(level=2, shut=True), waiting("smallbatch2", "4x", 12, 12, 12, trains=True)
+    sq = waiting("smallbatch4", "4x", 15, 15, 15)
+    assert M.takes("laptop", [(18e6, "4x")], hot) > 2 * M.takes("laptop", [(18e6, "4x")]) == 2 * M.takes("laptop", [(18e6, "4x")], None)
+    cool, warm = (M.hint(dict(pc=report(sh, sq), laptop=report(hot=h)), bfu) for h in (None, hot))
+    told = lambda x: int(x.split("trained in about ")[1].split()[0]) if x else 10 ** 9
+    assert "the laptop has room" in cool and told(warm) > told(cool)

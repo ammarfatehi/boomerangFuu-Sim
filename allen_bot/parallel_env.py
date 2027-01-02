@@ -172,7 +172,15 @@ def _worker(conn, kw: dict, seed: int) -> None:
             if "shaping" in arg:
                 env.shaping_scale = float(arg["shaping"])
             T = roll["act"].shape[0]
-            t_inf = 0.0
+            t_inf, asked = 0.0, False
+            early = by_card and box_nets and env.fe is not None and os.environ.get("ALLEN_CARD_EARLY", "1") != "0"  # Speed 41
+            def ask():
+                if env.pool is not None:
+                    env.pool.ask_card(env, box, box_nets)
+                else:
+                    box["net"][:] = -1
+                if box_nets:
+                    conn.send_bytes(b"f")
             if not by_card and actor.lstm:
                 roll["state"][:] = run.state.numpy()
             with torch.no_grad():
@@ -181,14 +189,16 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     if roll_priv is not None:
                         roll["priv"][t] = roll_priv
                     if by_card:
-                        if env.pool is not None:
-                            env.pool.ask_card(env, box, box_nets)
-                        else:
-                            box["net"][:] = -1
+                        if not asked:
+                            ask()
                         if "spots" in box:
                             env.navigator.ask(box["spots"])
                         conn.send_bytes(b"?")
-                        if env.pool is not None and not box_nets:
+                        if box_nets:
+                            _t = time.perf_counter()
+                            conn.recv_bytes()  # what the opponents' nets say; ours follows
+                            t_inf += time.perf_counter() - _t
+                        if env.pool is not None:
                             env.pool.act_ahead(env)
                     _t = time.perf_counter()
                     temp = env.decision_temp()
@@ -211,6 +221,8 @@ def _worker(conn, kw: dict, seed: int) -> None:
                     t_inf += time.perf_counter() - _t
                     roll["act"][t] = a
                     env.pick_later = by_card and "spots" in box and t + 1 < T  # the last inputs of a rollout are complete: PPO reads them, and the card answers them only in the next one
+                    asked = bool(early) and t + 1 < T  # after the last one the trainer learns first: then nobody listens
+                    env.ask_foes = ask if asked else None
                     roll_obs, r, term, _trunc, mask = env.step(a)
                     if roll_priv is not None:
                         roll_priv = env.privileged_obs()
