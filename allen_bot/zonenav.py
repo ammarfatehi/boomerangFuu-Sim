@@ -153,8 +153,8 @@ class ZoneNav:
         self.through = False  # D318, set by every call: does the way lead through the portals. MickBot has rules of its own for them and says no
         self.doors = []  # the cell in front of each mouth, the one in front of the mouth he comes out of
         for a, mi in enumerate(map_infos):
-            at = portals.cells(mi, org[a], self.ok[a].shape, self.cell_xy[a], True)[1]
-            self.doors.append([(at[k], at[d.to]) for k, d in enumerate(portals.doors(mi, True))] if at else [])
+            P = portals.cells(mi, org[a], self.ok[a].shape, self.cell_xy[a], self.ok[a], True)
+            self.doors.append([(P.mouth[k], P.mouth[d.to]) for k, d in enumerate(P.doors)])
 
     # ---- map configuration (gates where they are now, which crates are intact) --------------------------------
     def _gate_mask(self, a: int, g: int, c: tuple) -> np.ndarray:
@@ -244,11 +244,14 @@ class ZoneNav:
                 tgt = np.zeros_like(ok)
                 tgt[k[0], k[1]] = True
         f = _field(ok, tgt, cfg[2])
-        if doors:  # from the cell in front of a mouth it is as far as from the one in front of the other, and a step
+        while doors:  # from the cell in front of a mouth it is as far as from the one in front of the other, and a step; again for each portal on the way
             less = np.full_like(f, np.inf)
             for at, to in doors:
                 less[at] = f[to] + np.float32(portals.STEP)
-            f = _field(ok, tgt, cfg[2], np.minimum(f, np.where(ok, less, np.inf)).astype(np.float32))
+            less = np.minimum(f, np.where(ok, less, np.inf)).astype(np.float32)
+            if np.array_equal(less, f):
+                break
+            f = _field(ok, tgt, cfg[2], less)
         self.cache[key] = f
         if len(self.cache) > self.cache_size:
             self.cache.popitem(last=False)
@@ -339,13 +342,15 @@ class ZoneNav:
         return ("sw", s), m
 
     def _toggled(self, a: int, gate_c: tuple, s: int) -> tuple:
-        """Gate centres after switch s moves its target gates to their other position."""
+        """Gate centres after switch s moves its target gates to their next position."""
         gc = list(gate_c)
         for t in self.switches[a][s]["targets"]:
             if t >= len(gc):
                 continue
             ps = self.gates[a][t]["positions"]
             far = max(ps, key=lambda p: (p[0] - gc[t][0]) ** 2 + (p[1] - gc[t][1]) ** 2)
+            if len(ps) > 2:  # D319 (the map "moving"): the one that comes after the nearest
+                far = ps[(min(range(len(ps)), key=lambda i: (ps[i][0] - gc[t][0]) ** 2 + (ps[i][1] - gc[t][1]) ** 2) + 1) % len(ps)]
             gc[t] = (round(far[0] * 4) / 4, round(far[1] * 4) / 4)
         return tuple(gc)
 

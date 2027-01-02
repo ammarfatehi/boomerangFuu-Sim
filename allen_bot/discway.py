@@ -28,7 +28,7 @@ def put_way(feat, obs, nav, ai, walls, rows, wh, center, pb, mw, alive=None) -> 
     wh, center = np.broadcast_to(wh, (len(feat), 2)), np.broadcast_to(center, (len(feat), 2)); rows, ai = np.asarray(rows, np.int64), np.asarray(ai, np.int64)
     me = (center[r] + obs[r, :2] * wh[r] * np.float32(0.5)).astype(np.float32); off = (D[r, k, :2] * wh[r]).astype(np.float32)
     if getattr(nav, "ways", None) is None: nav.ways = Ways(nav, walls)
-    line, n = nav.ways.straight(ai[r], walls, rows[r], me, off), np.linalg.norm(off, axis=-1); low = portals.least(nav.ways.doors, ai[r], me, me + off, n)
+    line, n = nav.ways.straight(ai[r], walls, rows[r], me, off), np.linalg.norm(off, axis=-1); low = portals.least(nav.ways.legs, ai[r], me, me + off, n)
     b = np.nonzero(~line | (low < n - 1))[0]
     if b.size == 0: return feat
     u, far = nav.ways.to(ai[r[b]], me[b], me[b] + off[b], pb[r[b]], mw[r[b]], walls, rows[r[b]]); there = np.isfinite(far) & (~line[b] | (far + 1 < n[b])); b, u, far = b[there], u[there], far[there]

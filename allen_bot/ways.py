@@ -96,10 +96,10 @@ class Ways:
         self.org, self.shape = np.asarray(nav.org, np.float32), np.asarray(nav.shape, np.int64)
         self.core, self.told = None, {}  # the same in Rust, once it is asked for; what it was told
         self.arrow = None  # bodyroute.put_route in Rust
-        self.shut, self.fronts, self.doors = [], [], []  # D318: cells that lie in a portal; the cell in front of each mouth; the mouths
+        self.shut, self.fronts, self.mouths, self.near, self.doors, self.legs = [], [], [], [], [], []  # D318: portals.Cells, its cells as numbers; portals.legs
         for a, mi in enumerate(nav.mis):
-            shut, at = portals.cells(mi, self.org[a], tuple(self.shape[a]), nav.cell_xy[a])
-            self.shut.append(shut); self.fronts.append([i * int(self.shape[a][1]) + j for i, j in at]); self.doors.append(portals.doors(mi) if at else [])
+            P = portals.cells(mi, self.org[a], tuple(self.shape[a]), nav.cell_xy[a], nav.ok[a]); flat = lambda c: [i * int(self.shape[a][1]) + j for i, j in c]
+            self.shut.append(P.shut); self.fronts.append(flat(P.at)); self.mouths.append(flat(P.mouth)); self.near.append(P.near); self.doors.append(P.doors); self.legs.append(portals.legs(P.doors))
         self.dots = ((self.shape + 2) / FINE).astype(np.int64)
         self.has = np.array([f is not None for f in self.floors])
         self.wet = np.zeros((len(self.floors), 1 + SHORE, *self.dots.max(0)), bool)
@@ -121,10 +121,11 @@ class Ways:
         if self.core is None:
             make = getattr(core(), "AllenWays", None)
             org, shape, dots = ([tuple(x) for x in y[:len(self.has)].tolist()] for y in (self.org, self.shape, self.dots))  # a ZoneNav may have more maps than there are floors
-            self.core = make is not None and (hasattr(make, "door") or not any(self.doors)) and CELL == 1 and SHORE == 2 and make(org, shape, dots, self.has.tolist(), self.wet, [np.ascontiguousarray(x) for x in self.nav.cell_xy[:len(org)]], LINE.tolist(), (FINE, BODY, REACH, float(GRAIN)))
+            self.core = make is not None and (hasattr(make, "legs") or not any(self.doors)) and CELL == 1 and SHORE == 2 and make(org, shape, dots, self.has.tolist(), self.wet, [np.ascontiguousarray(x) for x in self.nav.cell_xy[:len(org)]], LINE.tolist(), (FINE, BODY, REACH, float(GRAIN)))
             for a in range(len(org)) if self.core else ():
-                for c, d in zip(self.fronts[a], self.doors[a]):
-                    self.core.door(a, c, tuple(d.front.tolist()), self.fronts[a][d.to], portals.STEP)
+                for c, m, near, d in zip(self.fronts[a], self.mouths[a], self.near[a], self.doors[a]):
+                    self.core.door(a, c, m, tuple(d.front.tolist()), self.fronts[a][d.to], near, portals.STEP + self.near[a][d.to])
+                self.core.legs(a, [(*f.tolist(), *o.tolist(), far) for f, o, far in self.legs[a]])
         return self.core or None
 
     def rust_arrow(self, walls):
@@ -332,11 +333,22 @@ class Ways:
         return f
 
     def _through(self, key: tuple, e: np.ndarray, goal: list) -> np.ndarray:
-        """D318: `_to`, and a way may lead through the portals: from the cell in front of a mouth it is as far as from the one in front of the other, and STEP. Once is enough: who comes back is where he was"""
-        f, a, ny = self._to(key, e, goal), key[0], e.shape[1] + 4
-        rest = [float(f[(self.fronts[a][d.to] // e.shape[1] + 2) * ny + self.fronts[a][d.to] % e.shape[1] + 2]) for d in self.doors[a]]
-        more = [(c, float(np.round(r, 3)) + portals.STEP) for c, r in zip(self.fronts[a], rest) if np.isfinite(r)]
-        return self._to(key, e, goal + more) if more else f
+        """D318: `_to`, and a way may lead through the portals: from the front of a mouth it is as far as from that of the other, and STEP. Through the same pair once is enough: who comes back is where he was. With more pairs he may take one after the other"""
+        f, a, D = self._to(key, e, goal), key[0], self.doors[key[0]]
+        if not D:
+            return f
+        flat = lambda c: (c // e.shape[1] + 2) * (e.shape[1] + 4) + c % e.shape[1] + 2
+        at = lambda f, d: float(np.round(float(f[flat(self.fronts[a][d.to])]), 3))  # from the cell before the door he comes out of
+        out = [portals.STEP + self.near[a][d.to] for d in D]
+        rest = [at(f, d) for d in D]
+        for _ in range(len(D) // 2 - 1):
+            for k, d in enumerate(D):
+                rest[k] = min([rest[k]] + [at(self._to(key, e, [(self.fronts[a][i], 0.0)]), d) + (self.near[a][i] + out[i]) + rest[i] for i in range(len(D)) if i not in (k, d.to)])
+        more = [(c, r + o + near) for c, near, r, o in zip(self.fronts[a], self.near[a], rest, out) if np.isfinite(r)]
+        f = (self._to(key, e, goal + more) if more else f).copy()
+        for m, r, o in zip(self.mouths[a], rest, out):
+            f[flat(m)] = r + o
+        return f
 
     def inside(self, a: int, me, cells: tuple, pb, mw) -> bool:
         """Is he in one of these cells, or as near to them as one can get?"""
@@ -379,7 +391,7 @@ class Ways:
         f = np.stack([x[j] for x, j in zip(F, i)]) if K else np.zeros((0, 25), np.float32)
         v = (self.org[ai][:, None] + (at + np.float32(0.5)) * np.float32(CELL)).astype(np.float32) - me[:, None]
         for a in np.unique(ai) if any(self.doors) else ():
-            for c, d in zip(self.fronts[a], self.doors[a]):  # D318: there he walks right up to the mouth
+            for c, d in zip(self.mouths[a], self.doors[a]):  # D318: right up to the mouth
                 m, w = np.nonzero((ai[:, None] == a) & (at[..., 0] == c // self.shape[a][1]) & (at[..., 1] == c % self.shape[a][1]))
                 v[m, w] = d.front - me[m]
         d = np.linalg.norm(v, axis=-1)

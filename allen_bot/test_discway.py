@@ -25,7 +25,7 @@ def world(monkeypatch, arenas, n, fast=True):
 def spots(rng, nav, a, n):
     from allen_bot.livemap import LiveMap
     if getattr(nav, "ways", None) is None: nav.ways = Y.Ways(nav, LiveMap(nav.mis[:len(nav.mis) // 2], 1))
-    e = nav.ways._edges(a, *nav._state(a, None, None))[1].copy(); e.reshape(-1)[nav.ways.fronts[a]] = 0; c = np.argwhere(e > 0)  # not where a gate stands, nor in the mouth of a portal
+    c = np.argwhere(nav.ways._edges(a, *nav._state(a, None, None))[1] > 0)  # not where a gate stands, nor in the mouth of a portal
     return (nav.org[a] + c[rng.integers(0, len(c), n)] + 0.5).astype(np.float32)
 
 

@@ -82,13 +82,64 @@ def test_other_maps_are_as_they_were(monkeypatch, arena):
     for k in ("cells", "ok", "D", "way", "kind", "S", "of", "spots", "mid"): np.testing.assert_array_equal(getattr(new, k), getattr(old, k))
 
 
-def test_every_map_with_portals_has_doors_he_can_walk_to(monkeypatch):
-    """All maps of the game: if one has portals in pairs, both doors stand where his body gets to in a straight line from the cell beside it"""
+SEVERAL = ("city_parapet", "clouds", "maze_2", "shrine", "teleportals", "wheel", "wide_canal")  # two or three colours
+ONE = ("forest", "ring", "river_crossing")  # not split, tracks, drift (floors that move) and turn_teleportals (its walls and portals turn): row 230
+
+
+@pytest.mark.parametrize("arena", SEVERAL + ONE)
+def test_every_portal_of_every_map(arena):
+    """Row 229, "there are some maps where there are multiple portal colors": every mouth leads where the routes think, in the real simulator; who follows the navigator takes each of them and gets there"""
+    from allen_bot.probes.follow import Map
+    from allen_bot.ways import Ways
+    m = Map(arena, pots=False); D = P.doors(m.mi); t = m.routes; W = t._ways; assert len(D) == len(m.mi["teleportals"]) == len(W.doors[0]) == len(t.doors) == (len(D) // 2) * 2, arena
+    assert len(set(W.fronts[0])) == len(D)
+    for k, d in enumerate(D):  # each mouth by itself
+        q = D[d.to]; assert D[d.to].to == k
+        m.start(k); m.put(0, t.cells[t.front[k][0]]); m.s.step(m.still); gone = False
+        for _ in range(30):
+            was = m.at()[0]; m.step(_into(m, k) - was); now = m.at()[0]; gone = np.hypot(*(now - was)) > 1.2 and np.hypot(*(now - d.out)) < .6
+            if gone: break
+        assert gone, (arena, k, was, now, d)
+    bare = Routes({k: v for k, v in m.mi.items() if k != "teleportals"}, body=True); rng = np.random.default_rng(5); free = [z for z in range(t.n) if z not in [f for f, _ in t.doors] and t.ok[0, z]]; used, n, bad = {}, 0, []
+    B = np.linalg.norm(bare.cells[:, None] - t.cells[None], axis=-1).argmin(0); gain = bare.D[0][B][:, B] - t.D[0]; gain[~np.isfinite(t.D[0])] = -1; gain[:, [f for f, _ in t.doors]] = -1; gain[[f for f, _ in t.doors]] = -1
+    X, Q = np.nonzero(gain > 2); assert len(X) > 50; order = rng.permutation(len(X))
+    for o in order[:60]:
+        x, q = t.cells[X[o]], t.cells[Q[o]]; m.start(100 + n); how, took, told, track = m.trip(x, q); n += 1
+        if how != "there": bad.append((how, x, q))
+        for a, b in zip(track, track[1:]):
+            if np.hypot(*(b - a)) > 1.2:
+                k = int(np.argmin([np.hypot(*(b - d.out)) for d in D])); used[k] = used.get(k, 0) + (np.hypot(*(b - D[k].out)) < .7)
+        if n >= 20 and all(used.get(k, 0) + used.get(D[k].to, 0) > 1 for k in range(len(D))): break
+    print(arena, "pairs", len(D) // 2, "trips", n, "used", sorted(used.items()), "not there", bad); assert all(used.get(k, 0) + used.get(D[k].to, 0) > 0 for k in range(len(D))), "a portal nobody took"
+    assert len(bad) <= .1 * n
+
+
+def _into(m, k):
+    """A unit further into mouth k from its front"""
+    t = m.mi["teleportals"]; e = next(x for x in t if int(x["exit"]) == k); return P.doors(m.mi)[k].front - np.array([e["exit_up_x"], e["exit_up_y"]], np.float32)
+
+
+@pytest.mark.parametrize("arena", SEVERAL + ("maze", "forest"))
+def test_rust_says_what_numpy_says(monkeypatch, arena):
+    """The arrow of the nets with their body in it and that of the older ones, with one portal after the other"""
+    from allen_bot import fastfeat
+    I, nav, L = world(monkeypatch, arena, 64); rng = np.random.default_rng(7); n = 64; ai = np.zeros(n, np.int64); L.sync(ai, L.home[ai], np.ones((n, L.n_pr), np.float32)); mw, pb = L.home[ai], np.ones((n, L.n_pr), np.float32); W = Y.Ways(nav, L); nav.ways = W
+    for _ in range(6):
+        x, q = spots(rng, nav, 0, n), spots(rng, nav, 0, n); u, far = W.to(ai, x, q, pb, mw, L, np.arange(n))[:2]; monkeypatch.setenv("ALLEN_FAST_WAYS", "0"); slow = Y.Ways(nav, L); v, near = slow.to(ai, x, q, pb, mw, L, np.arange(n))[:2]; monkeypatch.delenv("ALLEN_FAST_WAYS")
+        assert W.core and not slow.core; np.testing.assert_allclose(far, near, atol=2e-3); assert (np.abs(u - v).max(1) < 2e-3).mean() > .97  # of two ways as long as each other each may take the other
+        low = P.least(W.legs, ai, x, q, np.full(n, 99., np.float32)); assert (far + 2.5 >= np.minimum(low, np.linalg.norm(q - x, axis=1))).all()
+
+
+def test_every_map_with_portals_has_doors_he_can_walk_to():
+    """All maps of the game: if one has portals, every mouth can be walked to in a straight line from the cell before it"""
     from bfu_sim.env import BoomerangFuEnv
+    from allen_bot.livemap import LiveMap
+    from allen_bot.zonenav import ZoneNav
     some = []
     for a in BoomerangFuEnv(arena_id="maze", active_players=2).list_arenas():
         e = BoomerangFuEnv(arena_id=a, active_players=2, powerups_enabled=False); e.reset(seed=1); mi = e.get_map_info()
         if not mi.get("teleportals"): continue
-        r = Routes(mi, body=True); some.append((a, len(mi["teleportals"]), len(r.doors)))
-        for f, to in r.doors: d = r.D[0, :, to]; assert np.isfinite(np.delete(d, [f, to])).sum() == 0; assert np.isfinite(r.D[0, f]).sum() > 20, (a, f)
-    print(some); assert ("maze", 2, 2) in some
+        nav, L = ZoneNav([mi]), LiveMap([mi], 1); W = Y.Ways(nav, L); L.sync(Z, L.home[Z], np.ones((1, L.n_pr), np.float32)); some.append((a, len(mi["teleportals"]), len(W.doors[0])))
+        for c, d, near in zip(W.fronts[0], W.doors[0], W.near[0]):
+            p = nav.cell_xy[0].reshape(-1, 2)[c]; v = d.front - p; n = np.hypot(*v); assert abs(n - near) < 2e-3 and W.clear(Z, L, Z, p[None], (v / n)[None], np.array([n], np.float32))[0], (a, p, d)
+    print(some); assert len(some) == 15 and all(n == doors for a, n, doors in some if a != "drift"), some  # drift: one of them floats on a raft

@@ -44,7 +44,7 @@ struct Map {
     lever: Vec<i64>, // (states, cells)
     flip: Vec<Vec<i64>>,
     cfgs: Vec<i64>, // (states, gates)
-    ends: Vec<[V2; 2]>,
+    ends: Vec<Vec<V2>>, // where each gate can stand, in the order a hit sends it there
     crates: Vec<(V2, f64, usize)>,
     bounds: [f32; 4],
 }
@@ -58,8 +58,8 @@ impl Map {
             return 0;
         }
         let far = |k: usize, e: usize| length([mw[2 * k] - self.ends[k][e][0], mw[2 * k + 1] - self.ends[k][e][1]]);
-        let other: Vec<i64> = (0..g).map(|k| (far(k, 1) < far(k, 0)) as i64).collect();
-        let off = |c: &[i64]| c.iter().zip(&other).map(|(a, b)| (a - b).abs()).sum::<i64>();
+        let other: Vec<i64> = (0..g).map(|k| (1..self.ends[k].len()).fold(0, |b, e| if far(k, e) < far(k, b) { e } else { b }) as i64).collect();
+        let off = |c: &[i64]| c.iter().zip(&other).filter(|(a, b)| a != b).count() as i64;
         let mut best = (i64::MAX, 0);
         for (k, c) in self.cfgs.chunks_exact(g).enumerate() {
             let o = off(c);
@@ -160,11 +160,11 @@ impl AllenGoals {
     #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self, py: Python, steps: Py<AllenSteps>, ways: Py<AllenWays>, mid: i64, spots: Vec<i64>, hits: PyReadonlyArray2<bool>, levers: Vec<(f32, f32)>, lever: PyReadonlyArray2<i64>, flip: Vec<Vec<i64>>,
-        cfgs: PyReadonlyArray2<i64>, ends: Vec<[[f32; 2]; 2]>, crates: Vec<(f32, f32, f64, usize)>, bounds: [f32; 4],
+        cfgs: PyReadonlyArray2<i64>, ends: Vec<Vec<[f32; 2]>>, crates: Vec<(f32, f32, f64, usize)>, bounds: [f32; 4],
     ) -> PyResult<()> {
         let (n, c, l) = (steps.borrow(py).n, cfgs.shape()[0], levers.len());
         let states = |x: &i64| *x < c as i64;
-        if hits.shape() != [l, n] || lever.shape() != [c, n] || c == 0 || flip.len() != c || flip.iter().any(|f| f.len() != l || !f.iter().all(states)) || cfgs.shape()[1] != ends.len() || spots.len() > G - SPOT
+        if hits.shape() != [l, n] || lever.shape() != [c, n] || c == 0 || flip.len() != c || flip.iter().any(|f| f.len() != l || !f.iter().all(states)) || cfgs.shape()[1] != ends.len() || ends.iter().any(|e| e.is_empty()) || spots.len() > G - SPOT
             || spots.iter().chain([&mid]).any(|x| *x < 0 || *x as usize >= n) || lever.as_array().iter().any(|x| *x >= l as i64)
         {
             return Err(wrong("add"));

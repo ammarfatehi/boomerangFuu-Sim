@@ -85,7 +85,7 @@ def _put_route(path, o, nav, ai, walls, rows, pb, mw) -> np.ndarray:
     r, off, rest = np.concatenate([np.array(r, np.int64), m]), np.concatenate([np.array(off, np.float32).reshape(-1, 2), v]), np.concatenate([np.array(rest, np.float32), np.full(len(m), 1.2, np.float32)])
     n = np.linalg.norm(off, axis=-1)
     u, far, slash = off / np.maximum(n, 1e-5)[:, None], n.copy(), np.zeros(len(r), bool)
-    low = portals.least(W.doors, ai[r], me[r], np.array(box, np.float32).reshape(-1, 4), n); line = W.clear(ai[r], walls, rows[r], me[r], u, n - rest)
+    low = portals.least(W.legs, ai[r], me[r], np.array(box, np.float32).reshape(-1, 4), n); line = W.clear(ai[r], walls, rows[r], me[r], u, n - rest)
     b = np.nonzero(~line | (low < n - 1))[0]  # the way around, or through a portal though he could walk straight there (D318)
     if b.size:
         v, f, s = W.route(ai[r[b]], me[r[b]], [to[k] for k in b], pb[r[b]], mw[r[b]], walls, rows[r[b]])

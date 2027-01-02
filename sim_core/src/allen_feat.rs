@@ -251,7 +251,6 @@ impl Nav {
             heap.push((Reverse(0), c));
         }
         let diag = std::f64::consts::SQRT_2 as f32;
-        let mut doors = through;
         loop {
             while let Some((Reverse(bits), u)) = heap.pop() {
                 let du = f32::from_bits(bits);
@@ -281,16 +280,19 @@ impl Nav {
                     }
                 }
             }
-            if !doors {
+            if !through {
                 break;
             }
-            doors = false; // once more, from the mouths: there it is as far as from the other one, and a step
+            // once more, from the mouths: there it is as far as from the other one, and a step; until no portal makes a way shorter
             let less: Vec<(usize, f32)> = ar.doors.0.iter().map(|x| (x.0, d[x.1] + ar.doors.1)).collect();
             for (c, v) in less {
                 if ok[c] && v < d[c] {
                     d[c] = v;
                     heap.push((Reverse(v.to_bits()), c));
                 }
+            }
+            if heap.is_empty() {
+                break;
             }
         }
         self.fields.push(d);
@@ -450,6 +452,13 @@ impl Nav {
                     best = d;
                     far = p;
                 }
+            }
+            let ps = &ar.gate_pos[t];
+            if ps.len() > 2 {
+                // D319: the one that comes after the nearest
+                let d = |p: &(f64, f64)| (p.0 - cx).powi(2) + (p.1 - cy).powi(2);
+                let near = (1..ps.len()).fold(0, |b, i| if d(&ps[i]) < d(&ps[b]) { i } else { b });
+                far = ps[(near + 1) % ps.len()];
             }
             out[2 * t] = round4(far.0);
             out[2 * t + 1] = round4(far.1);
