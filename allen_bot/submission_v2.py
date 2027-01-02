@@ -127,7 +127,7 @@ def _gelu_exact(x: np.ndarray) -> np.ndarray:
 
 # Every part and switch a net file can have (actor_enc.NAME) that this file handles. A new one goes here once it is built in below (test_net_switches.py).
 KNOWN = set("""self_enc opp_enc disc_enc grid_enc trunk res attn core head router seer move_hold obs_mask press_min trunk_norm throw_toggle menu rel lock aim_lock keep no_slash
-two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input nav_input map_input disc_way body_route map_truth style_gate walk_hold""".split())
+two_step dash_ahead goals true_inputs ready_inputs kill_input fight_inputs seat_input dash_clock shield_input push_input edge_input nav_input map_input disc_way body_route portal_foe map_truth style_gate walk_hold""".split())
 
 
 class AllenBotV2:
@@ -209,6 +209,7 @@ class AllenBotV2:
         self._zone_cache: dict = {}
         self._mapgrid = None
         self._truth, self._truth_cache = None, {}  # D243: where the map really ends
+        self._look = None  # D318: who is seen through a portal now
         self._live, self._live_cache = None, {}  # D148: gates, pots, portals and floor as they are now
         self._grid_cache: dict = {}
         self._map_state = None
@@ -557,9 +558,14 @@ class AllenBotV2:
         if "actor_enc.push_input" in self.w:  # D262
             from allen_bot.pushes import put_push
             put_push(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
+        self._look, line = None, obs
+        if "actor_enc.portal_foe" in self.w and self._truth is not None:  # D318
+            from allen_bot.beyond import look
+            self._look = look(self._truth.win, obs[None, :], np.zeros(1, np.int64), self._arena_wh, self._arena_center, walls, np.zeros(1, np.int64), np.ones(1, bool), "actor_enc.disc_way" in self.w)
+            line = obs if self._look is None else self._look.raw(obs[None, :])[0]
         if "actor_enc.edge_input" in self.w:  # D264
             from allen_bot.edges import put_edges
-            put_edges(feat, obs[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
+            put_edges(feat, line[None, :], side, walls, np.zeros(1, np.int64), self._arena_wh, self._arena_center, self._free)
         if "actor_enc.map_input" in self.w and self._index is not None:  # D308
             from allen_bot.mapindex import index_of
             index_of(feat)[:] = self._index
@@ -596,7 +602,9 @@ class AllenBotV2:
             feat = np.concatenate([feat, self._goals.refresh(np.zeros(1, np.int64), feat[None], self._arena_wh, self._arena_center, side, [x[None] for x in self._mapgrid.dyn_from_map_state(0, self._map_state)], walls=walls if self._live is not None else None)[0]])
         if "actor_enc.nav_input" in self.w and self._nav is not None:  # last: the router reads all the others
             feat = self._nav.put(np.ascontiguousarray(feat[None], np.float32), np.ones(1, bool), np.zeros(1, np.int64), self._arena_wh, self._arena_center, side,
-                                 [x[None] for x in self._mapgrid.dyn_from_map_state(0, self._map_state)], None, walls)[0]
+                                 [x[None] for x in self._mapgrid.dyn_from_map_state(0, self._map_state)], None, walls, False, self._look, self.fe.fight_in)[0]
+        elif self._look is not None:
+            feat = self._look.put(np.ascontiguousarray(feat[None], np.float32), self.fe.fight_in)[0]
         return self.logits_from_features(feat)
 
     def _decide(self, obs: np.ndarray) -> np.ndarray:
@@ -620,7 +628,8 @@ class AllenBotV2:
         if self.menu:
             o = adapt_obs_277(np.nan_to_num(np.asarray(obs, np.float32).reshape(-1)))[None]
             e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
-            self._seq, held = decode_menu(np.array(out[:1]), e[:, :2] * self._arena_wh * (e[:, 4:5] > 0.5), self.frame_skip, self._charging)
+            to = e[:, :2] * self._arena_wh * (e[:, 4:5] > 0.5)
+            self._seq, held = decode_menu(np.array(out[:1]), to if self._look is None else self._look.line(to), self.frame_skip, self._charging)
             self._held = bool(held[0])
             if self.goals_on:
                 self._goals.choose(np.array(out[1:2]))

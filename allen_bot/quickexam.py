@@ -49,7 +49,7 @@ def numbers_on(maps: str, n: int) -> list[int]:
 
 
 UNIT = int(os.environ.get("ALLEN_EXAM_UNIT", "8"))  # Mac: rows from which on the nets' dense layers use Apple's matrix unit, where it gives the same bits; 0: never
-PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "map_input", "style_gate.weight")]
+PARTS = [f"actor_enc.{k}" for k in ("map_truth", "dash_clock", "disc_way", "seat_input", "push_input", "edge_input", "shield_input", "body_route", "nav_input", "map_input", "portal_foe", "style_gate.weight")]
 F32 = np.float32
 
 
@@ -247,6 +247,7 @@ class Seats:
         self.style = None  # D255: (n, STYLE_W), what each seat is told about its enemy
         self.nav = None  # D286, when a net asks
         self.index = None  # D308, when a net asks
+        self.mouths = None  # D318, when a net asks
         self.places: dict = {}  # Speed 15: the places of the seats whose nets choose where to walk (goals.Goals), with and without D272's body
 
     def ways(self, net: Net):
@@ -307,7 +308,7 @@ class Seats:
         if self.fresh.any() and not self.old:
             self.rec.reset(self.fresh)
         a = full(ai)
-        map_truth, dash_clock, disc_way, seat_input, push_input, edge_input, shield_input, body_route, nav_input, map_input, style_gate, dash, goes = self.has[:, r]
+        map_truth, dash_clock, disc_way, seat_input, push_input, edge_input, shield_input, body_route, nav_input, map_input, portal_foe, style_gate, dash, goes = self.has[:, r]
         mapped = map_truth  # D243
         if mapped.any():
             from allen_bot.maptruth import RAYS, MapTruth, put_edge
@@ -333,12 +334,18 @@ class Seats:
             from allen_bot.pushes import free_border, put_push
             q = r[told]
             feat[q] = put_push(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
+        see, line = None, seen
+        if portal_foe.any():  # D318
+            from allen_bot.beyond import look, mouths
+            self.mouths = mouths(W.info) if self.mouths is None else self.mouths
+            see = look(self.mouths, full(seen), a, W.wh[a], W.mid[a], self.live, np.arange(n), full(portal_foe), full(disc_way))
+            line = seen if see is None else see.raw(full(seen))[r]
         told = edge_input
         if told.any():
             from allen_bot.edges import put_edges
             from allen_bot.pushes import free_border
             q = r[told]
-            feat[q] = put_edges(feat[q], seen[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
+            feat[q] = put_edges(feat[q], line[told], oob_side_277(raw)[told], self.live, q, W.wh[ai[told]], W.mid[ai[told]], free_border(W.info)[ai[told]])
         told = map_input
         if told.any():
             from allen_bot.mapindex import INDEX_AT, INDEX_W, index_rows
@@ -356,7 +363,9 @@ class Seats:
         f = np.concatenate([feat[r], self.fast.grid(at, raw, mw, sw, pb), arrow] + ([] if self.old else [self.fe.rec_out[r]]), -1)
         told = nav_input
         if self.nav is not None:  # D286, last: the router reads all the others
-            f = self.nav.put(full(f), full(told), a, W.wh[a], W.mid[a], full(np.nan_to_num(oob_side_277(raw))), (full(mw), full(sw), full(pb)), new, self.live)[r]
+            f = self.nav.put(full(f), full(told), a, W.wh[a], W.mid[a], full(np.nan_to_num(oob_side_277(raw))), (full(mw), full(sw), full(pb)), new, self.live, False, see, self.fe.fight_in)[r]
+        elif see is not None:
+            f = see.put(full(f), self.fe.fight_in)[r]
         if self.style is not None:
             from allen_bot.stylein import style_of
             told = style_gate
@@ -405,7 +414,7 @@ class Seats:
         if self.old:
             self.seq[:, r] = np.concatenate([DIRS[move], np.stack(moves[1:], -1)], -1)
             return
-        e = seen[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
+        e = line[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]  # the moves are angles from this line
         self.seq[:, r], self.held[r] = decode_menu(move, e[:, :2] * W.wh[ai] * (e[:, 4:5] > 0.5), 2, holding(f)[0])
 
 

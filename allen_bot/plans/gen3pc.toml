@@ -33,12 +33,7 @@ ARENAS = "rooms,maze,enclosed"
 args = "--lr-max 0.001 --dash-right --shaping-anneal 0.02 --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"   # shaping-anneal pays nothing here, the critic sees it: done after 4M, as in Gen 2
 drop = ["--foresee"]                # a kill has to pay .5 or more for it
 
-[arms.W_SMCO]
-title = "Slasher, many dashes, up close"
-style = "slash many close open"
-seeds = [1]
-INIT = "laptop:~/.bfu/league/G2_SMCO.pt"
-args = "--bias box_slash_close_open=0.9 pace_many=1 pace_now=0.4"
+# W_SMCO (slasher, many dashes, up close) is trained in plan soapmeta, with Adam and with SOAP, the same way otherwise (D323; Allen: "take one of the metas and then train it on both"). Its saves are Gen 3 too
 
 [arms.W_DMCO]
 title = "Straight thrower, many dashes, up close"

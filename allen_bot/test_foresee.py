@@ -249,3 +249,12 @@ def test_a_kill_counts_also_when_i_die_in_the_same_decision():
     from allen_bot.privileged import PRIV_TOTAL_DIM
     n = 4; o, p, f = np.zeros((1, n, 1200), np.float32), np.zeros((1, n, PRIV_TOTAL_DIM), np.float32), np.zeros((1, n), bool); rew, died = np.array([[1., .2, -.8, 0.]], np.float32), np.array([[False, True, True, False]])
     x = Q.facts(o, p, rew, died, ~f, f, death=-.8); np.testing.assert_array_equal(x[0, :, 8:10], [[0, 1], [1, 1], [1, 0], [0, 0]])
+
+
+def test_a_jump_through_a_portal_is_no_move():
+    """D318: whoever goes through a portal, or is seen through one from now on, jumps; where he is half a second later is then no answer. Everything else counts as before"""
+    f = _facts(200, 6, 3); f[..., 11] = 0; f[..., 8:11] = 0, 0, 1; f[..., 4] = 1; f[..., 7] = 0; _, _, xy, ok = Q.answers(f); g = f.copy(); g[100:, 2, :2] += 20; g[50:, 4, 2] -= 20; _, _, new, here = Q.answers(g)
+    gone = ok & ~here; want = np.zeros_like(gone)
+    for c, h in ((0, Q.NEAR), (2, Q.H)): want[100 - h:100, 2, c:c + 2] = True
+    for c, h in ((4, Q.NEAR), (6, Q.H)): want[50 - h:50, 4, c:c + 2] = True
+    assert ok.all() and np.array_equal(gone, want); np.testing.assert_allclose(np.where(here, new, 0), np.where(here, xy, 0), atol=1e-5)

@@ -150,6 +150,7 @@ class SnapshotPool:
         self.active_rounds = 400
         self._few: np.ndarray | None = None
         self._few_left = 0
+        self.mouths = None  # D318
         self.nav, self._later = None, ()  # D286: the navigator of the opponents that have --nav-input; the nets for which the card picks the place (Speed 37)
         self.fe_t: FeatureExtractor | None = None  # D156: opponents with the corrected inputs (--true-inputs) have their own
         self.rec_t: RecallTracker | None = None
@@ -410,7 +411,8 @@ class SnapshotPool:
             self.held[reset.reshape(-1)] = False
             feat = np.concatenate([feat, self.rec.update(raw, self.held, env.arena_wh[ai], snap.reshape(-1))], -1)
         if is_true.any():
-            self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K, told)
+            see = self._true_inputs(env, feat, own, base, raw, ai, tru.reshape(-1), reset.reshape(-1), L, K, told)
+            raw = raw if see is None else see.raw(raw)  # the moves are angles from the line to the enemy
         rows = np.nonzero(snap.reshape(-1))[0]
         return dict(feat=feat, base=base, raw=raw, ai=ai, reset=reset, styled=styled, rows=rows, idx=env.snap_idx[:, L:L + K].reshape(-1)[rows])
 
@@ -526,8 +528,8 @@ class SnapshotPool:
         out[:, :, L:L + K] = sub.reshape(-1, N, K, 5)
         return out
 
-    def _true_inputs(self, env, feat, own, base, raw, ai, tru, reset, L, K, mapped=None) -> None:
-        """D156: overwrite the rows of opponents trained with --true-inputs, the way AllenVecEnv._refresh_features makes them."""
+    def _true_inputs(self, env, feat, own, base, raw, ai, tru, reset, L, K, mapped=None):
+        """D156: overwrite the rows of opponents trained with --true-inputs, the way AllenVecEnv._refresh_features makes them. -> beyond.Look, who is seen through a portal, or None"""
         M = len(raw)
         if self.fe_t is None or self.fe_t.M != M:
             from allen_bot.livemap import LiveMap
@@ -561,10 +563,17 @@ class SnapshotPool:
         if pu.any():
             q = np.nonzero(tru & pu[at])[0]
             f[q] = put_push(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
+        fo, see = self.which("foe", arch=True), None  # D318
+        if fo.any():
+            if self.mouths is None or self.mouths[0] is not env.arena_infos:
+                from allen_bot.beyond import mouths
+                self.mouths = env.arena_infos, mouths(env.arena_infos)
+            from allen_bot.beyond import look
+            see = look(self.mouths[1], raw, ai, env.arena_wh[ai], env.arena_centers[ai], self.live_map, np.arange(M), tru & fo[at], wy[at])
         eg = self.which("edge", arch=True)  # D264
         if eg.any():
             q = np.nonzero(tru & eg[at])[0]
-            f[q] = put_edges(f[q], raw[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
+            f[q] = put_edges(f[q], (raw if see is None else see.raw(raw))[q], env.oob_side[:, L:L + K].reshape(M, -1)[q], self.live_map, q, env.arena_wh[ai[q]], env.arena_centers[ai[q]], env.free_border[ai[q]])
         ix = self.which("index", arch=True)  # D308
         if ix.any():
             q = np.nonzero(tru & ix[at])[0]
@@ -586,7 +595,10 @@ class SnapshotPool:
                 from allen_bot.navigator import Navigator
                 self.nav, reset = Navigator(env.arena_infos, M), np.ones(M, bool)
             self.nav.put(feat, tru & led[at], ai, env.arena_wh[ai], env.arena_centers[ai], env.oob_side[:, L:L + K].reshape(M, -1), (mw, _, pb), reset, self.live_map,
-                         bool(self._later) and bool(np.isin(at[tru & led[at]], list(self._later)).all()))
+                         bool(self._later) and bool(np.isin(at[tru & led[at]], list(self._later)).all()), see)
+        elif see is not None:
+            see.put(feat)
+        return see
 
     def _styled(self, env, r: np.ndarray, a: np.ndarray, logits: list, L: int, K: int) -> np.ndarray:
         """D133: the net's choices a (n, 4) for rows r, played in each row's style of this round."""

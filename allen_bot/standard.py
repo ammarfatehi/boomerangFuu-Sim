@@ -32,14 +32,16 @@ INPUTS = {
     "--nav-input": ("nav_input", _w("add_nav"), ("--no-history", "--input-scales"), "which way to walk to the place the auto router names (D286)"),
     "--map-input": ("map_input", _w("add_index"), ("--no-history", "--input-scales"), "which map this is (D308)"),
     "--body-route": ("body_route", _mark("body_route"), (), "the arrow to the enemy, and the navigator, never lead into a corner (D272)"),
+    "--portal-foe": ("portal_foe", _mark("portal_foe"), (), "enemies and discs seen through a portal are where one sees them (D318)"),
 }
+NOT_WITH = {"--nav-input": ("--goals",), "--portal-foe": ("--goals", "--dash-ahead")}  # left out beside these: the places inside the net (D177 to D285) have a navigator of their own, and both turn by the line to the enemy themselves
 NEED = ("--true-inputs", "--menu")
 TRAINING = {"--true-critic": "the critic reads the game's own clocks (D243)"}  # not an input of the net: it plays without
 
 
 def missing(sd: dict) -> list[str]:
     """the standard inputs a net does not have"""
-    return [f for f, (key, *_) in INPUTS.items() if f"actor_enc.{key}" not in sd and not (f == "--nav-input" and "actor_enc.goals" in sd)]
+    return [f for f, (key, *_) in INPUTS.items() if f"actor_enc.{key}" not in sd and not any(f"actor_enc.{x[2:].replace('-', '_')}" in sd for x in NOT_WITH.get(f, ()))]
 
 
 def taught(sd: dict, but=()) -> dict:
@@ -53,12 +55,12 @@ def standard(args: list[str], folder: str) -> tuple[list[str], str]:
         raise ValueError(f"the standard inputs need {' and '.join(why)}")
     if why := sorted({x for f, (_, _, no, _) in INPUTS.items() for x in no if x in args}):
         raise ValueError(f"the standard inputs do not go with {', '.join(why)}")
-    old = "--goals" in args  # the places inside the net (D177 to D285), the form before D286: it has a navigator of its own, a second one would be another way to another place
+    out = [f for f, no in NOT_WITH.items() if any(x in args for x in no)]
     later = []  # a run that goes on (RESUME) keeps the inputs it began with: its net and its optimizer are as wide as they were
     if "--no-resume" not in args and (state := Path(folder) / "resume.pt").exists():
-        later = [f for f in missing(torch.load(state, map_location="cpu", weights_only=False)["policy"]) if f not in args and not (old and f == "--nav-input")]
-    args = args + [f for f in (*INPUTS, *TRAINING) if f not in args and f not in later and not (old and f == "--nav-input")]
-    say = f"all {len(INPUTS)} standard inputs" + " but --nav-input (--goals: the places are inside the net)" * old + f" but {', '.join(later)}: this run goes on, and began without" * bool(later)
+        later = [f for f in missing(torch.load(state, map_location="cpu", weights_only=False)["policy"]) if f not in args and f not in out]
+    args = args + [f for f in (*INPUTS, *TRAINING) if f not in args and f not in later and f not in out]
+    say = f"all {len(INPUTS)} standard inputs" + "".join(f" but {f} (not with {' or '.join(NOT_WITH[f])})" for f in out) + f" but {', '.join(later)}: this run goes on, and began without" * bool(later)
     if "--init" not in args:
         return args, f"{say}, from scratch"
     i = args.index("--init") + 1

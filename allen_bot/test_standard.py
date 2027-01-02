@@ -31,13 +31,15 @@ def test_a_net_from_scratch_gets_all_of_them_once(tmp_path):
 def test_a_net_with_places_of_its_own_gets_no_second_navigator(tmp_path):
     a, say = S.standard(OK + ["--goals"], str(tmp_path)); assert "--nav-input" not in a and "--edge-input" in a and "--goals" in say
     assert "--nav-input" not in S.missing(net() | {"actor_enc.goals": torch.tensor(1.0)}) and "--nav-input" in S.missing(net())
+    assert "--portal-foe" not in a and "--portal-foe" not in S.standard(OK + ["--dash-ahead"], str(tmp_path))[0] and "--portal-foe" in S.standard(OK, str(tmp_path))[0]
 
 
 def test_an_old_net_is_taught_what_it_lacks_whatever_it_has(tmp_path):
-    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", nav="--nav-input", index="--map-input", route="--body-route")
+    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", nav="--nav-input", index="--map-input", route="--body-route", foe="--portal-foe")
     assert set(keys.values()) == set(S.INPUTS)
     for n in (0, 1, 2, len(keys)):
         for has in itertools.combinations(keys, n):
+            if "foe" in has and "map" not in has: continue  # there is no such net
             sd = net(**dict.fromkeys(has, True)); f = tmp_path / f"{'_'.join(has) or 'none'}.pt"; torch.save(sd, f)
             assert set(S.missing(sd)) == set(S.INPUTS) - {keys[k] for k in has}
             a, _ = S.standard(OK + ["--init", str(f)], str(tmp_path)); new = a[a.index("--init") + 1]

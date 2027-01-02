@@ -7837,7 +7837,15 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 - Checked (`test_portal_map.py`): what the mouth shows equals the picture of a bot that stands where it would come out; rays against a walk in small steps; Python equals Rust.
 - Nets that never trained with it, 400 rounds on Maze each, with and without: flag4x, flag3g, flag_new against Mick and Juker 90.5% and 89.7% on average. No harm; whether it helps, only a training can say.
 - Cost: .7 to 1.1 ms more per 256 bots that are all on Maze, and a third of the matches are there.
-- **Open:** where the enemy and the boomerangs are is still the straight line.
+
+**Enemies and boomerangs (AURORA session, row 229).** I had put this after the start of Gen 3; Allen: "I feel like this is a safe change." So Gen 3 has it from the start. `beyond.py`: who stands behind a mouth, with nothing between us and the mouth, and nearer that way than straight through the walls, is where one sees him: place, distance, direction, closing in, the looks before, where his dash ends; discs the same.
+- **The moves turn with it.** All moves are angles from the line to the enemy. So "throw straight at him" now goes into the mouth. Everything told as such an angle uses the same line: where each dash lands (D264), the way the navigator leads, the turned inputs.
+- It is the last step before the net. Routes, forecasts, who is thrown where, the critic and the pay go on with the real places. "In reach of a slash" stays real too: a slash does not go through a portal.
+- **A switch of the net, `--portal-foe`, now a standard input.** So every new training gets it by itself, and nets from before play exactly as before. Not with --goals and --dash-ahead (older).
+- The extra questions of D159 ("where is he in half a second") are not asked across a jump: a place that moves over 5 in one decision went through a portal, or is seen through one from now on.
+- Checked (`test_beyond.py`): what he hears just before he goes through is what he hears just after; against a slow reading of the rule on 3,000 places; in the simulator, discs thrown at where the enemy seems to be kill him in over 70%, thrown at where he really is in under 30%; learner, pool net and match bot say the same in every input with the two standing at the mouths; the quick exam and real matches play the same rounds; on maps without a portal nothing changes.
+- Nets that never trained with it (`probes/portal_foe.py`, 400 rounds on Maze against Mick and Juker each; G2_SMCO, G2_ST_far, G2_WT_near, flag3g): 41.4% with and 41.0% without on average, no pair further apart than 2.3 points. No harm; whether it helps, only a training can say.
+- Cost: .8 ms per 256 bots that are all on Maze.
 
 ## Speed 45 (2027-01-01): own programs on the Mac's matrix unit, and walls near a ray are looked up
 Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) spend 70 to 85% of their time. Same play, to the bit.

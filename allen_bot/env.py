@@ -28,6 +28,7 @@ from allen_bot.situations import LAST, OWN, Situations, game_log, valid
 from allen_bot.aimbot import AimBot, DT
 from allen_bot.eval_bots import load_world
 from allen_bot.aimbot import N_DISC, V2_DISC_OFF, V2_DISC_W, V2_ENEMY_OFF
+from allen_bot.beyond import look, mouths
 from allen_bot.menu import decode as decode_menu, holding
 from allen_bot.maptruth import RAYS, MapTruth, floor_infos, put_edge
 from allen_bot.pushes import free_border, put_push
@@ -148,6 +149,7 @@ class AllenVecEnv:
         dash_right: bool = False,  # D275: scripted enemies and old button nets turn before they dash (dashright.py)
         fight_inputs: bool = False,  # D153: stun clocks, can he slash, clear line, how long I have to react (with true_inputs)
         body_route: bool = False,  # D272: the arrow to the enemy and the navigator only lead where his body fits (bodyroute.py, routes.py)
+        portal_foe: bool = False,  # D318: enemies and discs seen through a portal are where one sees them (beyond.py)
         disc_way: bool = False,  # D270: the direction to my own disc is the way to walk there (discway.py)
         map_input: bool = False,  # D308: which map this is (mapindex.py)
         nav_input: bool = False,  # D286: which way the navigator leads, to the place the auto router names (navigator.py)
@@ -256,6 +258,9 @@ class AllenVecEnv:
             raise RuntimeError("true_critic needs obs v2 and the simulator of this branch (get_sd_start, D243): build it")
         self.push_input, self.edge_input, self.disc_way = bool(push_input), bool(edge_input), bool(disc_way)
         self.body_route = bool(body_route)
+        self.mouths, self._look = mouths(self.arena_infos) if portal_foe else None, None
+        if portal_foe and (not (self.map_truth and menu) or goals or dash_ahead):
+            raise ValueError("portal_foe needs map_truth and the menu, and does not go with goals or dash_ahead")
         if self.disc_way and not (true_inputs and path_feats):
             raise ValueError("disc_way needs true_inputs and path_feats (the routes)")
         if self.edge_input and (not (true_inputs and menu and oob_feats) or self.active_players > 4):
@@ -601,6 +606,8 @@ class AllenVecEnv:
         if self.live is not None:  # D148: the map as it is now
             mw, _, pb = (np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic())
             walls, w_idx = self.live.sync(ai_rep, mw, pb), np.arange(len(ai_rep))
+        if self.mouths is not None:  # D318: what the net hears and the moves it makes are about the same place
+            self._look = look(self.mouths, raw, ai_rep, wh_rep, c_rep, walls, w_idx, self.alive.reshape(-1), self.disc_way)
         if reset_mask is not None:
             self.throw_held[reset_mask] = False
             if self.rec is not None:
@@ -626,7 +633,7 @@ class AllenVecEnv:
         if self.push_input:
             put_push(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
         if self.edge_input:
-            put_edges(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
+            put_edges(self._feat_obs, raw if self._look is None else self._look.raw(raw), self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
         if self.map_input:
             index_of(self._feat_obs)[:] = self.index_rows[ai_rep]
         if self.shield_input:
@@ -659,7 +666,10 @@ class AllenVecEnv:
         if self.navigator is not None:  # last: the router reads all the others
             side, dyn = self.oob_side[:, : self.L].reshape(self.num_agents, -1), [np.repeat(np.asarray(x), self.L, axis=0) for x in self.vec.get_map_dynamic()]
             self.navigator.put(self._feat_obs, self.alive.reshape(-1), ai_rep, wh_rep, c_rep, side, dyn, reset_mask, walls,
-                               self.pick_later and not self.opp_label and self.style_bank is None)  # those two write into the inputs after this
+                               self.pick_later and not self.opp_label and self.style_bank is None,  # those two write into the inputs after this
+                               self._look, self.fe.fight_in)
+        elif self._look is not None:
+            self._look.put(self._feat_obs, self.fe.fight_in)
         return self._feat_obs
 
     def path_for(self, s0: int, s1: int, alive: np.ndarray, truth=False):
@@ -1117,7 +1127,8 @@ class AllenVecEnv:
         if self.menu:  # D140
             o = self.obs[:, :L].reshape(N * L, -1)
             e = o[:, V2_ENEMY_OFF:V2_ENEMY_OFF + 5]
-            seq, self.throw_held = decode_menu(learner_actions[:, 0], e[:, :2] * np.repeat(wh, L, 0) * (e[:, 4:5] > 0.5), self.frame_skip,
+            to = e[:, :2] * np.repeat(wh, L, 0) * (e[:, 4:5] > 0.5)
+            seq, self.throw_held = decode_menu(learner_actions[:, 0], to if self._look is None else self._look.line(to), self.frame_skip,
                                                  holding(self._feat_obs)[0] if self.dash_cancel else None)
             seq = seq.reshape(-1, N, L, 5)
             a5 = seq[0]

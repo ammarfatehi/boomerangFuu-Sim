@@ -37,11 +37,14 @@ class Navigator:
         self.goals, self.router = G.Goals(infos, M, body=True), router or the_router()
         self.open = None  # the rows whose place the graphics card still has to pick, and their places
 
-    def put(self, feat, on, ai, wh, mid, side, dyn, reset, walls, later: bool = False) -> np.ndarray:
+    def put(self, feat, on, ai, wh, mid, side, dyn, reset, walls, later: bool = False, look=None, fight: int = 0) -> np.ndarray:
         """feat (M, READS or more): all other inputs, complete; written in place in the rows `on` (M,). The rest as goals.Goals.refresh
-        later (Speed 37): the graphics card picks the place, together with the bot's move (cardplay.py): ask() writes the question down, told() does the rest of this"""
+        later (Speed 37): the graphics card picks the place, together with the bot's move (cardplay.py): ask() writes the question down, told() does the rest of this
+        look (beyond.py, D318): who is seen through a portal; the ways are worked out from where everybody is, then the router and the net hear of him where he seems to be"""
         g, on = self.goals, np.asarray(on, bool)
         places = g.refresh(np.where(on, ai, -1), feat, wh, mid, side, dyn, reset, walls); r = np.nonzero(on)[0]
+        if look is not None:
+            look.put(feat, fight); look.turn(places)
         self.open = (r, places[r]) if later else None
         if later or not len(r):
             return feat
