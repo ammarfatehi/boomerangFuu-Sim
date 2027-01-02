@@ -138,6 +138,9 @@ def _portals_of(kind: str, map_info: dict) -> list:
     if not map_info.get("teleportals"):
         return []
     b = SCRIPT_KINDS[kind.partition(":")[0]]()
+    for x in ("_nav_cache", "_grid_cache", "_walls_cache"):  # only its portals are read, so it does not work out a hundred fields of ways first
+        if hasattr(b, x):
+            getattr(b, x)[map_info.get("arena_id")] = None
     b.on_round_start(map_info)
     return list(getattr(b, "portals", []))
 

@@ -20,8 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
-MAKERS = (("livemap", "floor_picture"), ("zonenav", "_own_side"), ("mapgrid", "raster"), ("edges", "drops"), ("ways", "water"), ("maptruth", "floor_edges"))
-SOURCES = ("edges", "livemap", "mapgrid", "maptruth", "nav", "physics", "ways", "zonenav")  # all of them for each: a change to one of them costs one more start, a forgotten one wrong pictures (test_keep.py)
+MAKERS = (("livemap", "floor_picture"), ("zonenav", "_own_side"), ("zonenav", "_block_fields"), ("mapgrid", "raster"), ("edges", "drops"), ("ways", "water"), ("maptruth", "floor_edges"))
+SOURCES = ("edges", "livemap", "mapgrid", "maptruth", "nav", "physics", "portals", "ways", "zonenav")  # all of them for each: a change to one of them costs one more start, a forgotten one wrong pictures (test_keep.py)
 DAYS = 3
 _here: dict = {}
 _state = {"source": None, "tidy": False}
