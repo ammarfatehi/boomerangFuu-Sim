@@ -7840,7 +7840,7 @@ Row 226, Allen on 20270101_232425_maze_botmatch_r6_Human_vs_G1_RW_26: "It does n
 | shots.py (sure throws) | no, and it says so |
 | the simulator's own inputs (the run above could not show it, they came from a map with its portals both times) | no: nothing about portals in `write_observations_v2`; the enemy across the portal or as far elsewhere changes his position only |
 
-**How much.** Of all pairs of places on Maze the portal is the shorter way for 14%, by 3 or more for 9%. `probes/portals.py`, 646 rounds on Maze between our bots: it is 3 or more shorter in 3 to 10% of the time, and they go through it 57 times, 9 in 100 rounds. In 34 recorded Maze rounds against a human: humans 54 times, bots once. In those rounds the bot stands still in 33% of the frames with the human near across the portal, in 18% with the human as near without it.
+**How much.** Of all pairs of places on Maze the portal is the shorter way for 14%, by 3 or more for 9%. `probes/portals.py`, 646 rounds on Maze between our bots: it is 3 or more shorter in 3 to 10% of the time, and they go through it about once in 100 rounds (29 times in 1,340 rounds, both sides counted; here stood 9 in 100 until Jan 2: the script took every death for a trip). In 34 recorded Maze rounds against a human: humans 54 times, bots once (36 rounds on Jan 2, each jump checked from mouth to mouth: 55 and 3). In those rounds the bot stands still in 33% of the frames with the human near across the portal, in 18% with the human as near without it.
 ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. So both are needed: inputs that count the portal, and opponents that use it. Our own bots may become those once their router leads them through.
 
 **Not the portal:** in the same round its boomerang lay on its own side from 3.3 s to the end, 9 to 11 to walk, and it never fetched it. G1_RW_26 has no router (as RQ_few, D314).
@@ -7857,7 +7857,20 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 2. Untrained, on Maze, same seeds: at least twice as many trips through the portal, and no fewer wins than can be luck.
 3. Trained 5M from flag4x, two with and two without, same opponents, judged on the three maps: better or can't tell: it stays (the input was wrong before). Worse: out again.
 
-**Mark 1, the round fed again** (139 decisions, 6.7 away through the portal): flag4x passes: the arrow points to the portal (cos .99, was -.85; above .5 in all of them, was none) and says 6.4 (was 20.0). G1_RW_26, which has the old arrow, passes in direction (cos .99), **not in distance**: it says 12.5 (was 21.3), why was not looked at. Untrained, neither walks to the portal more than before: the net has to learn it.
+**Mark 1, the round fed again** (139 decisions, 6.7 away through the portal): flag4x passes: the arrow points to the portal (cos .99, was -.85; above .5 in all of them, was none) and says 6.4 (was 20.0). G1_RW_26, which has the old arrow, passes in direction (cos .99), **not in distance**: it says 12.5 (was 21.3), why was not looked at. Untrained, neither walks to the portal more than before in this round.
+
+**Mark 2, untrained nets on Maze, same seeds: passed.** `probes/portals.py`, both sides with the fix or both without:
+| | rounds | trips through the portal, both sides | won |
+|---|---|---|---|
+| flag4x and flag3g among themselves, without | 1,340 | 29 | 48.7% |
+| with | 1,345 | 335 | 49.7% |
+| G1_RW_26 (no router) against them, without | 438 | 33 | 29.5% |
+| with | 376 | 164 | 25.0%, can be luck |
+| against MickBot, who has portal rules of its own: flag4x | 1,878 and 1,931 | 0 and 5 by flag4x | 94% and 96% |
+| flag3g | 1,830 and 1,837 | 1 and 3 by flag3g | 89% and 88% |
+| G1_RW_26 | 300 and 332 | 0 and 3 by it | 28% and 30% |
+So they do use it at once, twelve times as often against each other. Against MickBot hardly: the portal is the shorter way there 14 to 18% of the time, and still they go 3 to 5 times in 1,900 rounds. Why was not looked at.
+- Seen by the way: MickBot went through the portal 739 times in 300 rounds against G1_RW_26 in the one run, 62 in the other. It looks like going to and fro; not looked at.
 
 **Maps with several portal colours (row 236).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
 - The cell in front of a mouth was moved to the mouth, up to 1.5 away, while the tables went on counting 1 to it: he stopped in between or went to and fro. Now the cells stay, and the mouth is one more point he can walk to. Where a pair could not be reached all portals of that map were off; now only that pair is. Through several portals in a row is found too.
