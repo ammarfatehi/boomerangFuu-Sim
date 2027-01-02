@@ -7460,6 +7460,14 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | 150M | 83.1 | 91.7, 74.4, 83.1 | 65.1 | 74.1 | +8.8 |
 | 200M | 84.9 | 91.7, 80.0, 82.9 | 67.3 | 76.1 | +10.8 |
 | 250M | 78.5 | 82.5, 71.0, 82.1 | 66.1 | 72.3 | +7.0 |
+| 300M | 83.3 | 89.8, 78.1, 81.9 | 68.8 | 76.0 | +10.7 |
+
+**Result (2027-01-02): number 1, length was a real limit.** X = (72.3 + 76.0) / 2 - 65.6 = 8.6, mark 5; both looks are up (+6.6 and +11.1 at 250 and 300M together).
+- **It climbs to about 200M and is level from there:** 74.1, 76.1, 72.3, 76.0 at 150, 200, 250 and 300M; neighbours differ by the luck of one net. So the next flagship gets 200M; the 100M after that bought nothing that shows.
+- D316 warns: two other bots gained 4.15 by 100M where this one had 6.7. A second run to 200M will not surely get +10.8.
+- **The league of 72** (12 rounds a pair, mean of the three saves, wins only, all six-map code of D298): 72.7 at 40M (SAME_12), 80.1 at 200M, 81.8 at 300M. Most of these 72 it trained against.
+- The opponents stood still. Whether a league that grows with it lifts the level above 76 is open.
+- Three saves are in the league as one bot: L300_100, L300_200 (the best look), L300_300 (D321, row 230).
 
 60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
 80M: both looks are up, +4.5 and +5.7. The mark is judged at 250 and 300M, not here. What it cannot tell yet: how much comes from the length and how much from training on the main three maps alone; SAME3 of plan `split` shows that.
@@ -7944,13 +7952,13 @@ Besides: Allen carried a shield all round, so a hit would only have broken it. N
 **How often** (`probes/corner.py`, three maps, four foes, 900 steps of 96 matches, two seeds; looks at which it may slash and he is within 3 units; "corner" = open again if one of us stood .6 aside):
 | | slashes | with a wall between | chance of a slash at 1.6 to 2.2: open | at a corner | deep behind a wall |
 |---|---|---|---|---|---|
-| flag4x (40M) | 793 | 9.3% | 19.1% | 35.3% | 11.4% |
+| flag4x (20M) | 793 | 9.3% | 19.1% | 35.3% | 11.4% |
 | flag_new (40M) | 659 | 7.0% | 13.5% | 25.3% | 23.1% |
 | L300_200 (200M) | 1,087 | 1.3% | 19.9% | 16.4% | 5.9% |
 
 - None of the 134 swings with a wall between killed.
-- The two of 40M slash at a corner at least as readily as in the open. Few looks there (37, 37, 22), so the size of that is rough; the 9.3, 7.0 and 1.3% are not.
-- **200M steps teach most of it from the same picture.** L300 differs from the others by its length and its luck alone (same inputs).
+- The two short ones (20 and 40M) slash at a corner at least as readily as in the open. Few looks there (37, 37, 22), so the size of that is rough; the 9.3, 7.0 and 1.3% are not.
+- **200M steps seem to teach most of it from the same picture.** Three nets, one of each: their opponents and maps differ as well (L300 trained on the main three maps).
 - ANALYSIS, medium: a finer picture is not needed, one number is enough. It should say by how much the line is open or cut (how far the nearest wall end is to the side of it), not only yes or no: with that the bot sees a corner coming.
 - Some swings with a wall between may be meant for a crate or a disc; not told apart.
 
@@ -7962,6 +7970,17 @@ Besides: Allen carried a shield all round, so a hit would only have broken it. N
 - **Marks, before any result.** C = mean as it is minus mean wiped. It leans on its memory: C of 3 or more. Allen is right about the steps: C at 200 and 300M is 3 or more above C at 40M. C under 3 everywhere: the memory is not what makes them good, at any length.
 - What it cannot show: a net that leans on its memory might have been as good without one. That takes a run without it.
 - It is a memory of one round. Nothing we have remembers the rounds before.
+
+**Result (2027-01-02): the memory is not what makes them good, at any length.**
+| steps | as it is (outside, strangers) | memory emptied | C |
+|---|---|---|---|
+| 40M (SAME_12) | 65.3 (74.3, 56.4) | 63.7 (74.4, 53.0) | 1.6 |
+| 100M | 72.0 (81.5, 62.5) | 70.7 (80.3, 61.0) | 1.3 |
+| 200M | 76.1 (84.9, 67.3) | 75.2 (85.1, 65.4) | .9 |
+| 300M | 76.0 (83.3, 68.8) | 74.3 (83.2, 65.4) | 1.7 |
+- C is under 3 everywhere and does not grow. So more steps did not teach them to use it.
+- It is above 0 all four times, and all of it is at the strangers (3.4, 1.5, 1.9, 3.4; outside bots -.1, 1.2, -.2, .1). One run, so four looks at one net, not four nets: maybe a small real use.
+- Costs: the memory is 70% of a learning step on the laptop (D315). ANALYSIS, medium: a net without it, same size, would learn in far less time. Whether it would be as good only a run without it can say.
 
 **2. Playstyle: plan `style200`.** A new flagship from nothing (three starts, the best at 3M), 200M, told the autoencoder's 3 numbers, four more move heads, otherwise the recipe of the next flagship, which is its twin. Waits for a free place behind Gen 3.
 - **Marks, before the run.** At 20, 40, 60, 100, 150 and 200M the same net is told the right style, nothing, and another bot's, against strangers and outside bots. It uses it: right is 3 or more above nothing and above another's, at 150 and 200M. In the final bot: that, and not under its twin. Right under 1.5 above nothing at 100M and at 150M: it ends there and the input is out for good.
