@@ -56,3 +56,37 @@ def test_a_lesson_is_what_was_played():
         assert set(np.unique(F)) <= {0, 1} and (R[~M] == 0).sum() >= (~M).sum() - 1  # paid after his death: moved to his last decision, unless that was in the lesson before
         assert (np.isin(np.round(R[M & E], 3), (-.5, 0, .5))).all() and (R[M & ~E] >= -1e-6).all()  # who dies is at his end
     here.send(None); assert won > 5
+
+
+def test_a_kill_is_worth_what_it_should_be():
+    """.5 in 90 decisions is worth .5 x .997^90 now; nothing goes back over the end of a round or to somebody dead"""
+    T = 128; rew, on, end = torch.zeros(T, 2), torch.ones(T, 2, dtype=torch.bool), torch.zeros(T, 2, dtype=torch.bool); rew[90, 0], end[90] = .5, True
+    v = torch.zeros(T + 1, 2); want = .5 * RT.GAMMA ** (90 - torch.arange(91.)); v[:91, 0] = want
+    a, ret = RT.worth(rew, v, end, on); assert abs(float(ret[0, 0]) - .3815) < 1e-3 and a[:91].abs().max() < 1e-5  # the judge had it right: nothing was better than thought
+    a, _ = RT.worth(rew, torch.zeros(T + 1, 2), end, on); assert abs(float(a[80, 0]) - .5 * (RT.GAMMA * RT.LAM) ** 10) < 1e-5 and not a[91:].any() and not a[:, 1].any()
+    a, _ = RT.worth(torch.zeros(T, 2), torch.cat([torch.zeros(T, 2), torch.ones(1, 2)]), torch.zeros(T, 2, dtype=torch.bool), on); assert abs(float(a[-1, 0]) - RT.GAMMA) < 1e-5  # the last one asks the judge
+
+
+def test_the_pull():
+    """PPO's: towards what was good, not further than the clip, and always back from a step the wrong way"""
+    for ad, ratio, want in ((1, 1, -1), (1, 1.5, 0), (1, .5, -1), (-1, .5, 0), (-1, 1.5, 1), (-1, 1, 1)):
+        q = torch.tensor([float(ratio)], requires_grad=True); RT.pull(q.log(), torch.tensor([float(ad)])).backward(); assert abs(float(q.grad) - want) < 1e-5, (ad, ratio)
+
+
+def test_the_whole_program(tmp_path):
+    """It runs, is stopped and goes on; the prediction part stays, the rest learns, also where the old router was deaf; a worker plays with the new weights"""
+    import json
+    import subprocess
+    import sys
+    a, b = (os.path.expanduser(f"~/.bfu/league/{x}.pt") for x in ("L300_200", "SK_117"))
+    if not os.path.exists(a) or not os.path.exists(b): pytest.skip("needs the league's nets")
+    from allen_bot.standard import taught
+    torch.save(taught(torch.load(a, map_location="cpu", weights_only=True)), tmp_path / "w.pt")
+    for m in (.012, .02):
+        p = subprocess.run([sys.executable, "-W", "ignore", "-m", "allen_bot.routertrain", str(tmp_path / "o"), str(m), str(tmp_path / "w.pt"), f"{b}=1", "2", "--envs", "12", "--warm", "1"], capture_output=True, text=True); assert p.returncode == 0, p.stderr[-2000:]
+    L = [json.loads(x) for x in open(tmp_path / "o/log.jsonl")]; s = [z["steps"] for z in L]; assert "goes on from" in p.stdout and s == sorted(s) and s[-1] >= 20000
+    assert all(z["off"] is None or z["off"] < .02 for z in L) and sum(z["off"] is not None for z in L) >= 3  # the worker's odds are those of the net here, also after it changed
+    old, new = np.load(FILE), np.load(tmp_path / "o/now.npz"); assert set(old.files) == set(new.files)
+    for k in old.files:
+        if "seer" in k: assert (old[k] == new[k]).all(), k
+    k = "actor_enc.self_enc.0.weight"; dead = (old[k] == 0).all(0); assert dead.any() and (new[k][:, dead] != 0).any() and (old["actor_heads.0.weight"] != new["actor_heads.0.weight"]).any()

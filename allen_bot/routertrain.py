@@ -62,7 +62,8 @@ def play(pipe, k, walker, foes, weights, N, seed, file) -> None:
     from allen_bot.preflight import _duel
     from allen_bot.reward import RewardCfg
     from allen_bot.train_ppo import late_pay
-    env, p = _duel(walker, foes, N, seed, each=N); dice = np.random.default_rng(seed + 1); w = np.array(weights, float) / sum(weights)  # each=N: a list of enemies; who plays is drawn below
+    env, p = _duel(walker, [f"past:{f}" for f in foes], N, seed, each=N);  # past: they draw their moves, as in matches
+    dice = np.random.default_rng(seed + 1); w = np.array(weights, float) / sum(weights)  # each=N: a list of enemies; who plays is drawn below
     env._sample = lambda e: int(dice.choice(len(foes), p=w))
     zero = {f: 0.0 for f, v in vars(RewardCfg()).items() if isinstance(v, float) and f not in ("gamma", "nav_free", "nav_cap", "idle_far", "idle_speed")}
     env.cfg = RewardCfg(**{**zero, "kill": 0.5, "death": -0.5, "gamma": GAMMA}); env.shaping_scale = 0.0
@@ -133,12 +134,24 @@ def logits(r, x):
     return block(r.head(r.enc(x)), x, torch)
 
 
+def worth(rew, v, end, on):
+    """(T, B) the pay and v (T + 1, B) the judge's values -> how much better each pick was than thought, and what the judge should have said"""
+    from allen_bot.train_ppo import compute_masked_gae
+    return compute_masked_gae(rewards=rew, values=v[:-1], terminals=end, masks=on, next_value=v[-1], gamma=GAMMA, gae_lambda=LAM)
+
+
+def pull(d, ad):
+    """d: how much likelier the pick is now than when it was made (log), ad: how good it was -> the loss (PPO): no gain from going further than CLIP, always a way back"""
+    import torch
+    q = d.exp(); return torch.max(-ad * q, -ad * q.clamp(1 - CLIP, 1 + CLIP)).mean()
+
+
 def main() -> None:
     import torch
 
     from allen_bot.autorouter import FILE
-    from allen_bot.goals import GOALS
-    from allen_bot.train_ppo import adapt_lr_for_kl, compute_masked_gae
+    from allen_bot.goals import GOALS, spread
+    from allen_bot.train_ppo import adapt_lr_for_kl
     ap = argparse.ArgumentParser(); ap.add_argument("out"); ap.add_argument("millions", type=float); ap.add_argument("walkers"); ap.add_argument("foes"); ap.add_argument("procs", type=int, nargs="?", default=8)
     ap.add_argument("--from", dest="start", default=str(FILE)); ap.add_argument("--envs", type=int, default=48); ap.add_argument("--seed", type=int, default=1); ap.add_argument("--every", type=float, default=5.0); ap.add_argument("--ent", type=float, default=0.003); ap.add_argument("--soft", type=float, default=1.0, help="how sure of itself the router is at the start: 1 as in the file, 0 without an opinion, so that it tries everything"); ap.add_argument("--warm", type=int, default=10, help="lessons in which only the judge learns")
     a = ap.parse_args(); out = Path(os.path.expanduser(a.out)); out.mkdir(parents=True, exist_ok=True); now = str(out / "now.npz")
@@ -168,7 +181,7 @@ def main() -> None:
         x = torch.from_numpy(X).to(dev); act, lp, rew, end, on = (torch.from_numpy(y).to(dev) for y in (A.astype(np.int64), P, R, E, M)); who_ = torch.cat([who, who[-1:]])
         with torch.no_grad():
             v = torch.cat([J(x.reshape(-1, x.shape[-1])[i:i + 8192].float(), who_.reshape(-1)[i:i + 8192]) for i in range(0, (T + 1) * B, 8192)]).reshape(T + 1, B)
-            adv, ret = compute_masked_gae(rew, v[:T], end, on, v[T], GAMMA, LAM)
+            adv, ret = worth(rew, v, end, on)
         ok = on.reshape(-1).nonzero()[:, 0]; fx, fa, fl, fr, fw = x[:T].reshape(T * B, -1), act.reshape(-1), lp.reshape(-1), ret.reshape(-1), who.reshape(-1); ad = adv.reshape(-1); ad = (ad - ad[ok].mean()) / (ad[ok].std() + 1e-8)
         ev = float(1 - (ret - v[:T])[on].var() / ret[on].var().clamp(min=1e-8)); kls, ents, off = [], [], []
         for _ in range(EPOCHS):
@@ -176,9 +189,9 @@ def main() -> None:
                 if len(i) < MB // 2: continue
                 o = fx[i].float(); loss = 0.5 * (J(o, fw[i]) - fr[i]).pow(2).mean(); jopt.zero_grad(set_to_none=True); loss.backward(); torch.nn.utils.clip_grad_norm_(judge, 1.0); jopt.step()
                 if n < a.warm: continue
-                lg = torch.log_softmax(logits(r, o), -1); d = lg.gather(1, fa[i, None])[:, 0] - fl[i]; q = d.exp(); ent = -(lg.exp() * lg.clamp(min=-30)).sum(-1).mean()
-                l = torch.max(-ad[i] * q, -ad[i] * q.clamp(1 - CLIP, 1 + CLIP)).mean() - a.ent * ent; opt.zero_grad(set_to_none=True); l.backward(); torch.nn.utils.clip_grad_norm_(learn, 0.5); opt.step()
-                kls.append(((q - 1) - d).mean().detach()); ents.append(ent.detach())
+                lo = logits(r, o); lg = torch.log_softmax(lo, -1); d = lg.gather(1, fa[i, None])[:, 0] - fl[i]; ent = spread(lo, o).mean()  # variety among places, not changing his mind
+                l = pull(d, ad[i]) - a.ent * ent; opt.zero_grad(set_to_none=True); l.backward(); torch.nn.utils.clip_grad_norm_(learn, 0.5); opt.step()
+                kls.append(((d.exp() - 1) - d).mean().detach()); ents.append(ent.detach())
                 if len(kls) == 1: off.append(float(d.detach().abs().mean()))  # before anything moved: the net here says what the worker's said
             if kls and float(torch.stack(kls[-max(1, len(ok) // MB):]).mean()) > 2.5 * KL: break
         kl = float(torch.stack(kls).mean()) if kls else 0.0; g = opt.param_groups[0]
@@ -188,7 +201,9 @@ def main() -> None:
         log.write(json.dumps(z) + "\n"); log.flush()
         if n % 10 == 1: print(json.dumps({k: v for k, v in z.items() if k != "places"}), flush=True)
         if int(steps / (a.every * 1e6)) > int((steps - n_) / (a.every * 1e6)) or steps >= a.millions * 1e6:
-            write(r, a.start, str(out / f"router_{round(steps / 1e6)}M.npz")); torch.save(dict(r=r.state_dict(), J=J.state_dict(), opt=opt.state_dict(), jopt=jopt.state_dict(), steps=steps, n=n), out / "state.tmp"); os.replace(out / "state.tmp", out / "state.pt")
+            write(r, a.start, str(out / f"router_{round(steps / 1e6)}M.npz"))
+        if n % 20 == 0 or steps >= a.millions * 1e6:  # every million or so
+            torch.save(dict(r=r.state_dict(), J=J.state_dict(), opt=opt.state_dict(), jopt=jopt.state_dict(), steps=steps, n=n), out / "state.tmp"); os.replace(out / "state.tmp", out / "state.pt")
     for c, _ in W: c.send(None)
     print("TRAINED", steps, flush=True)
 
