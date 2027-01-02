@@ -32,7 +32,7 @@ def play(monkeypatch, infos, navs, ai, n, steps, seed, fast, slow):
         f[:, O:O + 2], f[:, O + 4], f[:, 6] = (foe - x) / wh, rng.random(n) < .9, rng.random(n) < .3
         for d in range(3): f[:, D + d * W:D + d * W + 2], f[:, D + d * W + 6], f[:, D + d * W + 7] = (disc + d - x) / wh, rng.random(n) < .5, rng.choice([0, .5, 1], n, p=[.2, .3, .5])
         size = np.array([i["size"] for i in infos], np.float32)[at]; s = rng.choice([0, .2, .7, 1.0], n).astype(np.float32)[:, None]; side = np.zeros((n, 11), np.float32)
-        side[:, :2], side[:, 2:4] = -1 + s * .6 * rng.uniform(.5, 1, (n, 2)), 1 - s * .6; side[:, 4] = s[:, 0] > 0
+        side[:, :2], side[:, 2:4] = -1 + s * .6 * rng.uniform(.5, 1, (n, 2)), 1 - s * .6; side[:, 4] = (s[:, 0] > 0) & (rng.random(n) < .7)  # D328: small, and it shrinks no more
         out = [z.refresh(ai, f, wh, mid, side, (mw, sw, pb), reset if k else None, l) for z, l in zip(g, live)]; same(*out)
         for name in KEPT: same(*(getattr(z, name) for z in g), err_msg=name)
         for name in ("cfg", "cd", "mw", "still"): same(*(getattr(z.gates, name) for z in g), err_msg=name)

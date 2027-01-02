@@ -162,7 +162,7 @@ class Goals:
         dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player), walls: LiveMap with a row per player (for FIT) -> the GOAL_W inputs"""
         fast = self.rust(walls) if self.ahead is None and feat.dtype == wh.dtype == center.dtype == side.dtype == np.float32 else None
         if fast: return self._refresh_rust(*fast, ai, feat, wh, center, side, dyn, reset, walls)
-        M = self.M; mw, sw, pb = dyn; sudden = (side[:, 4] > 0.5) | (np.abs(np.abs(side[:, :4]) - 1) > 1e-3).any(-1)  # D328: it shrinks, or has shrunk (then the flag is off again)
+        M = self.M; mw, sw, pb = dyn; sudden = (side[:, 4] > 0.5) | (np.abs(np.abs(side[:, :4]) - 1) > 1e-3).any(-1) & side[:, :4].any(-1)  # D328: it shrinks, or has shrunk (then the flag is off again); all 0: nobody told (oob_side_277)
         i, g = np.arange(M), np.maximum(self.seen, 0); lv = self.lever[i, g]
         if self.sw is not None: self.goal[(lv >= 0) & (sw[i, np.maximum(lv, 0)] > self.sw[i, np.maximum(lv, 0)] + 1e-3) & (self.seen == LEVER) & (self.goal == LEVER)] = -1  # hit it, done there: what next? Here and not in pay(), which a match never calls (D243)
         if reset is not None:

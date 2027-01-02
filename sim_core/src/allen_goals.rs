@@ -294,7 +294,8 @@ impl AllenGoals {
                 let i = t.stand(&g, &w, r, c, me, &mut known, &mut free);
                 let his = t.cell(c, foe);
                 let own = &t.d[(c * n + i as usize) * n..][..n];
-                let sudden = side[5 * r + 4] > 0.5 || side[5 * r..5 * r + 4].iter().any(|x| (x.abs() - 1.0).abs() > 1e-3);
+                let edges = &side[5 * r..5 * r + 4]; // all 0: nobody told
+                let sudden = side[5 * r + 4] > 0.5 || (edges.iter().any(|x| *x != 0.0) && edges.iter().any(|x| (x.abs() - 1.0).abs() > 1e-3));
                 if several[r] {
                     let (mut p, mut far, mut cell, mut left, mut some) = ([[0f32; 2]; 12], [0f32; 12], [0i64; 12], [0f32; 12], 0);
                     for q in feat[r * fw + self.s.disc..(r + 1) * fw].chunks_exact(self.s.wide).take(12).filter(|q| (q[6] > 0.5) & (q[7] > self.s.take)) {

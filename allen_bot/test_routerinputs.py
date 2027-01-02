@@ -77,3 +77,18 @@ def test_old_and_new_cover_are_two_tables(monkeypatch, tmp_path):
     for on in (True, False, True):
         monkeypatch.setattr(routes, "COVER", on); I, *_ = world(monkeypatch, "enclosed", 2); t.append(G.kept(I[0], True).S)
     assert (t[0] == t[2]).all() and (t[0] != t[1]).mean() > .02
+
+
+def test_every_map_begins_whole():
+    """(All 0: he fell, standing still.) The border reads as full size from the first decision of a round until sudden death, on every map: else there is no cover there, ever (D328)"""
+    import bfu_sim.env as E
+    from allen_bot.features import oob_side_277
+    d = E._resolve_default_data_dir(); C = E._load_constants_cached(d / "game_constants.json")[0]; AR = E._load_arenas_cached(d / "arenas")[0]; bad = {}
+    assert len(AR) > 40
+    for name, arena in AR.items():
+        sim = E.SimCore(C, arena, 1, 2, False, False, obs_version=2); sim.reset(1)
+        for t in range(0, 600, 60):
+            s = oob_side_277(np.asarray(sim.get_observations_version(2), np.float32)[:1])[0]; off = np.abs(s[:5] - np.float32([-1, -1, 1, 1, 0])).max()
+            if off > 1e-3 and s[:4].any(): bad[name] = (t, s[:5].round(3).tolist())
+            for _ in range(60): sim.step(np.zeros((6, 5), np.float32))
+    assert not bad, bad
