@@ -724,7 +724,10 @@ class Runner:
                 return f"could not average {n}: {r.stderr.strip()[-200:]}"
             self.s["runs"][n]["net"] = [str(Path(net).resolve()), len(files)]
             nets.append(net)
-        cmd = ["nice", "-n", "5", "python", "-W", "ignore", "-m", "allen_bot.quickexam", *nets, "--vs", ",".join(os.path.expanduser(x) for x in c["vs"].split(",")), "--rounds", str(c["rounds"]), "--seed", str(c["seed"]), "--procs", str(c["procs"] or scorers()), "--json", str(out)]
+        ways: dict[str, list[str]] = {}  # a net plays with the ALLEN_ settings it was trained with (D314: one arm of a test with ALLEN_LOOSE=0): nets of other settings in an exam of their own, the same rounds
+        for n, net in zip(left, nets):
+            ways.setdefault(json.dumps({k: str(v) for k, v in self.p["runs"][n]["env"].items() if k.startswith("ALLEN_")}, sort_keys=True), []).append(net)
+        cmd = ["--vs", ",".join(os.path.expanduser(x) for x in c["vs"].split(",")), "--rounds", str(c["rounds"]), "--seed", str(c["seed"]), "--procs", str(c["procs"] or scorers())]
         if len(maps := {r["env"].get("ARENAS", "") for r in self.p["runs"].values()}) == 1 and "" not in maps and '"--maps"' in Path("allen_bot/quickexam.py").read_text(encoding="utf-8"):
             cmd += ["--maps", *maps]  # scored on the maps it trains on (row 218)
         q = queue()
@@ -732,14 +735,19 @@ class Runner:
             if q.free_gb()[0] >= 2.5:
                 break
             time.sleep(10)
-        with open(f"out/score_{self.p['name']}.log", "w") as log:
-            jobs = {"score": subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)}
-        if MAC:
-            subprocess.Popen(["bash", "allen_bot/battery.sh", "watch", str(jobs["score"].pid)], stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
-        rc = []
-        self.all_of(jobs, lambda n, r: rc.append(r))
-        if rc[0] or not out.exists():
-            return "the scoring broke: " + " ".join(tail(Path(f"out/score_{self.p['name']}.log"), 400).split())[-250:]
+        got = {}
+        for i, (way, group) in enumerate(ways.items() or [("{}", [])]):
+            part = out.with_suffix(f".{i}.json")
+            with open(f"out/score_{self.p['name']}.log", "a" if i else "w") as log:
+                jobs = {"score": subprocess.Popen(["nice", "-n", "5", "python", "-W", "ignore", "-m", "allen_bot.quickexam", *group, "--json", str(part), *cmd], env={**env, **json.loads(way)}, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)}
+            if MAC:
+                subprocess.Popen(["bash", "allen_bot/battery.sh", "watch", str(jobs["score"].pid)], stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            rc = []
+            self.all_of(jobs, lambda n, r: rc.append(r))
+            if rc[0] or not part.exists():
+                return "the scoring broke: " + " ".join(tail(Path(f"out/score_{self.p['name']}.log"), 400).split())[-250:]
+            got.update(load(part))
+        save(out, got)
         self.s["scores"] = str(out.resolve())
         return ""
 

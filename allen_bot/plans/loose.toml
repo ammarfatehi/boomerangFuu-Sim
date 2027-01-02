@@ -1,0 +1,32 @@
+name  = "loose"
+where = "laptop"
+title = "Fetch boomerangs knocked out of a hand"
+about = "A boomerang that is punched out of a hand belongs to whoever gets there first. Does our best bot win more if the router can send it there?"
+why   = "D314, IDEAS row 223: the router's place 'my disc' left out discs that are nobody's. From the finished 4x flagship, each arm trained and played with its own setting"
+idea  = 223
+steps = 5_000_000
+test  = ["ALLEN_LOOSE"]
+cut   = false                       # all have to be scored
+
+[pool]
+league  = 1
+without = ["GA_walk", "SK_119", "RW_49", "RR_1", "CT_many"]   # the judges that are still in the league; the other three are out of it
+
+[all]
+INIT = "laptop:~/.bfu/league/flag4x.pt"
+NAV  = 0                            # the navigator pays for the way
+args = "--lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+
+[score]                             # eight that neither arm meets, and none of them has a router: only our side changes. Not the tournament bots: this decides something
+vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/CT_many.pt"
+rounds = 240
+
+[arms.OWN]                          # as until now
+title = "Only its own boomerang"
+seeds = [1, 2]
+ALLEN_LOOSE = 0
+
+[arms.FREE]
+title = "Free ones too"
+seeds = [1, 2]
+ALLEN_LOOSE = 1

@@ -31,6 +31,7 @@ GOALS = ("enemy", "my disc", "center", "cover", "clear shot", "away", "away left
 N_GOALS = len(GOALS)
 ENEMY, DISC, CENTER, COVER, SHOT, AWAY, AWAY_L, AWAY_R, LEVER, ZONE, SPOT = range(N_GOALS - 2)
 HOLD = 15; KEEP = float(np.log((N_GOALS - 1) * (HOLD - 1)))  # a net that knows nothing keeps a place for HOLD decisions (half a second) on average
+TAKE = 0.9 if os.environ.get("ALLEN_LOOSE") == "0" else 0.4  # D314 (Allen: "if we're currently unarmed, it should auto route us to the nearest boomerang on the ground"): "my disc" is the nearest one he may take. 1: his own; .5: knocked out of a hand, nobody's, whoever is there first has it (inputfix.py). 0.9, for comparing: only his own
 ONE_AWAY = bool(int(os.environ.get("ALLEN_ONE_AWAY", "0")))  # for comparing: only "away", in any direction
 assert GOAL_W == 4 * N_GOALS + N_GOALS + 2 + 3 + 2 + N_GOALS * DASH_FIT  # each place: there is one, which way (seen from the line to the enemy, like the moves), how far; the chosen one; there is none yet (or it is gone), how long he has been at it; its way and distance again; dash now (over water), slash now (a crate or a lever)
 CHOOSE = 5 * N_GOALS  # where "none yet" is
@@ -122,7 +123,7 @@ class Goals:
             from allen_bot.rustcore import core
             from allen_bot.ways import PICKUP, REACH as MEET
             from allen_bot.zonenav import BOX_MARGIN, FINAL_HALF
-            make = getattr(core(), "AllenGoals", None); c = np.ascontiguousarray; self.core = make is not None and make.WIDE == GOAL_W and make(dict(opp=O, disc=D, wide=W, reach=REACH, meet=MEET, pickup=PICKUP, half=FINAL_HALF, margin=BOX_MARGIN, far=FAR, steps=ON_IT.tolist()))
+            make = getattr(core(), "AllenGoals", None); c = np.ascontiguousarray; self.core = make is not None and make.WIDE == GOAL_W and hasattr(make, "TAKES") and make(dict(take=TAKE, opp=O, disc=D, wide=W, reach=REACH, meet=MEET, pickup=PICKUP, half=FINAL_HALF, margin=BOX_MARGIN, far=FAR, steps=ON_IT.tolist()))
             for t, b in zip(self.t, self.box) if self.core else ():
                 f = t._rust(live)
                 if f is None:
@@ -166,7 +167,7 @@ class Goals:
         me = center + feat[:, :2] * wh * 0.5
         foe, there = me + feat[:, O:O + 2] * wh, feat[:, O + 4] > 0.5
         q = feat[:, D:D + 12 * W].reshape(M, 12, W); r = q[..., :2] * wh[:, None]
-        far = np.where((q[..., 6] > 0.5) & (q[..., 7] > 0.9), np.hypot(r[..., 0], r[..., 1]), 99.0); k = far.argmin(1)
+        far = np.where((q[..., 6] > 0.5) & (q[..., 7] > TAKE), np.hypot(r[..., 0], r[..., 1]), 99.0); k = far.argmin(1)
         disc = me + r[np.arange(M), k]; mine = (far.min(1) < 90) & (feat[:, 6] < 0.5)
         ok, dist, nxt = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32), np.zeros((M, N_GOALS, 2), np.float32); at_ = np.zeros((M, N_GOALS, 2), np.float32)
         self.jump[:], self.lever[:], self.crate[:] = False, -1, False

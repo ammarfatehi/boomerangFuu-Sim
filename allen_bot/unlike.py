@@ -10,6 +10,9 @@ them for a round), as KL between what they say in the situations the new bot get
   point of the hull, and in a whole round at most log(number of bots) further away than the nearest single bot.
 - Pay of a decision = coef * (log p_new(kind he chose) - log p_old(the same)). Its mean is the KL. Less the running mean of all decisions, so
   that a long round pays no more than a short one.
+
+**That pay made bots that hold a button and lose** (10 and 25% won against 73): it comes 30 times a second, a kill once. So --unlike-kills: only a
+kill pays, coef * how unlike the old ones he got there, 0 to 1 (`led_to`).
 """
 from __future__ import annotations
 
@@ -58,8 +61,28 @@ def odds(new: torch.Tensor, old: torch.Tensor, chose: torch.Tensor, fresh: torch
     return out * on, s, who
 
 
+WINDOW = 45  # decisions before a kill that count: 1.5 s
+USUAL, FULL = 4.0, 12.0  # nats: up to here a kill is nothing special (practice bots from scratch and flag3g 4.3 to 4.8, 1 kill in 10 above 10), from here on as unlike as can be
+
+
+def led_to(far: torch.Tensor, chose: torch.Tensor, fresh: torch.Tensor, kill: torch.Tensor, past: dict | None) -> tuple[torch.Tensor, dict]:
+    """far, chose (T, B) from odds(), fresh (T, B), kill (T, B) rows with a kill, past: from the rollout before -> (T, B) nats at every kill, else 0.
+    Counted: every dash, slash, throw, charge and recall that begins in the WINDOW before the kill, in the same round, once, by how unlike the old ones it was. Holding a button is one."""
+    T, B = far.shape
+    if past is None:
+        past = dict(buf=torch.zeros(WINDOW, B, device=far.device), last=torch.zeros(B, dtype=torch.long, device=far.device))
+    buf, last, out = past["buf"], past["last"], torch.zeros_like(far)
+    for t in range(T):
+        buf, last = torch.where(fresh[t], 0.0, buf), torch.where(fresh[t], 0, last)
+        begins = (chose[t] != last) & (chose[t] > 0)
+        buf = torch.cat([buf[1:], torch.where(begins, far[t], 0.0)[None]])
+        last = chose[t]
+        out[t] = torch.where(kill[t], buf.sum(0), 0.0)
+    return out, dict(buf=buf, last=last)
+
+
 class Unlike:
-    def __init__(self, ckpts: list[str], obs_dim: int, device, coef: float) -> None:
+    def __init__(self, ckpts: list[str], obs_dim: int, device, coef: float, kills: bool = False) -> None:
         self.nets, self.names, self.coef = [], [str(c).rsplit("/", 1)[-1][:-3] for c in ckpts], float(coef)
         for c in ckpts:
             net = AllenPolicy.from_checkpoint(taught(torch.load(os.path.expanduser(c), map_location="cpu", weights_only=True)), obs_dim=obs_dim, device=device, actor_only=True).eval()
@@ -67,11 +90,12 @@ class Unlike:
                 raise SystemExit(f"--unlike {c}: needs a plain menu net with a memory")
             self.nets.append(net.requires_grad_(False))
         self.state, self.so_far, self.mean, self.stats = [None] * len(ckpts), None, None, {}
-        print(f"paid {coef} for playing unlike {', '.join(self.names)}", flush=True)
+        self.kills, self.past = kills, None
+        print(f"paid {coef} for {'kills' if kills else 'playing'} unlike {', '.join(self.names)}", flush=True)
 
     @torch.no_grad()
-    def pay(self, obs: torch.Tensor, fresh: np.ndarray, said: torch.Tensor, move: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        """The next rollout in line: obs (T, B, D), fresh (T, B), said (T*B, 53) what the net in training said, move (T, B) what it chose, mask (T, B) -> (T, B) pay"""
+    def pay(self, obs: torch.Tensor, fresh: np.ndarray, said: torch.Tensor, move: torch.Tensor, mask: torch.Tensor, kill: torch.Tensor | None = None) -> torch.Tensor:
+        """The next rollout in line: obs (T, B, D), fresh (T, B), said (T*B, 53) what the net in training said, move (T, B) what it chose, mask (T, B), kill (T, B) rows in which he kills -> (T, B) pay"""
         (T, B), on = mask.shape, mask.bool()
         old = []
         for i, net in enumerate(self.nets):
@@ -85,7 +109,13 @@ class Unlike:
         near = (who * on).sum((1, 2)) / n
         self.stats = {"unlike/far": float(now), "unlike/spread": float(((far - now) ** 2 * on).sum().div(n).sqrt()), **{f"unlike/near_{a}": float(x) for a, x in zip(self.names, near)},
                       **{f"unlike/does_{k[0]}": float(((chose == i) & on).sum() / n) for i, k in enumerate(KINDS)}}
-        return self.coef * (far - self.mean) * on
+        if not self.kills:
+            return self.coef * (far - self.mean) * on
+        nats, self.past = led_to(far, chose, first, kill & on, self.past)
+        n, share = (kill & on).sum(), ((nats - USUAL) / (FULL - USUAL)).clamp(0, 1)
+        if n:
+            self.stats |= {"unlike/kill_nats": float(nats.sum() / n), "unlike/kill_share": float(share.sum() / n), "unlike/kill_full": float((share >= 1).sum() / n)}
+        return self.coef * share
 
 
 def played(job) -> tuple:

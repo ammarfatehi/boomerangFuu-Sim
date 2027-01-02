@@ -122,6 +122,8 @@ struct Sizes {
     #[pyo3(item)]
     pickup: f32,
     #[pyo3(item)]
+    take: f32, // from which "is it mine" on he may take a disc: his own is 1, one that is nobody's .5 (D314)
+    #[pyo3(item)]
     half: f64,
     #[pyo3(item)]
     margin: f64,
@@ -142,6 +144,9 @@ pub struct AllenGoals {
 impl AllenGoals {
     #[classattr]
     const WIDE: usize = WIDE;
+    /// It knows Sizes.take
+    #[classattr]
+    const TAKES: bool = true;
 
     #[new]
     fn new(sizes: Sizes) -> PyResult<Self> {
@@ -228,7 +233,7 @@ impl AllenGoals {
             let mut best = (f32::NAN, [0.0; 2]);
             for (k, q) in f[self.s.disc..].chunks_exact(self.s.wide).take(12).enumerate() {
                 let v = [q[0] * w[0], q[1] * w[1]];
-                let far = if (q[6] > 0.5) & (q[7] > 0.9) { unsafe { hypotf(v[0], v[1]) } } else { 99.0 };
+                let far = if (q[6] > 0.5) & (q[7] > self.s.take) { unsafe { hypotf(v[0], v[1]) } } else { 99.0 };
                 if k == 0 || far < best.0 {
                     best = (far, v);
                 }

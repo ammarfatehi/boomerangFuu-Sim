@@ -7559,6 +7559,19 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 3. **Real?** `bfu style`: another main weapon, pace or distance than U0's. If only charge or recall is held more and the kills are the same: no new style, whatever mark 1 says.
 4. An arm that passes 1 to 3: its better bot goes on to 20M, gets the look-alike test of D296 (nobody within 5 points) and goes into the league. Whether a flagship gains by it is another test.
 
+**Result of plan `unlike` (17:10): the pay of every moment fails, at both sizes.** Training numbers of the last 2M steps:
+| | rounds won | KL to the eight | held |
+|---|---|---|---|
+| U0_1, U0_2: only counted | .74, .75 | .15, .15 | nothing |
+| U2_1: .002 (at 4 to 5M) | .25 | 1.68 | charge, 71% of the decisions |
+| U8_1: .008 (10M) | .10 | 2.06 | recall, 44% |
+- **Why:** the pay comes 30 times a second, a kill once a round. Holding a button that the eight do not hold brought some 2 nats a decision, 14 times what the plain bot has; my sum above reckoned with twice. A smaller coef only moves the point, it does not close the door: U2 has a quarter of the pay of U8 and went the same way.
+- Stopped there: U2_2 and U8_2 never trained (50 minutes of the PC). One seed each; 25 and 10 against 74 and 75 is not luck.
+- The paper's games have no button that can be held: every decision there counts for the result.
+
+**Second form, `--unlike-kills`:** only a kill pays. Counted are the dashes, slashes, throws, charges and recalls that began in the 1.5 s before it, each once, by log p_new - log p_old; holding is one. Up to 4 nats nothing, from 12 on the whole coef. Measured with finished nets against four foes (23 to 96 kills each), nats a kill: U0_1 4.3, U0_2 4.4, flag3g 4.8, EDGE_1 3.8, G2_WT_near 5.7, G2_SA_118 8.4.
+**Plan `unlikekill`** (PC): coef .25 and .5, two seeds each, 10M. ANALYSIS: with .5 a bot could give up 20 points of wins for it at most, if all its kills were as unlike as can be.
+**Marks, before the runs:** 1 to 4 as above, against U0_1 and U0_2 (same settings, steps and opponents; to be checked in args.json).
 
 ## D313 (2027-01-01): The laptop slows itself down when it is too hot: two flagships at half speed
 **Seen:** SAME3_11 and SAME3_12 (plan split) began at 2,900 steps/s each and came down to 1,650 in 25 minutes. Two nets of that size made 3,500 each there at 15:00 (long40: SAME_11 and STRONG_11).
@@ -7606,6 +7619,21 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | - nobody takes it; it lies for; rounds won | 38%; 21 s; 50% | 48%; 25 s; 55% |
 - **What it can be worth** (ANALYSIS, rough: as if every lost race became a won one, and nothing else differed): 2 to 3.5 points.
 - **Proposed:** "my disc" becomes the nearest boomerang he may take, his own or nobody's on the ground. First without training on flag4x and flag3g (is it picked up more often?), then a training with two seeds an arm.
+**Allen: "Yes"** (Jan 1, about 17:00 PC time). Built: `goals.TAKE`, in numpy and in Rust; `ALLEN_LOOSE=0` is the old way, for comparing.
+**Marks, before any count with it:**
+1. *Without training,* flag4x and flag3g against PC_s55, SA_118, SK_118 and main2 (none of them has a router, so only our side changes), the same seeds, old and new: of all boomerangs knocked out of a hand we take at least 1.5 times the share, with both, and neither wins 3 points less. If they are not taken more often, look at how often the router sends him there: under half of the time, and the router has to be taught, not the bot.
+2. *With training,* 5M from flag4x, two seeds with and two without, each arm played with its own setting, `bfu judge`: better, it stays. Cannot tell: it stays if mark 1 holds, as it is the game's own rule. Worse: out.
+
+**Mark 1, result (17:20 PC time): passed by both.** The same seeds, 760 to 864 rounds a cell:
+| | flag4x, old | new | flag3g, old | new |
+|---|---|---|---|---|
+| the router sends him to a free one, while there is one and none of his own | 0% | 95% | 0% | 86% |
+| we knocked out his: we take it | 12% | **55%** | 15% | **44%** |
+| he knocked out ours: we get it back | 42% | **71%** | 25% | **65%** |
+| rounds won | 85% | 87% | 85% | 86% |
+- The router never learned about free ones and sends him there all the same: the place has the same name for it. Nothing to teach it.
+- The wins are inside the luck of the rounds (about 3.4 points between two such counts).
+
 
 
 ## Speed 41 (2027-01-01): the PC's card starts on the opponents while the workers still prepare our own inputs, and work handed to it "meanwhile" really starts
