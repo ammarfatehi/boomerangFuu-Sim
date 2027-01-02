@@ -509,7 +509,7 @@ def start(a) -> int:
         say(f"note: {x} (where = \"{MACHINES[m == 'pc']}\" in the plan, or `bfu move {plan['name']}` later)")
     if r["empty"]:
         raise Bad(f"the laptop is without its charger, at {r['battery']}%: it trains only above 50%")
-    if r["disk_gb"] < 15:
+    if r["disk_gb"] < _there().queue().DISK_LEAST:
         raise Bad(f"only {r['disk_gb']} GB left on the {m}{r.get('disk_at') or ''}: make room first, a full disk ends every training there")
     if r["battery"] is not None:
         say(f"note: the laptop is without its charger, at {r['battery']}%. At 50% it pauses until the charger is back; full load takes about 1% in 1.3 min")

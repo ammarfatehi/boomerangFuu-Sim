@@ -247,18 +247,6 @@ def why_ended(d: Path) -> str:
     return "ended before the training began" + (": " + " ".join(tail(d / "preflight.txt", 300).split())[-160:] if (d / "preflight.txt").exists() else "")
 
 
-WINDOWS = "/mnt/d"  # the disk of the PC's Linux is a file on that drive (D:\WSL). It grows, never shrinks by itself, and with the drive full nothing in Linux can be written: all trainings died of it on Jan 2
-
-
-def disk() -> tuple[int, str]:
-    """-> (GB that can still be written, where that is when it is not simply "the disk")"""
-    free = {"": shutil.disk_usage(HOME).free}
-    if not MAC and os.path.ismount(WINDOWS):
-        free[f" on drive {WINDOWS[-1].upper()}:, which holds the disk of Linux"] = shutil.disk_usage(WINDOWS).free
-    where = min(free, key=lambda k: free[k])
-    return round(free[where] / 1e9), where
-
-
 def report(hours: float = 24) -> dict:
     q, now = queue(), time.time()
     ps = q.processes()
@@ -268,7 +256,7 @@ def report(hours: float = 24) -> dict:
     mem, swap = q.free_gb()
     out["free_gb"] = None if mem > 900 else round(mem, 1)
     out["use"] = {**busy(RUNS / "machine/use.json"), "memory": memory(), "cores": os.cpu_count()}
-    out["disk_gb"], out["disk_at"] = disk()
+    out["disk_gb"], out["disk_at"] = q.disk()
     if MAC:
         out["awake"] = any(re.match(r"(\S*/)?caffeinate\b", c) for _, _, c in ps.values())
     seen = set()

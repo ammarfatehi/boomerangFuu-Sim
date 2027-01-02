@@ -25,6 +25,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -83,6 +84,19 @@ def free_gb() -> tuple[float, float]:
         return tuple(int(re.search(k + r":\s+(\d+)", t).group(1)) / 1e6 for k in ("MemAvailable", "SwapFree"))
     except (OSError, AttributeError):
         return 999.0, 999.0
+
+
+WINDOWS = "/mnt/d"  # the disk of the PC's Linux is a file on that drive (D:\WSL). It grows, never shrinks by itself, and with the drive full nothing in Linux can be written: all trainings died of it on 2027-01-02
+DISK_LEAST = 15  # GB: with less than that no training begins
+
+
+def disk() -> tuple[int, str]:
+    """-> (GB that can still be written, where that is when it is not simply "the disk")"""
+    free = {"": shutil.disk_usage(Path.home()).free}
+    if sys.platform != "darwin" and os.path.ismount(WINDOWS):
+        free[f" on drive {WINDOWS[-1].upper()}:, which holds the disk of Linux"] = shutil.disk_usage(WINDOWS).free
+    where = min(free, key=lambda k: free[k])
+    return round(free[where] / 1e9), where
 
 
 def lets_go(args: list[str]) -> bool:
@@ -259,6 +273,8 @@ def turn(me: dict, all_: list[dict], ps: dict, now: float, free: tuple[float, fl
         if n == 4 and free[0] >= 900 and not (run or me["total"] or me.get("need")):  # 900: a Mac
             n = MANY
         return n, "" if n else f"{gb:.1f} GB and {free[1]:.1f} of swap free, {takes(2) + spare:.1f} and in all {takes(2) + OVER:.1f} needed"
+    if (had := disk())[0] < DISK_LEAST:
+        return 0, f"only {had[0]} GB left{had[1] or ' of disk'}, {DISK_LEAST} needed"
     other = strangers(ps, all_)
     # One trial goes beside the full trainings: it is over in half a minute, and a whole plan waits for it (Speed 12)
     short = sum(0 < t["total"] <= TRIAL for t in run)
