@@ -7,19 +7,33 @@ A better one:   python -m allen_bot.autorouter put FIT.pt     (FIT.pt from route
 What it reads: the inputs of a duel (TOTAL_FEAT_DIM_PATH + REC_W) and the places (goals.py). What it says: how good each place is."""
 from __future__ import annotations
 
+import os
 import sys
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
-from allen_bot.features import TOTAL_FEAT_DIM_PATH
-from allen_bot.goals import N_GOALS, block
+from allen_bot.features import DISC_FEAT_DIM as W, DISC_SLICE_START as D, TOTAL_FEAT_DIM_PATH
+from allen_bot.goals import DISC, ENEMY, KEEP, N_GOALS, TAKE, block
 from allen_bot.recall import REC_W
 
 FILE = Path(__file__).with_name("auto_router.npz")
 READS = TOTAL_FEAT_DIM_PATH + REC_W
-SHARP = 200.0  # D187: a place has to be rated about .026 better than the one he walks to, or he stays with that
+LIES = 9  # of a boomerang's numbers: it is on the ground
+STICK = float(os.environ.get("ALLEN_STICK", KEEP / 200))  # D187, D327: a place has to be rated this much better (.026) than the one he walks to, or he stays with that
+SHARP = KEEP / STICK
+FETCH = os.environ.get("ALLEN_FETCH", "")  # D327 (Allen, row 223: "if we're currently unarmed, it should auto route us to the nearest boomerang on the ground [...] And if there's no boomerangs on the ground, then it should just route us to the enemy instead"). lying: unarmed and one he may take lies there: that one, no second thoughts. rule: and the enemy whenever none lies there. "": the ratings decide
+
+
+def settle(v, seen, places, xp):
+    """v (R, N_GOALS): the ratings after goals.block -> with what is not left to them. xp: numpy or torch"""
+    if not FETCH: return v
+    q = seen[:, D:D + 12 * W].reshape(len(seen), 12, W); sure = xp.zeros_like(v); there = places[:, :4 * N_GOALS:4] > 0.5
+    lies = ((q[..., 6] > 0.5) & (q[..., 7] > TAKE) & (q[..., LIES] > 0.5)).any(1) & (seen[:, 6] < 0.5) & there[:, DISC]  # unarmed, and he may take it
+    sure[:, DISC] = xp.where(lies, 1e6, 0.0)
+    if FETCH == "rule": sure[:, ENEMY] = xp.where(~lies & there[:, ENEMY], 1e6, 0.0)
+    return v + sure
 
 
 class AutoRouter:
@@ -39,7 +53,7 @@ class AutoRouter:
 
     def pick(self, seen: np.ndarray, places: np.ndarray) -> np.ndarray:
         """(R,): the best place there is"""
-        return block(self.rate(seen, places) * SHARP, places, np).argmax(1)
+        return settle(block(self.rate(seen, places) * SHARP, places, np), seen, places, np).argmax(1)
 
 
 @lru_cache(1)
@@ -71,7 +85,7 @@ class CardRouter:
 
     def pick(self, seen, places):
         import torch
-        v = block(self.rate(seen, places) * SHARP, places, torch)
+        v = settle(block(self.rate(seen, places) * SHARP, places, torch), seen, places, torch)
         return torch.where(v == v.amax(1, True), torch.arange(N_GOALS, device=v.device), N_GOALS).amin(1)  # of equals the first, as numpy
 
 

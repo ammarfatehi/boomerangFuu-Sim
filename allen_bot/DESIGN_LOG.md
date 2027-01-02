@@ -7974,3 +7974,16 @@ Found at 00:20: the check "training = real match" of SQ_EDGE_1_1 (D319) had held
 - `pool.imap` in place of `map`: a round that cannot be played ends the check at once.
 - `numbers_on` (the exam's `--maps`) takes maze~1 as maze too; before, the score after such a run would have stopped with an error.
 Checks of runs without "~" are as they were.
+
+## D327 (2027-01-02): Why the auto router flip-flops
+**Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 237)
+**What happened** (`probes/routed.py`: the recorded round fed to the bot again). Its boomerang lay 4 away from 5.4 s on, it was unarmed. Until 6.0 s the router went my disc, spot 2, away right, my disc, spot 2, away right, my disc; the bot walked to and fro and came 1 closer. At 6.5 s Allen slashed the boomerang away, 1.5 before the bot had it, and killed it unarmed.
+**Why.** 30 times a second the router rates all places anew, without a memory of what it thought before, and stays with the old one only if no other is rated .026 better. In this round:
+- from one decision to the next a rating moves by .016 on average, often by .05 to .1;
+- the best place is .017 ahead of the second (median);
+- so which one is on top is mostly jitter: 29 changes in 7.2 s. No single input does it: put back one group at a time, the places' own numbers alone undo 13 of the 29 changes, the map picture 7, the boomerangs 6.
+- It fits D285: the ratings say next to nothing about how good a place really is (r .045 of a possible .50).
+**Marks, before any count.** L300_200 with no training in between, eight enemies without a router, the same rounds for each way (`probes/flipflop.py`): a bigger head start (.08, .15), row 223 word for word (unarmed and one he may take lies on the ground: that one), both, and the whole rule (else the enemy).
+1. A way that wins 2 points or more over today's, clear of 0, and again on fresh rounds, goes in at once.
+2. Level (within 2) and it fetches its boomerang sooner or more often: a training of its own decides, as the net was raised on the router that flip-flops and may only know how to live with that.
+3. 2 or more behind, clear of 0: out.
