@@ -1264,6 +1264,8 @@ def main() -> None:
         env.setup_rollouts(T, policy.mem_w, bool(args.rewind), 2 if args.overlap else 1)
         if card_plays(args, policy, device):
             env.play_on_card(policy)
+            if unlike is not None:
+                env.card.listen(unlike.nets)
         print(f"rollout workers: {args.workers} processes, the nets " + ("on the card, all matches at once" if env.card else "in each of them") + f", T={T}, B={B}", flush=True)
     obs_np = env.reset(args.seed)
     priv_np = env.privileged_obs() if critic_priv_dim > 0 else None
@@ -1442,7 +1444,7 @@ def main() -> None:
                         _dd = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in _played]  # D199: at the temperature it was drawn with
                         _lp.copy_(joint_logp_entropy(_dd, _fa, _fd)[0])
                         if unlike is not None:
-                            b_rews += unlike.pay(b_obs, roll["fresh"], _played[0], b_acts[..., 0], b_masks, b_rews > 0.5)  # a kill pays 1, his own death takes .15
+                            b_rews += unlike.pay(b_obs, roll["fresh"], _played[0], b_acts[..., 0], b_masks, b_rews > 0.5, getattr(getattr(env, "card", None), "heard", None))  # a kill pays 1, his own death takes .15
                         if args.overlap:
                             _now = [torch.distributions.Categorical(logits=x if _ft is None else x / _ft[:, None]) for x in rnn.today()]
                             logp_now = joint_logp_entropy(_now, _fa, _fd)[0].reshape(T, B)

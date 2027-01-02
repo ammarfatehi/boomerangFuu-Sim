@@ -353,6 +353,53 @@ def test_the_same_rollouts(tmp_path, hold, router):
     assert sum(map(sum, same)) >= 20  # of 28
 
 
+@pytest.mark.parametrize("kills", (True, False))
+def test_old_bots_listen_while_it_is_played(tmp_path, monkeypatch, kills):
+    """Speed 42: what they would have said, heard decision by decision between two answers, is what they say to the whole rollout afterwards (teachers.listen), and --unlike pays the same for it.
+    Two of them are of one kind, one is not; real workers in two groups, rounds that end, and our net learns in between"""
+    from allen_bot.parallel_env import ParallelAllenEnv
+    from allen_bot.snapshot import SnapshotPool, pool_member
+    from allen_bot.teachers import listen
+    from allen_bot.unlike import Unlike
+    monkeypatch.setenv("ALLEN_CARD_GROUPS", "2"), monkeypatch.setenv("ALLEN_ARENAS", EVENT), monkeypatch.setenv("ALLEN_WORKER_THREADS", "1")
+    monkeypatch.setattr("allen_bot.unlike.taught", lambda sd: sd), monkeypatch.setattr("allen_bot.unlike.USUAL", -5.0), monkeypatch.setattr("allen_bot.unlike.FULL", 5.0)  # untrained nets differ little: every kill pays
+    env = ParallelAllenEnv(workers=2, num_envs=32, seed=5, seat_flip=.5, **KW)
+    dim, names = env.obs_dim, []
+    for i, w in enumerate((64, 128, 64)):
+        torch.save(net(dim, i + 2, w).state_dict(), tmp_path / f"old{i}.pt")
+        names.append(str(tmp_path / f"old{i}.pt"))
+    me, pool = net(dim, 1, 128, "cuda"), SnapshotPool(None, "cuda", seed=5)
+    for c in (names[0], "aimbot:1.0"):
+        pool.add_net(pool_member(c, obs_dim=dim, device="cuda"))
+    env.set_pool(pool, dict(ckpts=[names[0], "aimbot:1.0"], weights=[1, 1], live=False, max_size=8, prob=1.0, by_time=True, card=True))
+    env.setup_rollouts(16, me.mem_w)
+    env.play_on_card(me)
+    try:
+        now, after = (Unlike(names, dim, "cuda", .5, kills=kills) for _ in range(2))
+        env.card.listen(now.nets)
+        assert sorted(len(s.keys) for s in env.card.ears[0].sets) == [1, 2] and len(env.card.ears) == 2
+        state, rounds, far, paid, r = [None] * 3, 0, 0.0, 0.0, np.random.default_rng(0)
+        for i in range(12):
+            roll, _ = env.rollout(me.actor_state_dict())
+            fresh, seen, move = roll["fresh"][:16].copy(), env.card.seen, torch.from_numpy(roll["act"][..., 0].copy()).cuda()
+            for k, n in enumerate(after.nets):
+                want, state[k] = listen(n, seen, fresh, state[k])
+                want, got = want[0], env.card.heard[k].reshape(-1, want[0].shape[1])
+                assert torch.equal(want < -1e6, got < -1e6)
+                far = max(far, float((want - got)[want > -1e6].abs().max()))
+            mask, kill = torch.from_numpy(roll["mask"].copy()).cuda(), torch.from_numpy(r.random((16, 32)) < .1).cuda()
+            a, b = (u.pay(seen, fresh, env.card.played()[0], move, mask, kill, h) for u, h in ((now, env.card.heard), (after, None)))
+            assert float((a - b).abs().max()) < 2e-3 and now.stats.keys() == after.stats.keys() and all(abs(v - after.stats[k]) < 2e-3 for k, v in now.stats.items()), (now.stats, after.stats)
+            rounds, paid = rounds + int(fresh[1:].sum()), paid + float(a.abs().sum())
+            with torch.no_grad():
+                for p in me.actor_parameters():
+                    p.add_(torch.randn_like(p) * 1e-3)
+    finally:
+        env.close()
+    print("largest difference", far, "rounds", rounds, "paid", paid, now.stats)
+    assert far < 2e-3 and rounds > 3 and paid > 1 and ("unlike/kill_nats" in now.stats) == kills
+
+
 def test_the_card_reads_what_the_workers_wrote():
     """From shared memory itself, from a part of it, and by a copy where it may not: the same numbers. And it lets go of the memory."""
     from multiprocessing import shared_memory

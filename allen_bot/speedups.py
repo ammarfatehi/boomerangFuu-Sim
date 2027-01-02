@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-LEVEL = 41  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
+LEVEL = 42  # raise it with every merged speedup ("Speed N" in DESIGN_LOG.md)
 HERE = Path(__file__).resolve().parent
 
 

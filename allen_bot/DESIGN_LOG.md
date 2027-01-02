@@ -7661,3 +7661,19 @@ PC only: the laptop's workers run the nets themselves.
 
 **The same?** Yes, to rounding as before. `test_the_same_rollouts`: 140 of 140 rollouts with real worker processes are those of the workers' own nets, to the last move. New: `test_begun_early_says_the_same`: two groups, begun early and answered in any order with other work in between, against question by question: every number and every memory the same bits. `ALLEN_CARD_EARLY=0`: both questions one right after the other.
 **For other code:** whoever hands the card something to do beside other work calls `graphed.go()` after it, or it starts when somebody waits.
+
+
+## Speed 42 (2027-01-01): the older bots of --unlike listen while the rounds are played, not afterwards
+PC only, and only trainings with `--unlike` (D312).
+**What took the time:** every older bot heard the whole rollout after it was played, while all six workers stood still: 19% of K2_1 (8 older bots), and one more bot is one more eighth. Counted with py-spy on the running training.
+**Now:** their inputs are ours, and those lie on the card during play. After each of our answers the card lets all of them hear that one decision (`cardplay.Ears`), nets of one kind in one go (`Together`, all reading the same rows), each with its memory, in a line of its own that comes after the answers. When the rollout is over, `Unlike.pay` finds what they would have said (`Cards.heard`). Its two loops over the decisions are one recorded list of jobs, and the 17 numbers for the log are fetched in one piece, not each with a wait of its own.
+
+| 2 workers with 64 matches each, K2_1's settings and its 8 older bots, learning on, beside two trainings | before (Speed 41) | now |
+|---|---|---|
+| a decision | 29.0 ms | 29.4 ms |
+| everything between two rollouts | 405 ms | 161 ms |
+| an update of 2,048 decisions | 869 ms, 2,356/s | 631 ms, 3,245/s (38% more) |
+| the card's memory | 1.97 GB | 1.99 GB |
+
+**The same?** To rounding: what the older bots say is off by at most .00008, and the pay and all numbers in the log agree (`test_old_bots_listen_while_it_is_played`: real workers in two groups, rounds that end, bots of two kinds, pay for kills and for every moment).
+On the laptop the nets play on the processor and nothing of this applies there: the older bots still listen afterwards.

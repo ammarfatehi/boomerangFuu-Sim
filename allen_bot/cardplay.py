@@ -139,8 +139,9 @@ def _kind(net) -> tuple:
 class Together:
     """Opponents' nets of one kind, answered in one go: 20 nets take little longer than one (2026-12-29: 24 nets 11.3 -> 2.6 ms on the 3080)."""
 
-    def __init__(self, keys: list[int], nets: list, seats: int, made: dict | None = None):
-        """made: what another group of workers put together already, by its keys: the weights lie on the card once"""
+    def __init__(self, keys: list[int], nets: list, seats: int, made: dict | None = None, same: bool = False):
+        """made: what another group of workers put together already, by its keys: the weights lie on the card once. same: all of them read the same rows (Ears)"""
+        self.same = same
         self.keys, self.nets, self.mem_w = keys, nets, nets[0].mem_w if getattr(nets[0], "lstm", 0) else 0
         self.dim, self.w, self.room, self.dev = nets[0].obs_dim, sum(widths(nets[0])), ROOM, next(iter(nets[0].actor_parameters())).device
         self.mem = torch.zeros(2, len(keys), seats + 1, self.mem_w, device=self.dev) if self.mem_w else None  # one seat more, for rows nobody asked about
@@ -169,9 +170,9 @@ class Together:
             par, buf = stack_module_state(twins)
             par, base = {k: v.detach() for k, v in par.items()}, copy.deepcopy(twins[0])
             call = lambda p, b, *z: functional_call(base, (p, b), z)
-            return (lambda x, m: vmap(call, in_dims=(0, 0, 0, 1), out_dims=(0, 1))(par, buf, x, m)) if self.mem_w else (lambda x: vmap(call)(par, buf, x))
+            return (lambda x, m: vmap(call, in_dims=(0, 0, None if self.same else 0, 1), out_dims=(0, 1))(par, buf, x, m)) if self.mem_w else (lambda x: vmap(call)(par, buf, x))
         g = torch.Generator(self.dev).manual_seed(0)  # dice of its own: the run's are not touched
-        x = torch.rand(len(self.keys), 8, self.dim, device=self.dev, generator=g)
+        x = torch.rand(*([] if self.same else [len(self.keys)]), 8, self.dim, device=self.dev, generator=g)
         z = (x, torch.randn(2, len(self.keys), 8, self.mem_w, device=self.dev, generator=g) * .1) if self.mem_w else (x,)
         both = lambda a: a if self.mem_w else (a,)
         gap = lambda got, want: max(float(torch.nan_to_num((a - b).abs() / (1 + b.abs()), nan=9e9).max()) for a, b in zip(both(got), both(want)))
@@ -183,8 +184,8 @@ class Together:
                 # So the sums are compared in double, eight nets at a time, and far more sharply
                 sure, double = 0.0, self.dev.type != "mps"  # Apple's card has no double: there the old limit
                 for i in range(0, len(twins) if double else 0, 8):
-                    some, zz = [t.double() for t in twins[i:i + 8]], [(a[i:i + 8] if k == 0 else a[:, i:i + 8]).double() for k, a in enumerate(z)]
-                    want = [t(*((zz[0][j], zz[1][:, j]) if self.mem_w else (zz[0][j],))) for j, t in enumerate(some)]
+                    some, zz = [t.double() for t in twins[i:i + 8]], [(a[:, i:i + 8] if k else a if self.same else a[i:i + 8]).double() for k, a in enumerate(z)]
+                    want = [t(*((zz[0] if self.same else zz[0][j], zz[1][:, j]) if self.mem_w else (zz[0][j],))) for j, t in enumerate(some)]
                     want = (torch.stack([a for a, _ in want]), torch.stack([b for _, b in want], 1)) if self.mem_w else torch.stack(want)
                     sure = max(sure, gap(stacked(some)(*zz), want))
             if off <= (2e-2 if double else 1e-3) and sure <= 1e-6:
@@ -197,8 +198,14 @@ class Together:
     def _each(self, x, mem=None):
         if mem is None:
             return torch.stack([_Say(n)(x[i]) for i, n in enumerate(self.nets)])
-        r = [_Say(n)(x[i], mem[:, i]) for i, n in enumerate(self.nets)]
+        r = [_Say(n)(x if self.same else x[i], mem[:, i]) for i, n in enumerate(self.nets)]
         return torch.stack([a for a, _ in r]), torch.stack([b for _, b in r], 1)
+
+    def hear(self, x: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
+        """same: x (seats, inputs), new (seats,) where a round begins -> what each net would say (nets, seats, logits)"""
+        out, mem = (self.one or self._each)(x[:, :self.dim], self.mem[:, :, :-1].masked_fill(new[None, None, :, None], 0.0))
+        self.mem[:, :, :-1] = mem
+        return out
 
     def say(self, x: torch.Tensor, who: torch.Tensor, new: torch.Tensor) -> torch.Tensor:
         """x (nets * room, inputs), who: the seat of each row, new: seats where a round began -> logits, row by row"""
@@ -208,6 +215,53 @@ class Together:
         self.mem.masked_fill_(new[None, None, :, None], 0.0)
         out, self.mem[:, self.which, who] = f(x, self.mem[:, self.which, who])
         return out.reshape(-1)
+
+
+def tape(say, kept: list) -> tuple:
+    """A recording of say() -> (it, what it says). kept: what the nets remember, which does not notice"""
+    was = [m.clone() for m in kept]
+    for _ in range(2):
+        say()  # the first time libraries set themselves up
+    torch.cuda.synchronize()
+    g = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(g):
+        out = say()
+    for m, w in zip(kept, was):
+        m.copy_(w)
+    torch.cuda.synchronize()  # it is played in another line
+    torch.cuda.empty_cache()  # the recording before this one: torch keeps its memory and can use it for nothing (Speed 38)
+    return g, out
+
+
+class Ears:
+    """Older nets listen to our rounds while they are played, each with a memory of its own, and say what they would do (unlike.py). Speed 42: they heard the whole rollout
+    afterwards, with all workers standing still: a fifth of the training. Our inputs are on the card already, and between two answers it has time."""
+
+    def __init__(self, nets: list, agents: int, dim: int, made: dict):
+        self.nets, self.dev, kinds = nets, next(iter(nets[0].actor_parameters())).device, {}
+        for k, m in enumerate(nets):
+            kinds.setdefault(_kind(m), []).append(k)
+        self.sets = [Together(ks, [nets[k] for k in ks], agents, made, same=True) for ks in kinds.values()]
+        self.x, self.new = torch.zeros(agents, dim, device=self.dev), torch.zeros(agents, dtype=torch.bool, device=self.dev)
+        self.line, self.graph = torch.cuda.Stream(self.dev), None
+
+    def _say(self) -> torch.Tensor:
+        out = [None] * len(self.nets)
+        for s in self.sets:
+            for k, lg in zip(s.keys, s.hear(self.x, self.new)):
+                out[k] = lg[:, :MENU_NVEC[0]].float()
+        return torch.stack(out)
+
+    def hear(self, x: torch.Tensor, fresh: torch.Tensor, line, to: torch.Tensor) -> None:
+        """One decision: x (agents, inputs), fresh (agents,), written in `line` and left alone until the rollout is over -> to (nets, agents, moves). Nobody waits"""
+        if self.graph is None:
+            self.graph, self.out = tape(self._say, [s.mem for s in self.sets])
+        self.line.wait_stream(line)
+        with torch.cuda.stream(self.line):
+            self.x.copy_(x), self.new.copy_(fresh)
+            self.graph.replay()
+            to.copy_(self.out)
+            go()
 
 
 class Reads:
@@ -329,21 +383,6 @@ class Card:
             out = [torch.cat(lg, -1).reshape(-1)]
         return torch.cat([o.float() for o in (*out, *([] if to is None else [to]))])
 
-    def _tape(self, say, kept: list) -> tuple:
-        """A recording of say() -> (it, what it says, memory of the trainer for that). kept: what the nets remember, which does not notice"""
-        was = [m.clone() for m in kept]
-        for _ in range(2):
-            say()  # the first time libraries set themselves up
-        torch.cuda.synchronize()
-        g = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g):
-            out = say()
-        for m, w in zip(kept, was):
-            m.copy_(w)
-        torch.cuda.synchronize()  # it is played in another line
-        torch.cuda.empty_cache()  # the recording before this one: torch keeps its memory and can use it for nothing (Speed 38)
-        return g, out, torch.zeros(out.shape).pin_memory()
-
     def _record_foes(self) -> None:
         """Again whenever one of them needs more room"""
         n, at = sum(len(s.keys) * s.room for s in self.sets), 0
@@ -354,7 +393,8 @@ class Card:
                 at += s.room
         self.foe_graph = None
         self.whopin, self.who = torch.full((n,), self.seats).pin_memory(), torch.full((n,), self.seats, device=self.dev)
-        self.foe_graph, self.foe_out, self.foe_back = self._tape(self._foes, [s.mem for s in self.sets if s.mem is not None])
+        self.foe_graph, self.foe_out = tape(self._foes, [s.mem for s in self.sets if s.mem is not None])
+        self.foe_back = torch.zeros(self.foe_out.shape).pin_memory()
 
     @torch.no_grad()
     def begin(self) -> None:
@@ -409,7 +449,8 @@ class Card:
         if self.begun is None:
             self.begin()
         if self.graph is None:
-            self.graph, self.out, self.back = self._tape(self._say, [] if self.state is None else [self.state])
+            self.graph, self.out = tape(self._say, [] if self.state is None else [self.state])
+            self.back = torch.zeros(self.out.shape).pin_memory()
         self.freshpin.numpy()[:] = fresh
         with torch.cuda.stream(self.mine):
             self._send(obs, self.pin, self.x)
@@ -449,6 +490,15 @@ class Cards:
         self.seen: torch.Tensor | None = None  # (T, B, inputs) of the last rollout, on the card already
         self.enc = self.said = None  # (T, B, ...) what the trunk and what the whole net made of it: PPO needs both again
         self.meanwhile = None  # called whenever no group waits for an answer: work for the card that can wait (graphed.Later)
+        self.ears, self.heard = [], None  # older nets that listen, and what they would have said in the last rollout (nets, T, B, moves)
+
+    def listen(self, nets: list) -> None:
+        """From the next rollout on these nets hear all that ours sees. They have to read the same inputs; they keep no weights of their own."""
+        made = {}
+        self.ears = [Ears(nets, len(c.x), c.x.shape[1], made) for c, _, _ in self.parts]
+        for s in self.ears[0].sets:
+            for net in s.nets:
+                let_go(net) if s.one is not None else let_go(net, "critic")
 
     def let_go(self) -> None:
         self.reads.let_go()
@@ -472,6 +522,8 @@ class Cards:
             self.seen = empty(one.x.shape[1])
             if one.state is not None:
                 self.enc, self.said = empty(self.p.hidden_size), empty(one.box["say"].shape[1])
+            if self.ears:
+                self.heard, self.new = torch.zeros(len(self.ears[0].nets), T, B, MENU_NVEC[0], device=one.dev), torch.zeros(T, B, dtype=torch.bool, device=one.dev)
         at, whose, two = [0] * len(self.parts), {}, bool(one.sets)  # two: the opponents' question comes by itself, before ours
         missing = [{b"f": set(w) if two else set(), b"?": set(w)} for _, w, _ in self.parts]
         for g, (_, workers, _) in enumerate(self.parts):
@@ -511,5 +563,9 @@ class Cards:
                     if self.enc is not None:
                         self.enc[t, mine] = card.e
                         self.said[t, mine] = card.out[:card.box["say"].size].view(card.box["say"].shape)
-        for card, _, _ in self.parts:  # the trainer learns from those
-            torch.cuda.default_stream(one.dev).wait_stream(card.mine)
+                    if self.ears:
+                        self.new[t, mine] = card.fresh
+                if self.ears:
+                    self.ears[g].hear(self.seen[t, mine], self.new[t, mine], card.mine, self.heard[:, t, mine])
+        for line in (*(c.mine for c, _, _ in self.parts), *(e.line for e in self.ears)):  # the trainer learns from those
+            torch.cuda.default_stream(one.dev).wait_stream(line)

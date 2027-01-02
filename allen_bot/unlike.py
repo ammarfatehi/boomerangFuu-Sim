@@ -22,6 +22,7 @@ import os
 import numpy as np
 import torch
 
+from allen_bot import graphed
 from allen_bot.policy import AllenPolicy
 from allen_bot.standard import taught
 from allen_bot.teachers import listen
@@ -89,33 +90,52 @@ class Unlike:
             if not (net.lstm and net.menu) or net.router or net.goals or net.hold > 1 or net.oracle_actor or net.arch.get("label") or net.toggle:
                 raise SystemExit(f"--unlike {c}: needs a plain menu net with a memory")
             self.nets.append(net.requires_grad_(False))
-        self.state, self.so_far, self.mean, self.stats = [None] * len(ckpts), None, None, {}
+        self.state, self.so_far, self.mean, self._told = [None] * len(ckpts), None, None, ([], None)
         self.kills, self.past = kills, None
+        self._count = self._both
+        if graphed.wanted(device):  # two loops over the decisions of a rollout: one recorded list of jobs for the card instead of 400 single ones
+            self._count = graphed.Taped(self._both)
         print(f"paid {coef} for {'kills' if kills else 'playing'} unlike {', '.join(self.names)}", flush=True)
 
+    def _both(self, new, old, chose, first, on, so_far, kill, buf, last):
+        """odds() and, where kills pay, led_to()"""
+        far, so_far, who = odds(new, old, chose, first, on, so_far)
+        nats, past = led_to(far, chose, first, kill & on, dict(buf=buf, last=last)) if self.kills else (far, dict(buf=buf, last=last))
+        return far, so_far, who, nats, past["buf"], past["last"]
+
     @torch.no_grad()
-    def pay(self, obs: torch.Tensor, fresh: np.ndarray, said: torch.Tensor, move: torch.Tensor, mask: torch.Tensor, kill: torch.Tensor | None = None) -> torch.Tensor:
-        """The next rollout in line: obs (T, B, D), fresh (T, B), said (T*B, 53) what the net in training said, move (T, B) what it chose, mask (T, B), kill (T, B) rows in which he kills -> (T, B) pay"""
-        (T, B), on = mask.shape, mask.bool()
-        old = []
-        for i, net in enumerate(self.nets):
-            heads, self.state[i] = listen(net, obs, fresh, self.state[i])
-            old.append(kinds(heads[0]).reshape(T, B, -1))
-        new, chose, first = kinds(said).reshape(T, B, -1), kind_of(move), torch.as_tensor(np.asarray(fresh, bool), device=obs.device)
-        far, self.so_far, who = odds(new, torch.stack(old), chose, first, on, self.so_far)
+    def pay(self, obs: torch.Tensor, fresh: np.ndarray, said: torch.Tensor, move: torch.Tensor, mask: torch.Tensor, kill: torch.Tensor | None = None, heard: torch.Tensor | None = None) -> torch.Tensor:
+        """The next rollout in line: obs (T, B, D), fresh (T, B), said (T*B, 53) what the net in training said, move (T, B) what it chose, mask (T, B), kill (T, B) rows in which he kills -> (T, B) pay
+        heard (old bots, T, B, 53): what the old bots would have said, if they listened while it was played (cardplay.Ears)"""
+        (T, B), on, dev = mask.shape, mask.bool(), mask.device
+        if heard is None:
+            heard = []
+            for i, net in enumerate(self.nets):
+                heads, self.state[i] = listen(net, obs, fresh, self.state[i])
+                heard.append(heads[0].reshape(T, B, -1))
+            heard = torch.stack(heard)
+        if self.so_far is None:
+            self.so_far = torch.zeros(len(self.nets), B, device=dev)
+            self.past = torch.zeros(WINDOW, B, device=dev), torch.zeros(B, dtype=torch.long, device=dev)
+        kill = torch.zeros_like(on) if kill is None else kill
+        chose, first = kind_of(move), torch.as_tensor(np.asarray(fresh, bool), device=dev)
+        far, self.so_far, who, nats, *self.past = self._count(kinds(said).reshape(T, B, -1), kinds(heard), chose, first, on, self.so_far, kill, *self.past)
         n = on.sum().clamp_min(1)
         now = far.sum() / n
         self.mean = now if self.mean is None else self.mean + 0.02 * (now - self.mean)
-        near = (who * on).sum((1, 2)) / n
-        self.stats = {"unlike/far": float(now), "unlike/spread": float(((far - now) ** 2 * on).sum().div(n).sqrt()), **{f"unlike/near_{a}": float(x) for a, x in zip(self.names, near)},
-                      **{f"unlike/does_{k[0]}": float(((chose == i) & on).sum() / n) for i, k in enumerate(KINDS)}}
-        if not self.kills:
-            return self.coef * (far - self.mean) * on
-        nats, self.past = led_to(far, chose, first, kill & on, self.past)
-        n, share = (kill & on).sum(), ((nats - USUAL) / (FULL - USUAL)).clamp(0, 1)
-        if n:
-            self.stats |= {"unlike/kill_nats": float(nats.sum() / n), "unlike/kill_share": float(share.sum() / n), "unlike/kill_full": float((share >= 1).sum() / n)}
-        return self.coef * share
+        stats = {"unlike/far": now, "unlike/spread": ((far - now) ** 2 * on).sum().div(n).sqrt(), **{f"unlike/near_{a}": x for a, x in zip(self.names, (who * on).sum((1, 2)) / n)},
+                 **{f"unlike/does_{k[0]}": x for k, x in zip(KINDS, torch.stack([((chose == i) & on).sum() for i in range(len(KINDS))]) / n)}}
+        if self.kills:
+            n, share = (kill & on).sum(), ((nats - USUAL) / (FULL - USUAL)).clamp(0, 1)
+            stats |= {"unlike/kill_nats": nats.sum() / n, "unlike/kill_share": share.sum() / n, "unlike/kill_full": (share >= 1).sum() / n}  # not a number: nobody killed
+        self._told = list(stats), torch.stack([x.float() for x in stats.values()])
+        return self.coef * share if self.kills else self.coef * (far - self.mean) * on
+
+    @property
+    def stats(self) -> dict[str, float]:
+        """For the log, of the last rollout. In one piece: every number fetched by itself is a wait for the card"""
+        names, x = self._told
+        return {k: v for k, v in zip(names, x.tolist() if names else []) if v == v}
 
 
 def played(job) -> tuple:
