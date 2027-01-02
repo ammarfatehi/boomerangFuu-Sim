@@ -7939,6 +7939,7 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
 - The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
 - **SQ_RW_36_1 at 5M: nothing yet.** .2 +- .1 squishes of 100 rounds (RW_36, its start: .6 +- .1), .5% of its switch hits squish (1.9%), wins 29% (32%). Looked at again at 10M and 20M; neither mark there at 20M ends it.
+- **SQ_RW_36_1 at 10M: going the other way.** .1 +- .1 squishes of 100 rounds, switch hits a round .13 (its start: .30), wins 38% (32%): it wins more and leaves the switches alone. ANALYSIS, likely: it hits a switch so seldom that the pay almost never comes, so nothing pulls it there, while EDGE_1 began at .42. The rule stays: judged at 20M. SQ_EDGE_1 counted again at 10M in the same rounds: 3.6 +- .6, 5.1% of its hits, both marks passed.
 - The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
 
 ## D327 (2027-01-02): One place for the shares; all of Gen 3 trains by it; collapse ends a run; 11 more styles
