@@ -7863,7 +7863,7 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 - The cell in front of a mouth was moved to the mouth, up to 1.5 away, while the tables went on counting 1 to it: he stopped in between or went to and fro. Now the cells stay, and the mouth is one more point he can walk to. Where a pair could not be reached all portals of that map were off; now only that pair is. Through several portals in a row is found too.
 - Same walkers, 40 trips a map, all there: teleportals (before 77% of 30), wheel and shrine (87%), maze_2 (70%), turn_teleportals, clouds, wide_canal, forest, river_crossing, maze. ring and city_parapet 95%: falls and one squish, not the portals.
 - **Gates (maze_2, "moving"):** maze_2 puts each of its four gates at random when a round starts; the tables knew 2 of the 16 ways, and 6 of 40 walkers ran against a shut gate. The gates of "moving" have four stops, the tables knew two. Now: all ways they can start, all stops, in the order a hit sends them on. Maze, rooms and enclosed: as before.
-- Not right yet: turn_teleportals (its portals sit on turning plates, which no map info mentions), split, tracks and drift (portals or floors that move): row 236.
+- turn_teleportals (its portals sit on turning plates, which no map info mentions), split, tracks and drift (portals or floors that move) were not right with the tables: D320.
 **The map picture and the wall distances (AURORA session, row 229).** Allen, 22:34: "It shouldn't even show the portal. It should just show what's past the portal. It's all virtual." So a mouth is a window (`mapgrid.windows`, `through`): whatever cell lies behind it on the line from the bot shows the place one comes out at, moved by exactly what the simulator moves a body: walls, hazards, gates, boxes, switches, the border and the zone. The wall behind the mouth is gone from the picture. The 16 wall rays go on there too (`MapTruth._beyond`). Same size of input, no new numbers; only for nets with map_truth; MickBot and older nets see what they saw. `ALLEN_PORTAL_MAP=0`: as before. Of the three maps only Maze changes. Pairs that do not face each other (on other maps) are left out.
 - Checked (`test_portal_map.py`): what the mouth shows equals the picture of a bot that stands where it would come out; rays against a walk in small steps; Python equals Rust.
 - Nets that never trained with it, 400 rounds on Maze each, with and without: flag4x, flag3g, flag_new against Mick and Juker 90.5% and 89.7% on average. No harm; whether it helps, only a training can say.
@@ -7991,3 +7991,34 @@ Found at 00:20: the check "training = real match" of SQ_EDGE_1_1 (D319) had held
 - `pool.imap` in place of `map`: a round that cannot be played ends the check at once.
 - `numbers_on` (the exam's `--maps`) takes maze~1 as maze too; before, the score after such a run would have stopped with an error.
 Checks of runs without "~" are as they were.
+
+
+## D320 (2027-01-01): On maps where things move the ways are looked up in the next ten seconds
+Row 236, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms and stuff. There's a lot to handle."
+
+**What moves.** 36 of the 79 maps have something that moves by itself: rafts and trams (19), rollers and turnstiles (5), cars (5, with the bull), floors that drop under his feet (9) or at random (2), two plates that turn walls and portals with them (turn_teleportals; no map info mentions them). Gates and switches, the only thing that moves on Maze, were in the tables already.
+
+**How it was before.** The ways came from one table per map, as if everything stood where the map file puts it. Walkers that only follow the navigator, in the real simulator, 30 trips a map (`probes/follow.py`): spin 17% got there, split 20%, drift 20%, city_crossroads 57%, city_tramlines 67%, city_canals 70%, tracks, turnstile and roller_sweep 77%.
+
+**Now (`ahead.py`, `sim_core/src/allen_ahead.rs`).** On these maps the next 10 s are played ahead in steps of 1/15 s: where each raft, wall, tile and portal will be, and where his body can be then. The way is the quickest one that is open when he gets there: he waits for the raft, rides it, steps off in time, is never where a wall will be, and goes through portals that move. Where there is no way in 10 s, the nearest switch is the way.
+- **How it knows the future:** everything but the bull runs the same lap every round. Each map is watched for 90 s once with nobody doing anything; in play the place and the speed of each thing say where in its lap it is. Only what a bot is told in a match is used, nothing hidden.
+- **Who uses it:** the router's places with their distances, the navigator, the arrow to the enemy and the way to its own boomerang, in the match bot. Rooms, enclosed, Maze and the maps with gates only: unchanged, to the bit.
+- **Not yet:** training on these maps (the environment of the trainer keeps the tables there). We train on the three main maps only.
+
+**Marks, written before the bots were measured:** 1. walkers: 95% or more on every one of the 36 maps; what is below is named with its cause. 2. The same net on both seats, one with and one without (`probes/moving.py`): the one with it falls and is squished less often and does not win less.
+
+**Mark 1, walkers** (40 trips a map, a seed none of the work had seen): **31 of 36 maps 100%**, among them spin, split, drift, tracks, turnstile, roller_sweep and big_raft. Below: circle_maze and washer 98%, city_canals 95% (fell 2), falling 95%. **Not passed on falling_2, 85%:** 5 times there was no way left because the floor had dropped, once he fell. Maps without moving things: 13 of 14 100%, mist 95% (fell 2).
+- **A mistake in the simulator, found by it:** big_raft stood at 82%, walkers ran into nothing. The walls on a raft that waits for a switch stayed where the last round had left them, until the raft moved again (big_raft, circle_maze, raft_pair, raft_switches_2). Put right (`reset_movers`); `test_a_new_round_is_like_the_first` compares a used arena with a new one on 25 maps, and caught just those four before. None of the three main maps has one.
+
+**Mark 2, flag4x on both seats, 480 fresh rounds on 8 maps: passed.** With it 279 wins, without 201; deaths in the water 53 against 155, squished 2 against 8, over the cliff 19 against 11.
+| map | wins with : without |
+|---|---|
+| spin | 49 : 11 |
+| raft_crusher | 36 : 24 |
+| tracks | 35 : 25 |
+| city_canals, roller_sweep | 34 : 26 each |
+| split, drift | 33 : 27 each |
+| **turnstile** | **25 : 35** |
+- **The first version lost there (turnstile 61 : 99, city_canals 29 : 51) though its walkers all got there.** Walkers obey to the letter, a net only roughly. So now: a dash only counts if it also lands 22.5 degrees off and a moment later; the straight line stays .25 inside the edge; the arrow to the enemy and the way to its own boomerang are ways on foot only, as they cannot say "dash here".
+- **Turnstile is still behind.** In all 16 falls looked at the router's place said "dash" and the net walked. ANALYSIS (likely): it learned on three maps where that mark is rare; that takes training on such maps, not another route.
+- Time: 4 to 12 ms a move of the processor on these maps, 33 ms is what there is.
