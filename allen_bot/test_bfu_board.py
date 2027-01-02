@@ -5,6 +5,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -227,6 +228,17 @@ def test_status_and_page_say_the_same(monkeypatch, capsys):
     assert bfu.main(["status"]) == 0
     s = capsys.readouterr().out
     assert "Speed 5,000 steps/s" in s and "3.00 of 6M, 5,000/s, done " in s and "GPU 48%" in s and s.count(bfu.clock(r["ends"])) == 3  # the machine, the run, the plan
+
+
+def test_a_full_windows_drive_says_so(monkeypatch):
+    """2027-01-02: `bfu status` said 709 GB, the room inside Linux, while drive D:, on which its disk lies, was full"""
+    free = {str(bfu_there.HOME): 709e9, "/mnt/d": 3e7}; there = {"/mnt/d"}
+    monkeypatch.setattr(bfu_there, "MAC", False); monkeypatch.setattr(bfu_there.os.path, "ismount", lambda p: p in there); monkeypatch.setattr(bfu_there.shutil, "disk_usage", lambda p: SimpleNamespace(free=free[str(p)]))
+    gb, at = bfu_there.disk(); assert gb == 0 and "drive D:" in at
+    full = {**dict(mac=False, empty=False, battery=None, free_gb=9.0), **rep()}; say = lambda **k: [x for x in bfu_there.trouble({**full, **k}) if "GB left" in x]
+    assert say(disk_gb=gb, disk_at=at) == ["only 0 GB left on drive D:, which holds the disk of Linux: at 0 everything there dies"] and say(disk_gb=12) and not say(disk_gb=132, disk_at=at)
+    free["/mnt/d"] = 132e9; assert bfu_there.disk()[0] == 132
+    there.clear(); assert bfu_there.disk() == (709, "")
 
 
 def test_a_laptop_that_is_too_hot_says_so(monkeypatch):
