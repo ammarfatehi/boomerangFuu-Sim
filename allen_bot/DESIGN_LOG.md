@@ -7744,6 +7744,11 @@ On the laptop the nets play on the processor and nothing of this applies there: 
 
 **At 70M (21:55):** LSAME_11 76.8 and 58.6, mean 67.7 (+2.4); LSPLIT_11 74.6 and 62.1, mean 68.3 (+2.6). L300_12 was +1.8 at 60M and +5.1 at 80M, so both are on its path so far. The mark counts at 100M.
 
+**At 100M (2027-01-02, 00:55): number 3, it helps, but less than L300_12 looks.** LSAME_11 76.3 and 61.8, mean 69.1 (+3.8); LSPLIT_11 76.0 and 64.4, mean 70.2 (+4.5). G = 4.15, just under the 4.4 asked for.
+- Nearly all of it is at the strangers (+6.2 and +9.2); at the outside bots +1.3 and -.2. L300_12 had +7.2 there by 100M: that part was its own luck, or needs what it has (SAME_12 as start).
+- Split against half: 70.2 and 69.1, one pair, decides nothing.
+- Both finished on the old code (before Speeds 43 to 45).
+
 ## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (since Speed 43 the rule)
 Laptop only. It changes the numbers learning works with, so it was built switched off and Allen was asked; the answer was yes, the same evening (Speed 43).
 **What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
@@ -7866,6 +7871,17 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - **Starts at a doorway:** `maze~1` to `maze~3` in ARENAS are the same map, one player in front of the switch and the other at the doorway, up to 1.5 off; a coin says who is who. From there, squished per 100 rounds: EDGE_1 3.8 +- 1.1, RW_36 1.8 +- .5, flag2g .9, MFCW .7. Half of the training rounds begin so, the other half as in a match.
 - Two bots, from EDGE_1 and RW_36, 40M on Maze, a squish pays 3, any kill .1. Recipe of Gen 2.
 - **Marks, before the run.** Counted on plain Maze from the normal spawns at 5, 10, 20 and 40M beside the parent. Learned on purpose = at least 3 of 100 rounds AND 3 times the parent's, and of the switches it hits at least twice the parent's share squish him (more hits alone is luck, not aim). Neither bot there at 20M: both end, and the next try tells them that a hit now would squish him. Wins do not matter here.
+
+**SQ_EDGE_1 learns it, and aims** (2027-01-02, counted early, it was at 17M; plain Maze, normal spawns, 3,000 steps of 128 matches):
+| | rounds | squished him, of 100 rounds | share of its kills | switches hit a round | of those, squished him | wins |
+|---|---|---|---|---|---|---|
+| EDGE_1 (its start) | 354 | .3 | .6% | .41 | .7% | 55% |
+| 5M | 634 | 2.8 | 6.1% | .58 | 4.9% | 52% |
+| 10M | 600 | 4.0 | 8.3% | .74 | 5.4% | 50% |
+| 16M | 767 | 7.4 +- 1.0 | 16.1% | 1.30 | 5.7% | 48% |
+- Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
+- The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
+- The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
 
 ## D324 (2027-01-02): Do the memory and the playstyle input need more steps?
 **Allen** (row 231): "could it be possible that [...] they do actually help, but we just don't have enough training data and didn't do enough steps? [...] maybe the simpler model trained faster, but the more complex one would have a higher ceiling." Then: "let's try queuing a new autoencoder test that runs to 200 million. What about the LSTM test history one?"
