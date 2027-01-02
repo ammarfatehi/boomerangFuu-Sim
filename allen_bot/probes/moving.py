@@ -1,5 +1,5 @@
 """Row 232 (D320): the same net on both seats on maps where things move, one of them with the look ahead (ahead.py) and one with its tables as before. Who wins, and what do they die of?
-   bfu run allen_bot/probes/moving.py NET.npz MAP[,MAP ..] [ROUNDS a map=16] [SEED=1]"""
+   bfu run allen_bot/probes/moving.py NET.npz MAP[,MAP ..] [ROUNDS a map=16] [SEED=1]      (a map named twice plays twice as many rounds)"""
 from __future__ import annotations
 
 import os
@@ -29,8 +29,8 @@ def play(net: str, arena: str, rounds: int, seed: int) -> tuple:
             o = np.asarray(s.get_observations_version(2)); ms = env.get_map_state(mi)
             for k, b in enumerate(bots):
                 if s.get_player_state(k)["alive"]:
-                    b.observe_map(ms); a = time.perf_counter(); act[k] = np.asarray(b.act(o[k])).reshape(-1)[:5]
-                    if who[k] == "ahead" and t % 2 == 0: slow.append(time.perf_counter() - a)
+                    b.observe_map(ms); a = time.process_time(); act[k] = np.asarray(b.act(o[k])).reshape(-1)[:5]
+                    if who[k] == "ahead" and t % 2 == 0: slow.append(time.process_time() - a)  # the processor's time: the laptop is busy
             s.step(act); t += 1
             for e in s.get_snapshot()["events"]:
                 if e["type"] == "kill" and e["victim_id"] < 2: died[who[e["victim_id"]]][e["cause"]] += 1
@@ -45,6 +45,6 @@ if __name__ == "__main__":
     import multiprocessing as mp
     net, A = sys.argv[1], sys.argv[2].split(","); n = int(sys.argv[3]) if len(sys.argv) > 3 else 16; seed = int(sys.argv[4]) if len(sys.argv) > 4 else 1; W = Counter(); D = {w: Counter() for w in ("ahead", "tables")}
     with mp.Pool(min(8, len(A))) as pool:
-        for a, won, died, ms, worst in pool.imap_unordered(_play, [(net, a, n, seed) for a in A]):
+        for a, won, died, ms, worst in pool.imap_unordered(_play, [(net, a, n, seed + 100 * A[:i].count(a)) for i, a in enumerate(A)]):
             W += won; [D[w].update(died[w]) for w in D]; print(f"{a:18s} won: ahead {won['ahead']:3d}, tables {won['tables']:3d}, draw {won['draw']}; died ahead {dict(died['ahead'])}, tables {dict(died['tables'])}; {ms:.1f} ms a move, 1 in 100 over {worst:.0f}", flush=True)
     print("all:", dict(W), {w: dict(c) for w, c in D.items()})

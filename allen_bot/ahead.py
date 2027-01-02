@@ -104,6 +104,7 @@ class Ahead:
         cells = np.array([x0, y0]) + (np.argwhere(ok) + .5) * CELL; self.points = [cells] + [np.array(m["points"], np.float32).reshape(-1, 2) for m in M]; self.home = [m["home"] for m in M]
         spec = dict(bounds=mi["bounds"], outside=bool(mi.get("allow_oob")), floors=[F[i] for i in range(len(F)) if i not in taken_f], walls=[w for i, w in enumerate(W) if i not in taken_w and not w.get("is_oob")], props=[(i, p["shape"]) for i, p in enumerate(P) if i not in taken_p and p.get("blocks_movement", True)],
                     tiles=[[F[i] for i in t["floors"]] for t in tiles], movers=M, points=[[float(x), float(y)] for x, y in cells], doors=[dict(shape=mi["teleportals"][k]["shape"], mover=int(on[k]), front=[float(x) for x in d.front], to=int(d.to)) for k, d in enumerate(D)])
+        self.doors = [(int(on[k]) + 1, np.array(d.front, np.float32), d.to) for k, d in enumerate(D)]  # what carries each mouth, where he walks into it, where it leads
         self.core = core().AllenAhead(json.dumps(spec, default=lambda x: np.asarray(x).tolist()))
         self.lap = kept_laps(mi) if len(floors) + len(rot) + len(cars) else None; self.trap = bool(mi.get("trap_floors")); self.n_tiles, self.props = len(tiles), {str(p["id"]): i for i, p in enumerate(P)}
         self.levers = np.array([[s["x"], s["y"]] for s in mi.get("switches") or []], np.float32).reshape(-1, 2); c = np.asarray(mi["center"], np.float32)

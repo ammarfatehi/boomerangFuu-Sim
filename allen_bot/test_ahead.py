@@ -42,8 +42,22 @@ def test_who_follows_gets_there(arena):
     """Before D320 13 to 20% did on the first three"""
     m = Map(arena); got = []
     for k, (x, q) in enumerate(places(m, np.random.default_rng(3), 12)):
-        m.start(3000 + k); got.append(m.trip(x, q)[0])
+        got.append(m.go(3000 + k, x, q)[0])
     assert len(got) >= 10 and got.count("there") + got.count("no way left") >= len(got) - 1, (arena, got)
+
+
+@pytest.mark.parametrize("arena", ["split", "tracks", "drift", "turn_teleportals", "river_crossing", "city_parapet"])
+def test_every_portal_there_too(arena):
+    """Row 231, the maps whose portals move, or that have something that does: from in front of each mouth to where it leads, through it"""
+    m = Map(arena); w = m.ahead; took, bad = 0, []; assert len(w.doors) >= 2
+    for k, (f, front, to) in enumerate(w.doors):
+        g, there, back = w.doors[to]; assert back == k; m.start(50 + k)  # the mouths are where they are then
+        def near(f, p):  # a point two steps from it, on what carries it if that is a floor
+            if not len(w.points[f]): f, p = 0, w.place(f, p)
+            return f, w.points[f][np.abs(np.linalg.norm(w.points[f] - p, axis=1) - 2).argmin()]
+        x, q = near(f, front), near(g, there)
+        how, _, _, track = m.go(50 + k, x, q); took += any(np.hypot(*(b - a)) > 2.5 for a, b in zip(track, track[1:])); bad += [(k, how)] * (how != "there")
+    assert not bad and took >= len(w.doors) - 1, (arena, took, bad)
 
 
 def test_he_waits_for_the_raft_and_rides_it():

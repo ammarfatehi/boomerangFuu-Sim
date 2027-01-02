@@ -104,7 +104,7 @@ def test_every_portal_of_every_map(arena):
     B = np.linalg.norm(bare.cells[:, None] - t.cells[None], axis=-1).argmin(0); gain = bare.D[0][B][:, B] - t.D[0]; gain[~np.isfinite(t.D[0])] = -1; gain[:, [f for f, _ in t.doors]] = -1; gain[[f for f, _ in t.doors]] = -1
     X, Q = np.nonzero(gain > 2); assert len(X) > 50; order = rng.permutation(len(X))
     for o in order[:60]:
-        x, q = t.cells[X[o]], t.cells[Q[o]]; m.start(100 + n); how, took, told, track = m.trip(x, q); n += 1
+        x, q = t.cells[X[o]], t.cells[Q[o]]; how, took, told, track = m.go(100 + n, x, q); n += 1
         if how != "there": bad.append((how, x, q))
         for a, b in zip(track, track[1:]):
             if np.hypot(*(b - a)) > 1.2:

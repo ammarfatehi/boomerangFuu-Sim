@@ -13,6 +13,7 @@ type V2 = [f32; 2];
 const DT: f32 = 4.0 / 60.0; // a layer, seconds
 const STEP: f32 = 7.5 * DT; // how far he walks in one
 const BODY: f32 = 0.5;
+const SHORE: f32 = -0.25; // who is told to go straight stays that far inside the floor where his way does: a net follows only roughly
 const EDGE: f32 = 0.40; // he falls when all of a circle of .575 is off the floor (sim.rs, is_position_over_hazard): his middle may be this far out
 const NEAR_WALL: f32 = 0.10; // he keeps this much more from a wall that moves
 const RES: f32 = 0.2; // of the pictures of what never moves
@@ -330,6 +331,12 @@ impl Now<'_> {
             let (q, l) = (mix(a, b, t), k + (d as f32 * t).round() as usize);
             (air || !self.wet(l, q, EDGE)) && (t < from || self.room(l, q) >= -0.03)
         })
+    }
+    /// Does he stay clear of the edge on the straight line from a (now) to b (layer l)? Not where he is at the edge already, or b is
+    fn dry(&self, a: V2, b: V2, l: usize) -> bool {
+        let n = (dist(a, b) / 0.3).ceil().max(1.0) as usize;
+        let lim = if self.wet(0, a, SHORE) || self.wet(l, b, SHORE) { 0.05 } else { SHORE };
+        (1..n).all(|i| { let t = i as f32 / n as f32; !self.wet((l as f32 * t).round() as usize, mix(a, b, t), lim) })
     }
     /// The same where nothing that never moves is in the way
     fn clear(&self, k: usize, a: V2, b: V2, d: usize) -> bool {
@@ -972,7 +979,7 @@ impl AllenAhead {
                 let q = if c.how > 0 { let o = &self.doors[c.how as usize - 1]; s.n.out(c.at as usize + 1, (o.mover + 1) as u16, o.front) } else { s.pos(l, p) };
                 let l = if c.how > 0 { c.at as usize + layers(dist(s.pos(c.at as usize, c.from as usize), q)) } else { l };
                 let e = to(l, q);
-                if dist(me, e) > 3.0 || !(c.how > 0 && self.walls.at(mix(me, q, 0.5)) > BODY || s.n.line(0, me, q, l, 0.2)) {
+                if dist(me, e) > 3.0 || !(c.how > 0 && self.walls.at(mix(me, q, 0.5)) > BODY || s.n.line(0, me, q, l, 0.2)) || dist(me, b) > 0.7 && !s.n.dry(me, q, l) {
                     break;
                 }
                 (b, end) = (e, l);

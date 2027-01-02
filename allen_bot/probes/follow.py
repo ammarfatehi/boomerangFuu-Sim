@@ -25,7 +25,7 @@ class Map:
 
     def __init__(self, arena: str, pots: bool = True):
         from bfu_sim.env import BoomerangFuEnv
-        self.took = self.looks = 0; self.arena, self.pots, self.env = arena, pots, BoomerangFuEnv(arena_id=arena, active_players=2, powerups_enabled=False); self.env.reset(seed=1); self.mi = self.env.get_map_info(); I = [self.mi]
+        self.took = self.looks = self.nth = 0; self.arena, self.pots, self.env = arena, pots, BoomerangFuEnv(arena_id=arena, active_players=2, powerups_enabled=False); self.env.reset(seed=1); self.mi = self.env.get_map_info(); I = [self.mi]
         self.goals, self.live, self.grid = G.Goals(I, 1, body=True), attach(LiveMap(I, 1)), MapGrid(I); self.routes = self.goals.t[0]; self.ahead = A.Ahead(self.mi) if A.moves(self.mi) else None; self.wh, self.mid = np.array([self.mi["size"]], np.float32), np.array([self.mi["center"]], np.float32)
 
     def start(self, seed: int):
@@ -62,8 +62,17 @@ class Map:
         a = self.still.copy(); a[0, :2] = v / max(float(np.hypot(*v)), .1); a[0, 4] = slash; self.s.step(a); a[0, 3], a[0, 4] = dash, 0  # a dash goes where he looks: he turns first, as our bots do (dashright.py)
         if self.s.get_player_state(0)["alive"]: self.s.step(a)  # else what he died of would be forgotten
 
+    def go(self, seed: int, x, q):
+        """A round with one trip. Where the other one is run over, the round is over: then he stands somewhere else"""
+        for self.nth in range(5):
+            self.start(seed); r = self.trip(x, q)
+            if r[0] != "round over": break
+        self.nth = 0; return r
+
     def trip(self, x, q, longest: float = 3.0):
         """From x to q, at most `longest` times as long as the navigator says and 5 s -> (how it ended, seconds, seconds by the way he was told at first, where he was all the time)"""
+        if self.ahead and len(P := self.ahead.points[0]):  # the other one stands far off: held above a hole he would be a wall no game has
+            a, b = self.spot(x), self.spot(q); t = np.clip((P - a) @ (b - a) / max(float((b - a) @ (b - a)), 1e-6), 0, 1)[:, None]; self.foe = P[np.linalg.norm(P - a - t * (b - a), axis=1).argsort()[-1 - self.nth * len(P) // 9]]
         self.lost = 0; self.put(0, self.spot(x)); self.s.step(self.still); track, first, n = [], None, 0
         while True:
             p, s = self.at(); track.append(p)
@@ -100,7 +109,7 @@ def places(m: Map, rng, n: int):
 def run(arena: str, trips: int = 40, seed: int = 1) -> dict:
     m, rng = Map(arena), np.random.default_rng(seed); got, slow = Counter(), []
     for k, (x, q) in enumerate(places(m, rng, trips)):
-        m.start(seed * 1000 + k); how, took, told, _ = m.trip(x, q); got[how] += 1
+        how, took, told, _ = m.go(seed * 1000 + k, x, q); got[how] += 1
         if how == "there": slow.append(took / told)
     return dict(arena=arena, ms=round(m.took / max(m.looks, 1) * 1000, 1), n=sum(got.values()), got=dict(got), slow=round(float(np.median(slow)), 2) if slow else None)
 
