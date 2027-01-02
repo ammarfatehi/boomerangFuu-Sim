@@ -7744,6 +7744,11 @@ On the laptop the nets play on the processor and nothing of this applies there: 
 
 **At 70M (21:55):** LSAME_11 76.8 and 58.6, mean 67.7 (+2.4); LSPLIT_11 74.6 and 62.1, mean 68.3 (+2.6). L300_12 was +1.8 at 60M and +5.1 at 80M, so both are on its path so far. The mark counts at 100M.
 
+**At 100M (2027-01-02, 00:55): number 3, it helps, but less than L300_12 looks.** LSAME_11 76.3 and 61.8, mean 69.1 (+3.8); LSPLIT_11 76.0 and 64.4, mean 70.2 (+4.5). G = 4.15, just under the 4.4 asked for.
+- Nearly all of it is at the strangers (+6.2 and +9.2); at the outside bots +1.3 and -.2. L300_12 had +7.2 there by 100M: that part was its own luck, or needs what it has (SAME_12 as start).
+- Split against half: 70.2 and 69.1, one pair, decides nothing.
+- Both finished on the old code (before Speeds 43 to 45).
+
 ## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (since Speed 43 the rule)
 Laptop only. It changes the numbers learning works with, so it was built switched off and Allen was asked; the answer was yes, the same evening (Speed 43).
 **What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
@@ -7883,10 +7888,40 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 **Not touched:** gen3pc and gen3lap name their opponents with fixed weights. No bot of today's league has an `of`, so nothing changes until Gen 3 or L300 goes in. flag_new, flag4x and flag4xb are within 5 points of each other (D296), so by that mark one bot, but three trainings: left as three until Allen says so.
 **Not tested:** whether a bot trained this way is better. It only keeps the shares as they were meant.
 
-## D322 (2027-01-01): The next flagship trains 20% of the time against the practice bots (row 231)
+## D322 (2027-01-01): The next flagship trains 20% of the time against the practice bots (row 233)
 **Allen:** "50% seems like a lot for these practice bots. I think 20% makes more sense", then, to the results below: "I think we should do 20%. I do not want to overfit on the tournament boss."
 **Recipe from now on:** `--pool-live --pool-split 0.2 0.55 0.15 0.1`. The 15 taken from the practice bots (35% since D305) go to the strong ones.
 **This is a decision, not a result.** What is known (D300, D305, 40M, two runs each, luck 2.2 a run): 25% against 50% was level in the mean (+1.2), better at the strangers (+3.6), worse at the tournament bots (-1.2); 35% against 50% +2.2, up in both. 20% was never trained, and nothing past 40M was looked at for a share under 35%.
 **Why it holds all the same:** what spoke for more practice time was mostly the score against the three tournament bots. They are the test. To choose the recipe by them is to fit to them, even if nobody trains against them.
 **What to watch:** bots that play unlike the league. With 25% Juker fell from 92 to 84 and Ammar from 87 to 82. The 10% for slipping is there for that. So the looks at the next flagship show Juker, d73 and the aimbot one by one.
 **Not touched:** what trains now, and gen3pc and gen3lap (practice bots: about an eighth, fixed weights).
+
+**SQ_EDGE_1 learns it, and aims** (2027-01-02, counted early, it was at 17M; plain Maze, normal spawns, 3,000 steps of 128 matches):
+| | rounds | squished him, of 100 rounds | share of its kills | switches hit a round | of those, squished him | wins |
+|---|---|---|---|---|---|---|
+| EDGE_1 (its start) | 354 | .3 | .6% | .41 | .7% | 55% |
+| 5M | 634 | 2.8 | 6.1% | .58 | 4.9% | 52% |
+| 10M | 600 | 4.0 | 8.3% | .74 | 5.4% | 50% |
+| 16M | 767 | 7.4 +- 1.0 | 16.1% | 1.30 | 5.7% | 48% |
+- Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
+- The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
+- The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
+
+## D324 (2027-01-02): Do the memory and the playstyle input need more steps?
+**Allen** (row 231): "could it be possible that [...] they do actually help, but we just don't have enough training data and didn't do enough steps? [...] maybe the simpler model trained faster, but the more complex one would have a higher ceiling." Then: "let's try queuing a new autoencoder test that runs to 200 million. What about the LSTM test history one?"
+
+**1. Memory: no training needed.** Every bot has the LSTM since D159, L300_12 too. But it came in with the guessing questions (`--foresee`), and wiping it cost nothing at 20M (D158, D159); the questions without an LSTM were never trained. So: the saves of one run, each played as it is and with its memory emptied at every decision, same rounds and seeds (main three maps, 480 rounds a pair, outside bots and strangers): 40M (SAME_12), 100M, 200M, 300M.
+- The emptying is done in the weights (no h fed back, forget gate shut); against the real net with its state emptied the chances of the moves differ by 6e-6 at most.
+- **Marks, before any result.** C = mean as it is minus mean wiped. It leans on its memory: C of 3 or more. Allen is right about the steps: C at 200 and 300M is 3 or more above C at 40M. C under 3 everywhere: the memory is not what makes them good, at any length.
+- What it cannot show: a net that leans on its memory might have been as good without one. That takes a run without it.
+- It is a memory of one round. Nothing we have remembers the rounds before.
+
+**2. Playstyle: plan `style200`.** A new flagship from nothing (three starts, the best at 3M), 200M, told the autoencoder's 3 numbers, four more move heads, otherwise the recipe of the next flagship, which is its twin. Waits for a free place behind Gen 3.
+- **Marks, before the run.** At 20, 40, 60, 100, 150 and 200M the same net is told the right style, nothing, and another bot's, against strangers and outside bots. It uses it: right is 3 or more above nothing and above another's, at 150 and 200M. In the final bot: that, and not under its twin. Right under 1.5 above nothing at 100M and at 150M: it ends there and the input is out for good.
+
+## Speed 46 (2027-01-02): the check before a run that practises at a doorway
+Found at 00:20: the check "training = real match" of SQ_EDGE_1_1 (D319) had held the PC's only free check place for 27 minutes, with two sessions' tests and the next squisher behind it. It could not end well. Half of its rounds are on "maze~1" to "maze~3", starts for practice that only the training knows. The side-by-side way (quickexam) did not know these names and left all 400 rounds to the slow harness; the harness did not know them either, and `pool.map` says so only when all other rounds are played: no verdict, and the same again for the next run.
+- `gate.real_maps`: the check plays a practice start as its map (maze), on both sides, so the side-by-side way plays it as for every other run. A match never starts at a doorway, so nothing that can happen in a match goes unchecked.
+- `pool.imap` in place of `map`: a round that cannot be played ends the check at once.
+- `numbers_on` (the exam's `--maps`) takes maze~1 as maze too; before, the score after such a run would have stopped with an error.
+Checks of runs without "~" are as they were.
