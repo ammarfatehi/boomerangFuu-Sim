@@ -531,3 +531,19 @@ def test_a_plan_trains_and_is_scored_on_the_main_3_maps(tmp_path, monkeypatch):
             next(iter(p["runs"].values()))["env"].pop("ARENAS")  # a plan of before: as it was
         r = there.Runner.__new__(there.Runner); r.p, r.s = p, dict(runs={}); r.tell = lambda *a, **k: None; r.score()
         assert (said[-1][-2:] == ["--maps", maps]) == bool(maps) and ("--maps" in said[-1]) == bool(maps)
+
+
+def test_a_net_is_scored_with_the_settings_it_trained_with(tmp_path, monkeypatch):
+    """D314: two arms that differ in an ALLEN_ setting: each plays with its own, and the scores come together"""
+    q = plan(); names = list(q["runs"])[:3]; q["runs"] = {n: q["runs"][n] for n in names}; q["runs"][names[1]]["env"]["ALLEN_LOOSE"] = 0
+    there = bfu._there(); said = []; monkeypatch.chdir(tmp_path); (tmp_path / "allen_bot").mkdir(); (tmp_path / "allen_bot/quickexam.py").write_text('"--maps"')
+    for n in names: (tmp_path / "runs/xs" / n).mkdir(parents=True)
+    monkeypatch.setattr(there, "queue", lambda: type("Q", (), dict(free_gb=lambda s=None: (9.0, 9.0), MANY=8))); monkeypatch.setattr(there, "MAC", False); (tmp_path / "out").mkdir()
+    monkeypatch.setattr(there.subprocess, "run", lambda cmd, **k: type("R", (), dict(returncode=0))); monkeypatch.setattr(there.Runner, "all_of", lambda s, jobs, done: done("score", 0))
+
+    def go(cmd, env=None, **k):
+        nets = [x for x in cmd[:cmd.index("--json")] if x.endswith(".pt")]; said.append((nets, env.get("ALLEN_LOOSE"))); there.save(Path(cmd[cmd.index("--json") + 1]), {f"{Path(x).stem} vs a": dict(win=50) for x in nets})
+    monkeypatch.setattr(there.subprocess, "Popen", go); monkeypatch.delenv("ALLEN_LOOSE", raising=False)
+    r = there.Runner.__new__(there.Runner); r.p, r.s = {**q, "name": "p", "score": dict(vs="a", rounds=12, seed=1, procs=2, average=1)}, dict(runs={n: dict(state="done") for n in names}); r.tell = lambda *a, **k: None
+    assert r.score() == "" and said == [([f"nets/x/{names[0]}.pt", f"nets/x/{names[2]}.pt"], None), ([f"nets/x/{names[1]}.pt"], "0")]
+    assert set(there.load(Path(r.s["scores"]))) == {f"{n} vs a" for n in names}

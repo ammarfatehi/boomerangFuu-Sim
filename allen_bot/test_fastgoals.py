@@ -30,7 +30,7 @@ def play(monkeypatch, infos, navs, ai, n, steps, seed, fast, slow):
         foe, disc = (np.concatenate([spots(rng, navs, a, n)[None] for a in range(len(infos))])[at, np.arange(n)] + rng.normal(0, .4, (n, 2)).astype(np.float32) for _ in range(2)); jump = rng.random(n) < .1; x[jump] = foe[jump][:, ::-1]; x = x + rng.uniform(-.3, .3, x.shape).astype(np.float32)
         f = np.zeros((n, F.DISC_SLICE_END + 7), np.float32); f[:, :2] = (x - mid) / wh * 2; O, D, W = G.O, G.D, G.W
         f[:, O:O + 2], f[:, O + 4], f[:, 6] = (foe - x) / wh, rng.random(n) < .9, rng.random(n) < .3
-        for d in range(3): f[:, D + d * W:D + d * W + 2], f[:, D + d * W + 6], f[:, D + d * W + 7] = (disc + d - x) / wh, rng.random(n) < .5, rng.random(n) < .8
+        for d in range(3): f[:, D + d * W:D + d * W + 2], f[:, D + d * W + 6], f[:, D + d * W + 7] = (disc + d - x) / wh, rng.random(n) < .5, rng.choice([0, .5, 1], n, p=[.2, .3, .5])
         size = np.array([i["size"] for i in infos], np.float32)[at]; s = rng.choice([0, .2, .7, 1.0], n).astype(np.float32)[:, None]; side = np.zeros((n, 11), np.float32)
         side[:, :2], side[:, 2:4] = -1 + s * .6 * rng.uniform(.5, 1, (n, 2)), 1 - s * .6; side[:, 4] = s[:, 0] > 0
         out = [z.refresh(ai, f, wh, mid, side, (mw, sw, pb), reset if k else None, l) for z, l in zip(g, live)]; same(*out)
@@ -52,6 +52,26 @@ def test_one_map(monkeypatch, arena):
     assert hasattr(core(), "AllenGoals"), "build the simulator of this branch"
     n = 90; I, nav, L = world(monkeypatch, arena, n); c = play(monkeypatch, I, nav, np.zeros(n, np.int64), n, 14, 3, L, LiveMap(I, n))
     assert c["paid"] > 100 and c["sudden"] > 200 and c["ok"] > 5000 and c["chosen"] > 300, c
+
+
+@pytest.mark.parametrize("rust", [True, False])
+def test_my_disc_is_the_nearest_one_he_may_take(monkeypatch, rust):
+    """D314: his own, or one knocked out of a hand; not the enemy's, and none while he has one in his hand"""
+    n = 30; I, nav, L = world(monkeypatch, "rooms", n); z = np.zeros(n, np.int64); rng = np.random.default_rng(2); pb = np.zeros((n, L.n_pr), np.float32); wh, mid = (np.tile(np.array(I[0][k], np.float32), (n, 1)) for k in ("size", "center"))
+    x, foe, far, near, his = (spots(rng, nav, 0, n) for _ in range(5)); O, D, W = G.O, G.D, G.W; gap = lambda q: np.hypot(*(q - x).T); far, near = np.where((gap(far) > gap(near))[:, None], far, near), np.where((gap(far) > gap(near))[:, None], near, far)
+
+    def place(*discs, armed=0.0, take=.4):
+        monkeypatch.setattr(G, "TAKE", take); g = G.Goals(I, n, body=True); f = np.zeros((n, F.DISC_SLICE_END + 7), np.float32); f[:, :2], f[:, 6] = (x - mid) / wh * 2, armed; f[:, O:O + 2], f[:, O + 4] = (foe - x) / wh, 1
+        for d, (q, mine) in enumerate(discs): f[:, D + d * W:D + d * W + 2], f[:, D + d * W + 6], f[:, D + d * W + 7] = (q - x) / wh, 1, mine
+        if not rust: g.core = False
+        out = g.refresh(z, f, wh, mid, np.zeros((n, 11), np.float32), (L.home[z], np.zeros((n, 4), np.float32), pb), None, L.sync(z, L.home[z], pb)); assert (g.core is not False) == rust; return g.ok[:, G.DISC].copy(), out[:, 4 * G.DISC:4 * G.DISC + 4].copy()
+    free, mine = place((his, 0), (near, .5), (far, 1)), place((near, 1)); same(free[1], mine[1]); assert free[0].mean() > .9 and (free[0] == mine[0]).all()
+    same(place((near, 1), (far, .5))[1], mine[1]); same(place((near, .5), (far, 1), take=.9)[1], place((far, 1))[1])
+    assert not place((his, 0))[0].any() and not place((near, .5), (far, 1), armed=1.0)[0].any() and not place((near, .5), take=.9)[0].any()
+
+
+def test_only_his_own_disc_if_asked_so(monkeypatch):
+    monkeypatch.setattr(G, "TAKE", .9); n = 60; I, nav, L = world(monkeypatch, "rooms", n); play(monkeypatch, I, nav, np.zeros(n, np.int64), n, 8, 5, L, LiveMap(I, n))
 
 
 def test_every_thing_happens(monkeypatch):
