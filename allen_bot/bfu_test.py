@@ -331,7 +331,7 @@ def stream(B, m: str, d: str, code: str) -> tuple[int, str]:
     import shlex
     B.let_lie(m)
     head = ["wsl.exe", "--"] if m == "pc" else ["ssh", "-o", "ConnectTimeout=12", "-o", "BatchMode=yes", "laptop"]
-    sh = f"cd ~/src/{d} && export PATH={B.VENV[m]}/bin:$PATH PYTHONPATH=. OMP_NUM_THREADS=1 && exec python -W ignore -u .job.py\n"
+    sh = f"cd ~/src/{d} && export PATH={B.VENV[m]}/bin:$PATH PYTHONPATH=. OMP_NUM_THREADS=1 RAYON_NUM_THREADS=1 && exec python -W ignore -u .job.py\n"
     B.put(m, f"~/src/{d}/.job.py", (LEASH + (ASIDE if m == "pc" else "") + code).encode())
     p = subprocess.Popen([*head, "bash", "-s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     p.stdin.write(sh.encode()); p.stdin.flush()  # and stays open: LEASH

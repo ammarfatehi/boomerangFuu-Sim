@@ -8137,6 +8137,14 @@ Where the computing of all tests goes (laptop, 1,684 tests, 2,735 s of computing
 **Measuring traps.** A thread that looks at `sys._current_frames()` gets its turn when numpy lets the interpreter go, so it says "numpy" far too often (the picture step 11%, in truth 1%). `SIGPROF` has no such leaning, but on the Mac a signal in the middle of a product on the matrix unit changes its last digits: 25 test files failed under it that pass without.
 **No gain:** one thread per test for the simulator (`RAYON_NUM_THREADS=1`): eight tests at once 55 and 67 s against 78, 51 and 79.
 
+## The router's training (2027-01-02): few threads a worker, and nobody waits for the judge
+The first 50M of `routertrain.py` (D328) took 75 min on the laptop, and Gen 3 waited for them. Its 10 workers stood still 39% of the time. Three things, none changes what is learned:
+1. **Few simulator threads a worker.** xs.sh says RAYON_NUM_THREADS=1, `bfu run` did not: every worker took 12 threads, 120 on 12 cores. Now `bfu run` and `bfu test` say 1 for every script, and this trainer 2 for its workers.
+2. **The judge learns while the workers play.** They need the new router only. Same rows, same order, as often as the router learned (the stop by KL counts for both).
+3. **What the router saw lies in shared memory** (328 MB a round) instead of going through the pipes.
+**How much:** a round of 61,000 decisions on the quiet laptop, 10 workers: 4.91 -> 4.22 s (14% less; play 3.13 -> 3.18 with the judge beside it, learn 1.56 -> .81), so 50M in about 58 min instead of 67. Beside 14 dummy jobs one worker's lesson takes 7.0 s with 12 threads, 2.9 to 5.3 with two, 2.4 to 4.7 with one; alone 1.31, 1.32, 1.35. So two for this trainer, one for everything that `bfu run` and `bfu test` start.
+**The same?** Learning on the processor, which always rounds alike, 4 lessons, old against new: all numbers of the router, the judge and both Adams the same to the bit, and the logs. On Apple's chip not even the old code repeats itself to the last digit (3e-7 after 7 lessons).
+
 ## D328 (2027-01-02): Why the auto router flip-flops
 **Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 239)
 **What happened** (`probes/routed.py`: the recorded round fed to the bot again). Its boomerang lay 4 away from 5.4 s on, it was unarmed. Until 6.0 s the router went my disc, spot 2, away right, my disc, spot 2, away right, my disc; the bot walked to and fro and came 1 closer. At 6.5 s Allen slashed the boomerang away, 1.5 before the bot had it, and killed it unarmed.

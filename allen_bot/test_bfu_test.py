@@ -101,6 +101,14 @@ def test_the_machine_may_be_named_behind_the_script(B, tmp_path, monkeypatch):
     assert said == [("pc", "['look.py', '3']"), ("laptop", "['look.py', '3']"), ("laptop", "['look.py', '--on', 'left']")]
 
 
+def test_what_runs_there_has_one_simulator_thread(monkeypatch):
+    """without it a script with 10 workers took 120 threads on 12 cores, and the router's first training 75 min"""
+    import io
+    said = io.BytesIO(); said.close = lambda: None
+    monkeypatch.setattr(T.subprocess, "Popen", lambda *a, **k: type("P", (), dict(stdin=said, stdout=[], wait=lambda s: 0))())
+    T.stream(SimpleNamespace(put=lambda *a: None, let_lie=lambda *a: None, VENV={"laptop": "/v"}), "laptop", "bfu-test-x", "print(1)"); sh = said.getvalue().decode(); assert " RAYON_NUM_THREADS=1 " in sh and " OMP_NUM_THREADS=1 " in sh
+
+
 def test_parts_take_equally_long_and_leave_nothing_out(B):
     ns: dict = {}; exec(T.PLAN, ns); parts = ns["parts"]
     each = {f"test_{k}": s for k, s in zip("abcdefgh", (60, 50, 30, 20, 10, 5, 3, 2))}; p, plan = parts("test_x", each, 180, "")

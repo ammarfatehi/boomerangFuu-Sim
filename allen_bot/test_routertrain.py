@@ -46,10 +46,10 @@ def test_a_lesson_is_what_was_played():
     from allen_bot.test_navigator import KW  # noqa: F401  (the settings of the matches)
     nets = [f for f in (os.path.expanduser(f"~/.bfu/league/{x}.pt") for x in ("L300_200", "SK_117", "PC_s55")) if os.path.exists(f)]
     if len(nets) < 3: pytest.skip("needs the league's nets")
-    os.environ["ALLEN_ARENAS"] = "rooms,maze,enclosed"; here, there = Pipe(); threading.Thread(target=RT.worker, args=(there, 0, nets[0], nets[1:], [1, 1], 12, 5, str(FILE)), daemon=True).start()
+    os.environ["ALLEN_ARENAS"] = "rooms,maze,enclosed"; here, there = Pipe(); room = bytearray((RT.T + 1) * 12 * (READS + G.GOAL_W) * 2); threading.Thread(target=RT.worker, args=(there, 0, nets[0], nets[1:], [1, 1], 12, 5, str(FILE), room), daemon=True).start()
     r = RT.torch_router(str(FILE), "cpu"); won = 0
     for _ in range(3):
-        here.send(str(FILE)); X, A, P, R, E, M, F, W, last = here.recv(); won += len(W)
+        here.send(str(FILE)); A, P, R, E, M, F, W, last = here.recv(); X = RT.seen(room, 12).copy(); won += len(W)
         x = torch.from_numpy(X[:RT.T][M]).float()
         with torch.no_grad(): lp = torch.log_softmax(RT.logits(r, x), -1).gather(1, torch.from_numpy(A[M].astype(np.int64))[:, None])[:, 0].numpy()
         assert np.abs(lp - P[M]).mean() < .02, np.abs(lp - P[M]).mean()
@@ -71,6 +71,23 @@ def test_the_pull():
     """PPO's: towards what was good, not further than the clip, and always back from a step the wrong way"""
     for ad, ratio, want in ((1, 1, -1), (1, 1.5, 0), (1, .5, -1), (-1, .5, 0), (-1, 1.5, 1), (-1, 1, 1)):
         q = torch.tensor([float(ratio)], requires_grad=True); RT.pull(q.log(), torch.tensor([float(ad)])).backward(); assert abs(float(q.grad) - want) < 1e-5, (ad, ratio)
+
+
+def test_when_the_judge_learns_changes_nothing(tmp_path):
+    """while the workers play, or batch by batch in turns with the router before they begin: the same router, judge, Adams and log to the bit (on the processor; Apple's chip does not repeat itself)"""
+    import json
+    import subprocess
+    import sys
+    a, b = (os.path.expanduser(f"~/.bfu/league/{x}.pt") for x in ("L300_200", "SK_117"))
+    if not os.path.exists(a) or not os.path.exists(b): pytest.skip("needs the league's nets")
+    from allen_bot.standard import taught
+    torch.save(taught(torch.load(a, map_location="cpu", weights_only=True)), tmp_path / "w.pt")
+    run = lambda w: subprocess.Popen([sys.executable, "-W", "ignore", "-m", "allen_bot.routertrain", str(tmp_path / w), ".008", str(tmp_path / "w.pt"), f"{b}=1", "2", "--envs", "12", "--warm", "1", "--device", "cpu"],
+                                     env={**os.environ, "ALLEN_JUDGE_IN_TURNS": w, "OMP_NUM_THREADS": "2"}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    P = [run(w) for w in "01"]; said = [p.communicate()[0] for p in P]; assert not any(p.returncode for p in P), said[0][-900:] + said[1][-900:]
+    x, y = (torch.load(tmp_path / w / "state.pt", map_location="cpu", weights_only=True) for w in "01"); flat = lambda d: {k: v for n in ("r", "J") for k, v in ((n + k, v) for k, v in d[n].items())} | {(n, i, k): v for n in ("opt", "jopt") for i, s in d[n]["state"].items() for k, v in s.items()}
+    x, y = flat(x), flat(y); assert x.keys() == y.keys() and len(x) > 200 and all(torch.equal(x[k], y[k]) for k in x)
+    L = [[{**json.loads(z), "sps": 0} for z in open(tmp_path / w / "log.jsonl")] for w in "01"]; assert L[0] == L[1] and sum(z["lr"] is not None and z["off"] is not None for z in L[0]) >= 2
 
 
 def test_the_whole_program(tmp_path):
