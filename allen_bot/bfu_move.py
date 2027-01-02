@@ -177,17 +177,18 @@ RATE = {"pc": {"1x": (6400, 6500),  # real runs, middle of 5-minute pieces; alon
                    "4x": (5400, 4000),  # real runs
                    "4x512": (3360, 2570),  # short test; real runs
                    "4x256": (2250, 1700)}}  # short tests
+HOT = 0.45  # of that is left while the laptop slows itself down (D313): SAME3_11 and 12 made 1,575 to 1,780 each, two such nets 3,500 to 4,000 when it is cool
 MOVING = 240  # s: what a move costs
 WORTH = 15  # min that it has to gain
 
 
-def takes(m: str, runs: list[tuple[float, str]]) -> float:
-    """s until these runs, (steps left, kind), are through on machine m, two at a time in this order"""
+def takes(m: str, runs: list[tuple[float, str]], hot=None) -> float:
+    """s until these runs, (steps left, kind), are through on machine m, two at a time in this order. hot: what its report says under that name"""
     t, now, wait = 0.0, [], list(runs)
     while now or wait:
         while wait and len(now) < 2:
             now.append(wait.pop(0))
-        v = [RATE[m][k][len(now) - 1] for _, k in now]
+        v = [RATE[m][k][len(now) - 1] * (HOT if hot else 1) for _, k in now]
         dt = min(n / x for (n, _), x in zip(now, v))
         t += dt
         now = [(n - x * dt, k) for (n, k), x in zip(now, v) if n - x * dt > 1]
@@ -231,12 +232,12 @@ def hint(R: dict, B) -> str:
         here, there = line_of(r), line_of(x)
         if len(here) > 1 or len(there) < 3:  # both places taken, or nobody waits
             continue
-        now = max(takes(m, here), takes(o, there))
+        now = max(takes(m, here, r.get("hot")), takes(o, there, x.get("hot")))
         for p in x["plans"]:
             if not p["alive"] or p["state"] != "runs" or not left(p) or m == "pc" and p.get("envs", 0) > 768:
                 continue
             rest = line_of({**x, "plans": [y for y in x["plans"] if y is not p], "runs": [y for y in x["runs"] if y["folder"] != f"bfu-{p['name']}"]})
-            then = max(takes(m, here + left(p)) + MOVING, takes(o, rest))
+            then = max(takes(m, here + left(p), r.get("hot")) + MOVING, takes(o, rest, x.get("hot")))
             best = max(best, (now - then, f"the {m} has room, the {o} has more than it can train: with  bfu move {p['name']}  all would be trained in about {then / 60:.0f} min instead of {now / 60:.0f}"))
     return best[1] if best[0] > WORTH * 60 else ""
 
@@ -247,5 +248,5 @@ def sooner(plan: dict, R: dict, B) -> str:
     o = B.MACHINES[m == "pc"]
     if not ready(R.get(o)) or not ready(R.get(m)) or o == "pc" and plan.get("envs", 0) > 768:
         return ""
-    here, there = (takes(x, line_of(R[x]) + left({**plan, "now": None})) for x in (m, o))
+    here, there = (takes(x, line_of(R[x]) + left({**plan, "now": None}), R[x].get("hot")) for x in (m, o))
     return f"on the {o} this plan would be trained in about {there / 60:.0f} min, here in {here / 60:.0f}" if here - there > WORTH * 60 else ""
