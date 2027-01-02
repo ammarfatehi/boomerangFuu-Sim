@@ -7673,6 +7673,18 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 
 **Is the training measured right?** OWN_1 ended with GATE FAIL, for the length of a round only (251 ticks in training, 272 in real matches, 17 allowed; wins .906 and .865, ok). A second look with 1,500 fresh rounds and its own settings: GATE PASS, 261 against 263 ticks, wins .881 and .881. It was luck.
 
+**Mark 2, result (20:15 PC time): cannot tell, so it stays, as mark 1 holds.** `bfu judge loose`, 8 league bots without a router, 240 rounds a pair:
+- OWN 73.9 and 72.4, FREE 74.1 and 75.8: **+1.8, margin 8.6.** About 10 runs an arm would be needed for a gap of 2, more than the 5 allowed: no more seeds.
+- The trained nets, counted with `probes/loosedisc.py` against PC_s55, SA_118, SK_118, main2 (1,032 and 1,156 rounds, both seeds of an arm together):
+| | OWN | FREE |
+|---|---|---|
+| the router sends him to a free one | 0% | 92% and 97% |
+| we knocked out his: we take it | 21% of 339 | **45% of 404** |
+| he knocked out ours: we get it back | 34% of 44 | **74% of 69** |
+| rounds won | 75% and 77% | 78% and 82% |
+- **Decided: in.** `ALLEN_LOOSE=0` stays as the way back for comparing. Worth in wins: unknown, by both counts more likely a little up than down; the estimate before was 2 to 3.5 points at most.
+- Trainings and game copies made before this keep the old router; `bfu add` and new trainings have the new one.
+
 
 
 ## Speed 41 (2027-01-01): the PC's card starts on the opponents while the workers still prepare our own inputs, and work handed to it "meanwhile" really starts
