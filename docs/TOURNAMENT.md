@@ -117,8 +117,8 @@ http://127.0.0.1:8765/?mode=botmatch. Click a player to give it your bot, then:
 
 ## Party / event day (one command)
 
-Everyone pushes bots to `entries/<yourname>/<botname>/` on the release branch of the event, never on `main`
-(see RELEASE.md). The
+Everyone pushes bots to `entries/<yourname>/<botname>/` on the release branch of the event, not on `main`
+(see RELEASE.md). Past bots and results are in `docs/tournaments/<date>/`. The
 organiser writes a list file with one primary bot per line (`zed/v3`; `zed` if the folder is the bot),
 then runs, from the release checkout:
 

@@ -39,7 +39,7 @@ Microsoft neural TTS (edge-tts), `TTS_VOICE=en-US-AvaNeural` (default). Gemini T
 (voice Kore) needs a billed key; the free tier allows only a few requests a day.
 
 ## Callbacks to past tournaments
-Past results, roasts and explainers live in `docs/tournaments/<date>/` on the branch of that event (December 20:
-`party/event-tools`), not on `main`: they tell how everyone's bots work. Before writing roasts.json, read the
+Past bots and results are in `docs/tournaments/<date>/`. Roasts and explainers tell how everyone's bots work, so they
+stay in that folder on the branch of the event (December 20: `party/event-tools`), not on `main`. Before writing roasts.json, read the
 latest one and work callbacks into the narration: rank changes ("last time, dead last"), running jokes, and
 whether last year's roasts got fixed. Reuse explainer scenes for returning architectures.

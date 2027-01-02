@@ -41,7 +41,8 @@ Only **critical fixes**, each as a reviewed pull request into `release/2026-12-2
   agreement, because it changes how everyone's bots play.
 
 **Exception: your bots.** For the event, push them straight to `entries/<yourname>/<botname>/` on the release
-branch (no PR), never to `main`. Each bot folder is a normal submission folder (a `bot.json`, or one model or
+branch (no PR), not to `main`. After the event the entered bots are kept on `main` in
+`docs/tournaments/<date>/bots/`. Each bot folder is a normal submission folder (a `bot.json`, or one model or
 `.py` file; see [docs/TOURNAMENT.md](docs/TOURNAMENT.md)). Run `python scripts/check_bot.py
 entries/<yourname>/<botname>` first; it must print `ALL PASS`. Touch only your own folder, keep files under
 100 MB (GitHub's limit), and pull before you push.

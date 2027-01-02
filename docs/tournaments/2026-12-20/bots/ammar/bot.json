@@ -1,0 +1,5 @@
+{
+  "name": "Ammar",
+  "owner": "ammar",
+  "spec": "ammar_bot/agent.py:AmmarBot"
+}
