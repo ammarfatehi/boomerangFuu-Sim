@@ -7608,3 +7608,13 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 **Marks, before any count with it:**
 1. *Without training,* flag4x and flag3g against PC_s55, SA_118, SK_118 and main2 (none of them has a router, so only our side changes), the same seeds, old and new: of all boomerangs knocked out of a hand we take at least 1.5 times the share, with both, and neither wins 3 points less. If they are not taken more often, look at how often the router sends him there: under half of the time, and the router has to be taught, not the bot.
 2. *With training,* 5M from flag4x, two seeds with and two without, each arm played with its own setting, `bfu judge`: better, it stays. Cannot tell: it stays if mark 1 holds, as it is the game's own rule. Worse: out.
+
+**Mark 1, result (17:20 PC time): passed by both.** The same seeds, 760 to 864 rounds a cell:
+| | flag4x, old | new | flag3g, old | new |
+|---|---|---|---|---|
+| the router sends him to a free one, while there is one and none of his own | 0% | 95% | 0% | 86% |
+| we knocked out his: we take it | 12% | **55%** | 15% | **44%** |
+| he knocked out ours: we get it back | 42% | **71%** | 25% | **65%** |
+| rounds won | 85% | 87% | 85% | 86% |
+- The router never learned about free ones and sends him there all the same: the place has the same name for it. Nothing to teach it.
+- The wins are inside the luck of the rounds (about 3.4 points between two such counts).
