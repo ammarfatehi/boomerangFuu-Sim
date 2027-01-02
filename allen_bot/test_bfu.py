@@ -512,6 +512,15 @@ def test_the_newest_generation_counts_as_strong_with_the_one_before_while_it_is_
     f.write_text(head + "".join(row(f"c{i}", 2) for i in range(10))); assert names() == {"F"} | {f"c{i}" for i in range(10)}
 
 
+def test_of_a_bot_with_many_steps_only_the_furthest_counts_as_strong(tmp_path):
+    """D317: 15 styles with up to 20 steps each would take the strong share from the flagships"""
+    L = bfu._league(); f = tmp_path / "l.toml"; names = lambda: {k.rsplit("/", 1)[1][:-3] for k in L.strong(f)}; row = lambda n, more: f'{n} = {{ gen = 3, {more}sum = "{"0" * 16}" }}\n'
+    book = {"W_A_1": [dict(at=a * 1_000_000, lost=a == 30, net="x.pt") for a in (10, 100, 20, 30)], "W_B_1": [dict(at=10_000_000, lost=False, net="y.pt")]}
+    new = L.from_stages("p", 3, {k: dict(arm=k[:3], style="slash many close open") for k in book}, book, set())
+    f.write_text(f'[flagship]\nF = {{ sum = "{"0" * 16}" }}\n[meta]\n' + "".join(row(n, says.split(", ", 1)[1]) for n, _, says in new) + row("G3_52", ""))
+    assert len(L.read(f)) == 6 and names() == {"F", "G3_A_100", "G3_B_10", "G3_52"}
+
+
 def test_a_plan_that_moved_to_the_other_machine(monkeypatch):
     p = lambda state, alive: {"plans": [{"name": "x", "state": state, "alive": alive}], "look": [], "runs": []}
     for pc, lap, want in ((p("failed", False), p("runs", True), "laptop"), (p("runs", True), p("failed", False), "pc"), (p("failed", False), p("done", False), "laptop"), (p("runs", False), p("runs", True), "laptop"), (p("done", False), "asleep", "pc")):
@@ -597,6 +606,6 @@ def test_a_run_goes_on_as_long_as_it_keeps_its_style(tmp_path, monkeypatch):
     looks.clear(); r = there.Runner(p); assert r.run() == 0 and looks[0] == ("W_A_1_20M", 0) and [x[:2] for x in went] == [("W_A_1", 30)]  # 20M was trained, its look was not made yet
     L = bfu._league(); runs = {n: dict(arm=x["arm"], style=p["says"][x["arm"]]["style"]) for n, x in p["runs"].items()}
     new = L.from_stages("x", 3, runs, json.loads((tmp_path / "out/stages.json").read_text()), {"G3_A_10"})
-    assert [x[0] for x in new] == ["G3_A_20", "G3_A_30", "G3_B_10"] and new[2][1:] == ("~/src/bfu-x/stages/W_B_1_10M.pt", 'gen = 3, box = "bounce many far open", ')
+    assert [x[0] for x in new] == ["G3_A_20", "G3_A_30", "G3_B_10"] and new[2][1:] == ("~/src/bfu-x/stages/W_B_1_10M.pt", 'gen = 3, of = "G3_B", at = 10, box = "bounce many far open", ')
     s = L.with_line(L.LIST.read_text(encoding="utf-8"), "meta", f'G9_A_20 = {{ {new[0][2]}sum = "{"0" * 16}" }}\n')
     f = tmp_path / "l.toml"; f.write_text(s, encoding="utf-8"); assert set(L.read(f)) == set(L.read()) | {"G9_A_20"} and L.read(f)["G9_A_20"]["kind"] == "meta"

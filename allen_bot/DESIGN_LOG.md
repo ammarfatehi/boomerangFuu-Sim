@@ -7407,6 +7407,7 @@ The outside bots are a test, so the shares are not tuned with them afterwards.
 - Shares as played at the end: practice 38, strong with its leftovers 48, the rest 14. About 6 bots were slipping at a time, which used 5% of the 10%.
 - Today's recipe for a flagship is now `--pool-split 0.35 0.4 0.15 0.1` in place of `--pool-keep 7 0.5`.
 - The league of 72 is not played here (mark 4, decides nothing).
+- **Changed for the next flagship (22:10), because of D317:** up to 300 Gen 3 nets join the league, up to 20 of each style. All of them counted as strong and would have left the flagships next to nothing of that 40%. Now only the furthest step of each bot counts as strong; its earlier steps are among the rest. `bfu league stages` writes whose step a net is (`of`, `at`).
 
 ## Speed 40 (2027-01-01): the learning step's memory in programs of our own on the PC's card, and half the card's memory for a flagship: any two flagships train at once there
 PC only. The laptop has had the same kind of program since Speed 31 and 8; of the rest it gets the smaller buffers.
