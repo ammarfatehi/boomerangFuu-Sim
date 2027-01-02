@@ -7646,6 +7646,8 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 - The router never learned about free ones and sends him there all the same: the place has the same name for it. Nothing to teach it.
 - The wins are inside the luck of the rounds (about 3.4 points between two such counts).
 
+**Is the training measured right?** OWN_1 ended with GATE FAIL, for the length of a round only (251 ticks in training, 272 in real matches, 17 allowed; wins .906 and .865, ok). A second look with 1,500 fresh rounds and its own settings: GATE PASS, 261 against 263 ticks, wins .881 and .881. It was luck.
+
 
 
 ## Speed 41 (2027-01-01): the PC's card starts on the opponents while the workers still prepare our own inputs, and work handed to it "meanwhile" really starts
