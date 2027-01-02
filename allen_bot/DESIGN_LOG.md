@@ -7725,8 +7725,8 @@ On the laptop the nets play on the processor and nothing of this applies there: 
 3. Between: it helps less than L300_12 looks.
 4. Split against half at 100M is one pair: shown, decides nothing.
 
-## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (switched off)
-Laptop only, and switched off: `ALLEN_LSTM_HALF=1` turns it on. It changes the numbers learning works with, so making it the rule is Allen's call.
+## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (since Speed 43 the rule)
+Laptop only. It changes the numbers learning works with, so it was built switched off and Allen was asked; the answer was yes, the same evening (Speed 43).
 **What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
 **What it does:** in the memory's big products the numbers are rounded to 16 bits first (about the fourth digit). Apple's matrix unit is two to four times as fast with those. Sums, cells, gates and weights stay at 32 bits, every column of the gradients is brought to its own scale first, and the programs are held against the plain sums once before they are used (otherwise the old way runs and says so).
 
@@ -7745,3 +7745,9 @@ One training alone was not timed as a whole: the laptop was needed.
 **Not worth it / not the same:** a shorter look back (`--lstm-context 64` instead of 240: about a third less learning time) changes the memory's gradients by 12 to 18%, so it is another recipe. There are no rows, cells or inputs to leave out. The map pictures as programs of our own on the PC's card: right, but under 1% of an update.
 Also in here: how much the critic foresees (`explained_variance`) is worked out only for the updates whose line is printed, every fifth; the log file has it only there.
 Tests: `test_metal_lstm.py` (`test_sixteen_bits_*`).
+
+## Speed 43 (2027-01-01): the laptop learns with half precision inside the memory's products
+Laptop only, and only nets with more than 256 memory cells. What it does, how far it is off and what was not tested: D315. Allen said yes to it on 2027-01-01.
+**What it brings:** two flagships at once 5,970 -> 6,560 decisions a second (10% more), the learning part of an update 1.0 -> .7 s.
+**Not the same numbers:** gradients are off by 1.4 to 3e-4 of their size. No bot has been trained from start to end with it and scored yet: the first ones that are should be looked at with that in mind.
+What trains already goes on as it was started. `ALLEN_LSTM_HALF=0` switches it off, for a run that has to match an older one.
