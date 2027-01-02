@@ -16,6 +16,7 @@ import tempfile
 from pathlib import Path
 
 STAGE = "bfu-speedup"
+SHARED = "origin/policy/allen/rl"
 OWN = {"allen_bot/mickbot.py", "sim_core/src/allen_mick.rs", "allen_bot/COMMIT"}  # the sync scripts put these there in their own way
 # the line of the machine: it stands alone and has no part in what a bot learns, so every waiting folder gets the newest one whole, also one that a speedup does not fit on (2026-12-31: Speed 14 let short
 # checks pass long ones, and fitted on none of the three folders that waited)
@@ -57,6 +58,14 @@ def speedups(root: Path, tip: str = "HEAD") -> dict[int, str]:
         if n.strip().isdigit():
             out.setdefault(int(n), c)
     return out
+
+
+def newest_code(root: Path) -> str:
+    """Where the speedups are taken from: this folder's code, or the shared branch if that has a newer one. 2027-01-02: started from a folder that was a day old, it said "all on the newest speedup" of two folders without Speed 47"""
+    try:
+        return SHARED if max(speedups(root, SHARED), default=0) > max(speedups(root), default=0) else "HEAD"
+    except ValueError:  # no such branch here
+        return "HEAD"
 
 
 def level(root: Path, commit: str) -> int:
@@ -112,7 +121,7 @@ def waiting(r: dict) -> list[str]:
 def bring(m: str, r: dict, B, say, only: str = "", check: bool = False) -> list[str]:
     """Every waiting folder of machine m to the newest speedup -> the ones where it did not work"""
     root, bad = B.ROOT, []
-    known = speedups(root)
+    known = speedups(root, newest_code(root))
     newest = max(known, default=0)
     for folder in waiting(r):
         if only and folder != only:
