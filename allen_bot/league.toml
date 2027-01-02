@@ -4,6 +4,21 @@
 # exam = rounds won against Ian, Ammar and Chiraag (480 a pair); title = its name on Allen's page and in the game, where it is not the net's.
 # Never in here: Ian's, Ammar's and Chiraag's bots. They are the test ("leave out the tournament bots then. For all of this").
 
+# Who gets how much of the training time: the only place, a plan with league = 1 never types these numbers (Allen, 2027-01-02: "This should be centralized in the right place"; D327).
+# practice = the seven practice bots; strong = for a flagship: every flagship and the newest meta bots, for a meta bot: every flagship; rest = everybody else in the league; slipping = those it wins less against than it once did.
+# In each part most of the time goes to those it loses to.
+[shares.flagship]                     # has to beat everybody. Practice 20% by Allen (D322)
+practice = 0.20
+strong   = 0.55
+rest     = 0.15
+slipping = 0.10
+
+[shares.meta]                         # plans with metas = true: is there to find the holes of our flagships; the others keep it from learning them by heart
+practice = 0.10
+strong   = 0.65
+rest     = 0.15
+slipping = 0.10
+
 [flagship]
 main0 = { box = "slash many close open", win = 47, sum = "5686eb8b9dfff288" }
 main1 = { box = "bounce many far open", win = 64, sum = "0c324ad10e4764c2" }
