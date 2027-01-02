@@ -28,7 +28,7 @@ def nexts(all_, ps=None, now=1000.0, gb=9.0, swap=3.0):
 @pytest.fixture(autouse=True)
 def full(monkeypatch):
     """Whatever runs has taken all its memory, but where a test says otherwise. These processes are made up."""
-    had = q.taken; monkeypatch.setattr(q, "taken", lambda pid, ps: 999.0); monkeypatch.setattr(q, "cores", lambda: 0)  # nor is there a free processor
+    had = q.taken; monkeypatch.setattr(q, "taken", lambda pid, ps: 999.0); monkeypatch.setattr(q, "cores", lambda: 0); monkeypatch.setattr(q, "disk", lambda: (500, ""))  # nor is there a free processor
     return had
 
 
@@ -42,6 +42,12 @@ def test_who_is_next(monkeypatch):
     assert nexts([run, a, b, c, ticket(5, t=5, first=True)]) == [5]
     assert nexts([run, ticket(8, "run", folder="b"), a, b, c]) == []  # both places are taken
     assert "R9, R8" in q.turn(a, [run, ticket(8, "run"), a], {}, 1000.0, (9.0, 3.0))[1]
+
+
+def test_nothing_begins_on_a_full_disk(monkeypatch):
+    a = ticket(1, t=1); assert nexts([a]) == [1]
+    monkeypatch.setattr(q, "disk", lambda: (q.DISK_LEAST - 1, " on drive D:, which holds the disk of Linux")); assert nexts([a]) == [] and "only 14 GB left on drive D:" in q.turn(a, [a], {}, 1000.0, (9.0, 3.0))[1]
+    assert nexts([ticket(2, kind="check", total=0)]) == [2]  # a look at what is there
 
 
 def test_a_run_with_very_many_games_has_the_machine_for_itself(monkeypatch):
