@@ -133,6 +133,42 @@ Artifacts written to `--out-dir`:
   - **Profiling & eval**: `sps`, `env_sps`, `collect_s`, `sim_s`, `infer_s`, `update_s`, `eval_s`, `eval_win_rate`, `eval_kills`, `eval_tournament_pts`, `eval_best`
 - `train_summary.json` — Run summary, throughput, and artifact paths
 
+### Faster simulation in your own training loop
+Three options of `VecSimCore` leave out work nobody reads. None of them changes a match: the same seeds and actions give the same rounds, bit for bit (`tests/test_vec_sim.py`).
+
+```python
+import numpy as np
+from bfu_sim import VecSimCore
+
+vec = VecSimCore(constants_json, arena_jsons, n, seed=1, active_players=2, powerups_enabled=False, obs_version=2)
+
+# 1. Results go into your own arrays instead of new ones each call.
+bufs = [np.empty_like(x) for x in vec.step(actions)]   # obs, rewards, alive, terminated, truncated, winner_ids, tick_stats, final_obs
+vec.step_into(actions, *bufs)
+
+# 2. Hold each action for k ticks in one call. Rewards and tick stats are summed; it stops when the round ends.
+#    Built-in bots still decide on every tick. Your bot must then also act every k ticks in a real match.
+vec.step_into(actions, *bufs, frame_skip=2)            # also: vec.step(actions, frame_skip=2)
+
+# 3. Wall and hazard rays only for the seats that need them; the others' ray values are 0. None = everyone (default).
+want = np.zeros((n, 6), dtype=bool)
+want[:, 0] = True
+vec.set_ray_seats(want)
+```
+
+Thousand ticks per second on one thread (48 envs, 2 players, obs v2, no powerups; median of 3 runs on a busy Windows PC):
+
+| | Rooms, Maze, Enclosed | City Castle, City Bullring, Temple, Pinball, Big Raft |
+|---|---:|---:|
+| `step` before these options | 49 | 23 |
+| `step` now | 52 | 37 |
+| `step_into` | 68 | 47 |
+| `step`, rays for 1 of 2 seats | 77 | 48 |
+| `step_into`, `frame_skip=2` | 96 | 57 |
+| All three together | 114 | 71 |
+
+`python scripts/bench_sim.py --maps rooms,maze,enclosed --obs 2` measures your own machine. After a change to the simulator that should not alter play, run `python scripts/sim_fingerprint.py` on both builds and compare the output.
+
 ### Measured Throughput Benchmarks (Apple Silicon macOS arm64, 79 arenas)
 | Configuration | Peak Agent-SPS | Mean Agent-SPS (incl. eval) | Speedup vs v1 MPS (187 SPS) |
 |---|---:|---:|---:|

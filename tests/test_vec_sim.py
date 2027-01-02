@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from bfu_sim._sim_core import V2_RAY_OFF
 from bfu_sim import (
     ACTION_DIM,
     BOT_CHASER,
@@ -357,3 +358,114 @@ def test_vector_sim_input_memory_order(path):
         return sim.get_observations()
 
     np.testing.assert_array_equal(run("C"), run("F"))
+
+
+def test_vec_sim_core_step_into_matches_step() -> None:
+    """`step_into` (caller-owned buffers) must produce exactly what `step` returns."""
+    constants_json, arena_jsons, _ = _load_constants_and_arenas()
+    n = 6
+    a = VecSimCore(constants_json, arena_jsons, n, seed=11)
+    b = VecSimCore(constants_json, arena_jsons, n, seed=11)
+    bt = np.zeros((n, 6), dtype=np.int32)
+    bt[:, 3:] = 2
+    a.set_bot_types(bt)
+    b.set_bot_types(bt)
+    bufs = (
+        np.empty((n, 6, OBS_DIM), np.float32),
+        np.empty((n, 6), np.float32),
+        np.empty((n, 6), bool),
+        np.empty(n, bool),
+        np.empty(n, bool),
+        np.empty(n, np.int32),
+        np.empty((n, 6, TICK_STATS_DIM), np.int32),
+        np.empty((n, 6, OBS_DIM), np.float32),
+    )
+    rng = np.random.default_rng(0)
+    for t in range(1500):
+        act = rng.uniform(-1, 1, size=(n, 6, 5)).astype(np.float32)
+        if t % 2:
+            act = np.asfortranarray(act)  # non-contiguous actions take the copy path
+        ref = a.step(act)
+        b.step_into(act, *bufs)
+        for r, o in zip(ref, bufs):
+            np.testing.assert_array_equal(r, o)
+    strided = np.empty((n, 6, OBS_DIM * 2), np.float32)[:, :, ::2]
+    with pytest.raises(ValueError, match="C-contiguous"):
+        b.step_into(act, strided, *bufs[1:])
+    with pytest.raises(ValueError, match="C-contiguous"):
+        b.step_into(act, np.asfortranarray(bufs[0]), *bufs[1:])
+    with pytest.raises(ValueError, match="shape"):
+        b.step_into(act, bufs[0][:-1], *bufs[1:])
+    with pytest.raises(ValueError, match="overlaps"):
+        b.step_into(act, *bufs[:7], bufs[0])  # final_obs aliases obs
+    with pytest.raises(TypeError):
+        b.step_into(act, *bufs[:7], bufs[0].astype(np.float64))
+
+
+@pytest.mark.parametrize("obs_version", [1, 2])
+def test_vec_sim_core_frame_skip_equals_repeated_single_steps(obs_version: int) -> None:
+    """frame_skip=k == k plain steps with the same actions (rewards/tick stats summed,
+    stop at episode end), with Rust bots acting every tick and auto-reset."""
+    constants_json, arena_jsons, _ = _load_constants_and_arenas()
+    k = 4
+    rng = np.random.default_rng(1)
+    episodes = 0
+    for env_seed, arena_idx in ((3, 0), (4, 17), (5, 40)):
+        kw = dict(seed=env_seed, obs_version=obs_version)
+        a = VecSimCore(constants_json, [arena_jsons[arena_idx]], 1, **kw)
+        b = VecSimCore(constants_json, [arena_jsons[arena_idx]], 1, **kw)
+        bt = np.array([[0, 0, 1, 2, 3, 2]], dtype=np.int32)
+        a.set_bot_types(bt)
+        b.set_bot_types(bt)
+        for _ in range(1200):
+            act = rng.uniform(-1, 1, size=(1, 6, 5)).astype(np.float32)
+            got = a.step(act, frame_skip=k)
+            rew = np.zeros((1, 6), np.float32)
+            stats = None
+            for j in range(k):
+                ref = list(b.step(act))
+                rew = ref[1] if j == 0 else rew + ref[1]
+                stats = ref[6] if j == 0 else stats + ref[6]
+                if ref[3][0] or ref[4][0]:
+                    episodes += 1
+                    break
+            ref[1], ref[6] = rew, stats
+            for r, g in zip(ref, got):
+                np.testing.assert_array_equal(r, g)
+    assert episodes >= 2  # early stop + auto-reset inside a skip were exercised
+    with pytest.raises(ValueError):
+        a.step(act, frame_skip=0)
+
+
+@pytest.mark.parametrize("obs_version", [1, 2])
+def test_ray_seats_only_blank_the_rays_of_the_other_seats(obs_version: int) -> None:
+    """set_ray_seats: same match, same obs, but 0 for the rays of seats nobody reads; built-in bots play as before."""
+    constants_json, arena_jsons, _ = _load_constants_and_arenas()
+    n = 6
+    off = 146 if obs_version == 1 else V2_RAY_OFF
+    kw = dict(seed=21, obs_version=obs_version)
+    a, b = VecSimCore(constants_json, arena_jsons, n, **kw), VecSimCore(constants_json, arena_jsons, n, **kw)
+    bt = np.zeros((n, 6), dtype=np.int32)
+    bt[:, 4:] = 2
+    want = np.zeros((n, 6), dtype=bool)
+    want[:, 0] = True
+    want[3, 1] = True
+    for v in (a, b):
+        v.set_bot_types(bt)
+    b.set_ray_seats(want)
+    sees = want | (bt > 0) if obs_version == 1 else want  # bots read obs v1, so there their rows keep the rays
+    blank = np.zeros((n, 6, a.get_observations().shape[2]), dtype=bool)
+    blank[:, :, off:off + 32] = ~sees[:, :, None]
+    rng = np.random.default_rng(3)
+    ended = 0
+    for _ in range(1500):
+        act = rng.uniform(-1, 1, size=(n, 6, 5)).astype(np.float32)
+        full, part = a.step(act), b.step(act)
+        for i, (x, y) in enumerate(zip(full, part, strict=True)):
+            np.testing.assert_array_equal(np.where(blank, 0.0, x) if i in (0, 7) else x, y)
+        ended += int((full[3] | full[4]).sum())
+    assert ended > 0
+    b.set_ray_seats(None)
+    np.testing.assert_array_equal(a.get_observations(), b.get_observations())
+    with pytest.raises(ValueError):
+        b.set_ray_seats(want[:2])

@@ -181,6 +181,9 @@ impl ParsedAction {
     }
 }
 
+/// Every seat, as a bit set.
+pub const ALL_SEATS: u8 = (1 << NUM_PLAYERS) - 1;
+
 impl SimWorld {
     #[inline]
     pub fn world_scale(&self) -> f32 {
@@ -7548,14 +7551,25 @@ impl SimWorld {
     /// Write all 6 agents' observations with per-agent stride `obs_dim`:
     /// OBS_DIM (v1, 179) or OBS_DIM_V2 (v2 human-visible layout, 277).
     pub fn write_observations_dim(&self, out: &mut [f32], obs_dim: usize) {
+        self.write_observations_rays(out, obs_dim, ALL_SEATS);
+    }
+
+    /// The same, with wall and hazard rays only for the seats whose bit is set in `rays`; the other seats' ray
+    /// values are 0. Rays are about half of a tick's work.
+    pub fn write_observations_rays(&self, out: &mut [f32], obs_dim: usize, rays: u8) {
         if obs_dim == OBS_DIM_V2 {
-            self.write_observations_v2(out);
+            self.write_observations_v2(out, rays);
         } else {
-            self.write_observations_v1(out);
+            self.write_observations_v1(out, ALL_SEATS, rays);
         }
     }
 
-    fn write_observations_v1(&self, out: &mut [f32]) {
+    /// v1 rows, rays included, of only the seats whose bit is set in `seats`; the other rows are left as they are.
+    pub fn write_observations_seats(&self, out: &mut [f32], seats: u8) {
+        self.write_observations_v1(out, seats, seats);
+    }
+
+    fn write_observations_v1(&self, out: &mut [f32], seats: u8, rays: u8) {
         let obs_dim = OBS_DIM;
         debug_assert!(out.len() >= NUM_PLAYERS * obs_dim);
         let bounds = &self.arena.bounds;
@@ -7587,6 +7601,9 @@ impl SimWorld {
         let grid = &self.arena.grid;
 
         for agent_idx in 0..NUM_PLAYERS {
+            if seats >> agent_idx & 1 == 0 {
+                continue;
+            }
             let base = agent_idx * obs_dim;
             let obs = &mut out[base..base + obs_dim];
             obs.fill(0.0);
@@ -7719,11 +7736,13 @@ impl SimWorld {
             // Accelerated via 2D uniform spatial grid DDA + precomputed ray reciprocals.
             let ox = me.x;
             let oy = me.y;
-            for k in 0..RAY_COUNT {
+            let origin_in_polygon = rays >> agent_idx & 1 == 1
+                && grid.origin_in_polygon(ox, oy, &self.arena.solid_walls, &self.arena.breakable_props, &self.prop_broken);
+            for k in 0..if rays >> agent_idx & 1 == 1 { RAY_COUNT } else { 0 } {
                 let (rdx, rdy, inv_dx, inv_dy) = RAY_DIRS_INV[k];
                 let init_wall_d =
                     ray_bounds_dist_inv(ox, oy, rdx, rdy, inv_dx, inv_dy, diag, bounds);
-                let wall_d = grid.raycast_wall_and_props(
+                let wall_d = grid.raycast_wall_and_props_from(
                     ox,
                     oy,
                     rdx,
@@ -7734,6 +7753,7 @@ impl SimWorld {
                     &self.arena.solid_walls,
                     &self.arena.breakable_props,
                     &self.prop_broken,
+                    origin_in_polygon,
                 );
                 let haz_d = grid.raycast_hazard(ox, oy, rdx, rdy, inv_dx, inv_dy, diag);
 
@@ -7747,7 +7767,7 @@ impl SimWorld {
 
     /// Obs v2: only what a human sees on screen (no cooldowns, timers, power-ups or clock).
     /// Layout documented in training/README.md; Python mirror in training/bridge_obs.py.
-    pub fn write_observations_v2(&self, out: &mut [f32]) {
+    pub fn write_observations_v2(&self, out: &mut [f32], rays: u8) {
         debug_assert!(out.len() >= NUM_PLAYERS * OBS_DIM_V2);
         let bounds = &self.arena.bounds;
         let arena_w = bounds.width();
@@ -7880,10 +7900,12 @@ impl SimWorld {
             // Rays [233:265]
             let ox = me.x;
             let oy = me.y;
-            for k in 0..RAY_COUNT {
+            let origin_in_polygon = rays >> agent_idx & 1 == 1
+                && grid.origin_in_polygon(ox, oy, &self.arena.solid_walls, &self.arena.breakable_props, &self.prop_broken);
+            for k in 0..if rays >> agent_idx & 1 == 1 { RAY_COUNT } else { 0 } {
                 let (rdx, rdy, inv_dx, inv_dy) = RAY_DIRS_INV[k];
                 let init_wall_d = ray_bounds_dist_inv(ox, oy, rdx, rdy, inv_dx, inv_dy, diag, bounds);
-                let wall_d = grid.raycast_wall_and_props(
+                let wall_d = grid.raycast_wall_and_props_from(
                     ox,
                     oy,
                     rdx,
@@ -7894,6 +7916,7 @@ impl SimWorld {
                     &self.arena.solid_walls,
                     &self.arena.breakable_props,
                     &self.prop_broken,
+                    origin_in_polygon,
                 );
                 let haz_d = grid.raycast_hazard(ox, oy, rdx, rdy, inv_dx, inv_dy, diag);
                 obs[V2_RAY_OFF + k * 2] = (wall_d * inv_diag).clamp(0.0, 1.0);
