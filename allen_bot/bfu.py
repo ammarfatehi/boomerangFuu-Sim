@@ -15,6 +15,7 @@
   bfu test [NAME ...]       tests of what you changed (or of these names) on the laptop, side by side, with your folder as it is     (bfu help test)
   bfu run SCRIPT [ARG ...]  the same for a measuring script of yours
   bfu board                 the page with all jobs that Allen looks at: running, waiting, done with their results; --open shows it on the laptop
+  bfu later PLAN --after X  a plan that you will start when something else is over: Allen sees it on that page   (bfu help later)
   bfu result JOB good "..." the answer of a finished job in one or two plain sentences, for that page       (bfu help result)
   bfu log "TITLE"           the next free D number of DESIGN_LOG.md, for you alone
 
@@ -161,6 +162,10 @@ run: the script goes along by itself; it runs in that folder with allen_bot impo
 The answer of a job, on the page Allen looks at. JOB: the plan's name, or PLAN/ARM when each arm is a bot of its own (metas = true). Write it as soon as you know it, for somebody who has not read the log:
 what came out, and what it means. good: it worked. bad: it did not. unclear: can't tell. info: nothing to win, only done. --score: files of quickexam, shown as a table (a plan's own scores are there by themselves).
 A second time replaces the first. A test that never was a plan gets on the page with --title and --about.""",
+    "later": """bfu later PLAN.toml --after "the 300M training"   |   bfu later PLAN --drop
+
+Puts a plan that is ready, but has to wait for something, on Allen's page under "Starts later". Do it as soon as you decide on it: he saw an empty line while 15 bots waited (2027-01-01).
+--after: what it waits for, in plain words. It starts nothing: `bfu start PLAN.toml` when it is time, then it leaves that list by itself. --drop: it will not be started after all.""",
     "limit": """bfu limit [on|off]   calculations of the robot sessions stay on 4 of this PC's 16 threads while bots train on it (Allen, D310); off: they have all of them again""",
     "log": """bfu log "TITLE"      takes the next free D number: nobody else gets it (sessions of this PC), and prints the heading for DESIGN_LOG.md""",
 }
@@ -668,11 +673,15 @@ def ask_all(*args: str) -> dict:
 
 
 def status(a) -> int:
-    r = _jobs().look(sys.modules[__name__], a.hours)["machines"]
+    seen = _jobs().look(sys.modules[__name__], a.hours)
+    r = seen["machines"]
     if a.json:
         print(json.dumps(r, indent=1))
         return 0
     print(time.strftime("%H:%M"), "\n" + "\n\n".join(show(m, x, a.hours) if isinstance(x, dict) else f"{m.upper():7s} {x}" for m, x in r.items()))
+    for j in seen["jobs"].values():
+        if j["state"] == "later":
+            print(f"\nLINED UP: plan {j['id']} on the {j['machine']}, {len(j['runs'])} runs of {j['size'] / 1e6:g}M, starts after {j['after']}")
     sys.path.insert(0, str(HERE))
     import bfu_move
     if x := bfu_move.hint(r, sys.modules[__name__]):
@@ -984,6 +993,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--score", action="append", default=[])
     p.add_argument("--title", default="")
     p.add_argument("--about", default="")
+    p = sub.add_parser("later")
+    p.add_argument("plan")
+    p.add_argument("--after", default="")
+    p.add_argument("--drop", action="store_true")
     p = sub.add_parser("log")
     p.add_argument("title")
     a = ap.parse_args(argv)
@@ -992,8 +1005,8 @@ def main(argv: list[str]) -> int:
             sys.path.insert(0, str(HERE))
             import bfu_limit
             return bfu_limit.limit(a, sys.modules[__name__])
-        if a.do in ("board", "result"):
-            return (_board().board if a.do == "board" else _jobs().result)(a, sys.modules[__name__])
+        if a.do in ("board", "result", "later"):
+            return (_board().board if a.do == "board" else getattr(_jobs(), a.do))(a, sys.modules[__name__])
         try:
             _board().ensure()
         except Exception as e:  # noqa: BLE001  the page is never a reason not to train

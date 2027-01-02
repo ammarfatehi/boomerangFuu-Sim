@@ -291,3 +291,27 @@ def test_the_league_gets_into_the_list_of_the_game(tmp_path, monkeypatch):
     assert bots() == [("a_1", "Allen: A_1"), ("league-a_1", "Flagship A")]
     tried.clear()
     assert bfu_play.league_seats(dict(nets={"A_1": dict(nets["A_1"], title="A one")})) == dict(new=0, bad={}, lacks=[]) and not tried and bots()[1][1] == "A one"
+
+
+def test_what_starts_later(capsys):
+    """Allen saw an empty line while 15 bots waited for the 300M training"""
+    from argparse import Namespace
+    f = Path(__file__).parent / "plans" / "gen3pc.toml"
+    with pytest.raises(bfu.Bad, match="what it waits for"):
+        A.later(Namespace(plan=str(f), after="", drop=False), bfu)
+    assert A.later(Namespace(plan=str(f), after="the 300M <training>", drop=False), bfu) == 0 and "gen3pc is lined up" in capsys.readouterr().out
+    W = A.load(A.home() / "words.json")
+    look = lambda J: dict(at=NOW, machines=dict(pc=rep(), laptop=rep()), jobs=A.finished(J, W))
+    S = look({})
+    t = B.page(S)
+    assert S["jobs"]["gen3pc"]["state"] == "later" and "Starts later (1)" in t and "after the 300M &lt;training&gt;" in t and "8 runs of 200M steps" in t and "Slasher, many dashes, up close" in t
+    checked = A.jobs({"pc": rep([plan("gen3pc", {}, "checked", False)])}, W, {}, NOW)
+    assert A.finished(checked, W)["gen3pc"]["state"] == "later"  # looked at with --check, not started
+    r = rep([plan("gen3pc", {"W_1": "in line"}, arms=["W"])], [live("W_1", "gen3pc", "waits", asked=NOW)])
+    J = A.finished(A.jobs({"pc": r}, W, {}, NOW), W)
+    assert set(J) == {"gen3pc/W"} and J["gen3pc/W"]["state"] == "waiting"  # started: now it is in the line
+    assert A.later(Namespace(plan="gen3pc", after="", drop=True), bfu) == 0
+    W = A.load(A.home() / "words.json")
+    assert not A.finished({}, W) and "Starts later" not in B.page(look({}))
+    with pytest.raises(bfu.Bad, match="not lined up"):
+        A.later(Namespace(plan="gen3pc", after="", drop=True), bfu)
