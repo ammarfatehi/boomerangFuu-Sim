@@ -25,7 +25,7 @@ def world(monkeypatch, arenas, n, fast=True):
 def spots(rng, nav, a, n):
     from allen_bot.livemap import LiveMap
     if getattr(nav, "ways", None) is None: nav.ways = Y.Ways(nav, LiveMap(nav.mis[:len(nav.mis) // 2], 1))
-    c = np.argwhere(nav.ways._edges(a, *nav._state(a, None, None))[1] > 0)  # not where a gate stands
+    e = nav.ways._edges(a, *nav._state(a, None, None))[1].copy(); e.reshape(-1)[nav.ways.fronts[a]] = 0; c = np.argwhere(e > 0)  # not where a gate stands, nor in the mouth of a portal
     return (nav.org[a] + c[rng.integers(0, len(c), n)] + 0.5).astype(np.float32)
 
 
@@ -36,6 +36,7 @@ def fits(L, rows, p, u, far):
 
 @pytest.mark.parametrize("arena", ALL.split(","))
 def test_who_follows_it_gets_there(monkeypatch, arena):
+    from allen_bot.test_bodyroute import slide
     n = 60; I, nav, L = world(monkeypatch, arena, n); rng = np.random.default_rng(3); W = Y.Ways(nav, L); ai = np.zeros(n, np.int64); mw, pb = L.home[ai], np.zeros((n, L.n_pr)); L.sync(ai, mw, pb)
     x, q = spots(rng, nav, 0, n), spots(rng, nav, 0, n) + rng.uniform(-.4, .4, (n, 2)).astype(np.float32); there = np.zeros(n, bool); left = None
     for _ in range(700):
@@ -43,10 +44,7 @@ def test_who_follows_it_gets_there(monkeypatch, arena):
         if i.size == 0: break
         u = (off / d[:, None]).astype(np.float32); b = np.nonzero(~W.straight(ai[i], L, i, x[i], off))[0]; way, far = W.to(ai[i[b]], x[i[b]], q[i[b]], pb[i[b]], mw[i[b]], L, i[b]); assert np.isfinite(far).all(); u[b] = way; fits(L, i, x[i], u, np.where(np.isin(np.arange(len(i)), b), np.minimum(.12, np.linalg.norm(nav.org[0] + np.floor(x[i] - nav.org[0]) + .5 - x[i], axis=1)), np.maximum(d - 1.2, 0)))
         if left is not None: assert (far <= left[i[b]] + .2).all(), (far - left[i[b]]).max()  # each step makes the way shorter: no circles
-        left = np.full(n, np.inf); left[i[b]] = far; go = np.full(len(i), .12, np.float32)
-        for _ in range(3):  # he slides along what he meets, as in the game
-            hit, f, nx, ny, _z = L.cast(i, x[i, 0], x[i, 1], u[:, 0], u[:, 1], go, .5); s = np.where(hit, np.maximum(f - .005, 0), go); x[i] += (u * s[:, None]).astype(np.float32); N = np.stack([nx, ny], 1)
-            v = u - N * np.minimum((u * N).sum(1), 0)[:, None]; m = np.linalg.norm(v, axis=1); go = np.where(hit & (m > .05), (go - s) * m, 0).astype(np.float32); u = np.where((m > .05)[:, None], v / np.maximum(m, 1e-6)[:, None], u).astype(np.float32)
+        left = np.full(n, np.inf); left[i[b]] = far; slide(L, i, x, u, np.full(len(i), .12, np.float32))
         assert not L.over_hazard(i, x[i]).any()
     assert there.all(), (x[~there], q[~there])
 
@@ -126,11 +124,12 @@ def test_training_and_the_pool_are_told_the_same(monkeypatch):
     def listen(env_, feat, own, base, raw, ai, tru, *a): was(env_, feat, own, base, raw, ai, tru, *a); said.append((feat.copy(), env_.snap_idx[:, 1].copy(), tru.copy()))
     env.pool._true_inputs = listen
     mine = np.array([SLOT(k) + c for k in range(F.N_DISC) for c in MINE]); rest = np.delete(np.arange(env.obs_dim), mine); r = np.random.default_rng(0); turned = pool = same = 0
+    through, portal = np.array([bool(mi.get("teleportals")) for mi in env.arena_infos]), 0
     for t in range(300):
         o, p = (e.learner_obs().copy() for e in envs); np.testing.assert_array_equal(o[:, rest], p[:, rest])  # nothing else changes
         for k in range(F.N_DISC):
             s = slice(SLOT(k), SLOT(k + 1)); own = (p[:, SLOT(k) + 6] > .5) & (p[:, SLOT(k) + 7] > .5); other = (o[:, s] != p[:, s]).any(1); assert not (other & ~own).any(); turned += other.sum(); same += (own & ~other).sum()
-            u = o[other][:, [SLOT(k) + DIR, SLOT(k) + DIR + 1]]; np.testing.assert_allclose(np.linalg.norm(u, axis=1), 1, atol=1e-5); assert (o[other, SLOT(k) + FAR] >= p[other, SLOT(k) + FAR] - 1e-5).all()  # a way is never shorter than the straight line
+            u = o[other][:, [SLOT(k) + DIR, SLOT(k) + DIR + 1]]; np.testing.assert_allclose(np.linalg.norm(u, axis=1), 1, atol=1e-5); short = o[other, SLOT(k) + FAR] < p[other, SLOT(k) + FAR] - 1e-5; assert not (short & ~through[env.get_arena_indices()[other]]).any(); portal += short.sum()  # a way is never shorter than the straight line, but through a portal (D318)
         x = np.stack([r.integers(0, 53, 48)] + [np.zeros(48, np.int64)] * 3, -1); ai = env.get_arena_indices().copy(); mw, _, pb = (np.array(q) for q in env.vec.get_map_dynamic())
         for e in envs: torch.manual_seed(t); e.step(x); e.pop_infos()
         f, who, tru = said[-1]; nav, before, raw, ai_, k, after = [h for h in heard if h[0] is env.zonenav][-1]; np.testing.assert_array_equal(k, np.nonzero(tru & (who == 0))[0]); np.testing.assert_array_equal(ai_, ai[k])  # only the net with the mark

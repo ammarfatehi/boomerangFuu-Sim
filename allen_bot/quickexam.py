@@ -348,7 +348,8 @@ class Seats:
         if told.any():
             feat[r[told]] = put_shield(feat[r[told]], seen[told], np.zeros((int(told.sum()), 6), bool) if shields is None else shields[told])
         at = ai + len(W.info) * mapped
-        arrow, told = self.fast.route(at, raw, pb=pb, mw=mw)[0], body_route
+        from allen_bot import fastfeat
+        arrow, told = self.fast.route(at, raw, None, pb, mw, 1, True, *fastfeat.portal())[0], body_route
         if told.any():
             from allen_bot.bodyroute import put_route
             arrow = np.array(arrow)

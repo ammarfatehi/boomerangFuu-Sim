@@ -8,13 +8,15 @@ Shortest route over (where he is, how the gates stand). Four kinds of step:
 Everything is worked out once per arena; a decision only looks it up. The training env and the match bot use the same tables.
 Which crates are broken changes only the "slash now" flag, not the route (all states would be 2^9 tables on Pinball; a crate costs CRATE walks at most).
 D272, body=True: every step is as wide as his body (ways.py): here cells are neighbours when their middles are free, so a route could lead through a gap or along a corner where he sticks.
-Then `first` says where to walk now: to a point his body reaches from where he really stands, not from the middle of his cell."""
+Then `first` says where to walk now: to a point his body reaches from where he really stands, not from the middle of his cell.
+D318: and the cell in front of a portal is next to the one in front of its other mouth (portals.py)."""
 from __future__ import annotations
 
 import math
 
 import numpy as np
 
+from allen_bot import portals
 from allen_bot.nav import CELL, PLAYER_R, _inside_shape, walkable_grid
 
 WALK_, JUMP, CRATE_, LEVER = range(4)
@@ -75,6 +77,11 @@ class Routes:
         at = np.argwhere(ok.any(0)); n = len(at); self.n = n
         self.cells = (self.org + (at + 0.5) * CELL).astype(np.float32)
         gid = np.full(base.shape, -1); gid[at[:, 0], at[:, 1]] = np.arange(n)
+        self.doors = []  # D318: (the cell in front of a mouth, the one in front of the mouth he comes out of)
+        if body and (D := portals.doors(mi)):
+            f = [int(gid[i, j]) for i, j in portals.cells(mi, self.org, base.shape, (self.org + (np.stack(np.indices(base.shape), -1) + 0.5) * CELL).astype(np.float32))[1]]
+            if len(f) == len(D) and min(f) >= 0:
+                self.doors = [(f[k], f[d.to]) for k, d in enumerate(D)]; self.cells[f] = [d.front for d in D]  # there he walks right up to the mouth
         self.ok = ok[:, at[:, 0], at[:, 1]]  # (C, n)
         gap = np.linalg.norm(self.cells[:, None] - self.cells[None], axis=-1).astype(np.float32); self.gap = gap
         # one crate is crossed in about 2 to 3 cells: its cost is spread over them
@@ -85,6 +92,9 @@ class Routes:
         jumps = np.full((n, DIRS), -1) if walk_only else self._jumps(mi, base, x0, y0, walls, moving, crate)  # landing cell or -1
         self.D = np.ascontiguousarray(self._dist(at, ok, pen, jumps, go))
         self._steps(gap, pen, jumps)
+        if self.doors:  # nobody is sent to stand in front of a mouth: he would be gone. The key spots stay those of the map without portals
+            self.D[:, :, [f for f, _ in self.doors]] = np.inf
+            self.D[:, [f for f, _ in self.doors], [f for f, _ in self.doors]] = 0.0
         near = np.where(self.ok[:, None], np.linalg.norm(self._grid_xy()[None, :, None] - self.cells[None, None], axis=-1), np.inf)
         self.of = near.argmin(-1)  # (C, grid cells) -> nearest cell he can stand on
         self.hits = np.stack([self._at_lever(s) for s in range(len(self.levers))]) if self.levers else np.zeros((0, n), bool)
@@ -92,6 +102,9 @@ class Routes:
             self.back = np.ascontiguousarray(self.D.transpose(0, 2, 1)); self._around(np.zeros((1, 2), np.float32))  # for Rust: the goal first
         main = np.isfinite(self.D[0]).sum(1) > 0.5 * n
         self.mid = int(np.where(main & self.ok[0], np.hypot(*self.cells.T), 99.0).argmin()); self.spots = self._spots(main)
+        if self.doors:
+            bare = Routes({k: v for k, v in mi.items() if k != "teleportals"}, walk_only, body); free = np.ones(n, bool); free[[f for f, _ in self.doors]] = False
+            self.mid, *self.spots = [int(np.where(free, np.linalg.norm(self.cells - bare.cells[x], axis=-1), np.inf).argmin()) for x in (bare.mid, *bare.spots)]
 
     def _spots(self, main, k: int = 3) -> list:
         """The key spots of this map: the cells most shortest ways go through (doorways, crossings), at least 5 apart and 3 from the middle."""
@@ -309,6 +322,8 @@ class Routes:
                     f = self.flip[c][s]
                     if f >= 0 and f != c and len(cs):
                         i, j = at[cs, 0] + 1, at[cs, 1] + 1; best[:, c, i, j] = np.minimum(best[:, c, i, j], D[:, f, i, j] + LEVER_COST)
+            for f, t in self.doors:
+                i, j = at[f] + 1; best[:, :, i, j] = np.minimum(best[:, :, i, j], D[:, :, at[t, 0] + 1, at[t, 1] + 1] + np.float32(portals.STEP))
             best[:, wall] = np.inf
             if np.array_equal(best, D):
                 break
@@ -337,6 +352,9 @@ class Routes:
                         v = LEVER_COST + D[f, i]; u = np.isfinite(D[c, i]) & (v <= D[c, i] + 0.05)
                         way, cost, kind = np.where(u, i, way), np.where(u, v, cost), np.where(u, LEVER, kind)
                         self.lever[c, i] = s
+                for f, t in self.doors:  # D318: he stands in front of the mouth: on, into it, where that is the shorter way
+                    if f == i:
+                        v = portals.STEP + D[c, t]; u = np.isfinite(v) & (v <= D[c, i] + 0.05); way, kind = np.where(u, i, way), np.where(u, WALK_, kind)
                 self.way[c, i], self.kind[c, i] = way, kind
 
     def _pen_between(self, i, k, pen):

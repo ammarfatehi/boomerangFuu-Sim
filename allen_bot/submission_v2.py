@@ -59,6 +59,7 @@ try:
 except Exception:  # never let a tuning tweak break the submission
     pass
 
+from allen_bot import portals
 from allen_bot.memory import MEM_W
 from allen_bot.stylein import STYLE_W, mix_heads, style_of
 from allen_bot.aimbot import V2_ENEMY_OFF
@@ -269,7 +270,7 @@ class AllenBotV2:
             else:
                 self._zonenav = ZoneNav(true_routes([map_info]) if "actor_enc.map_truth" in self.w else [map_info], cache_size=4096)
                 if self.path_w == 5 and self.fast is None:  # D61: precompute every enemy-block route now, not during act()
-                    self._zonenav.warm(0)
+                    self._zonenav.warm(0, portals.OLD)
                 if key is not None:
                     self._zone_cache[key] = self._zonenav
         if self.goals_on:
@@ -578,12 +579,12 @@ class AllenBotV2:
                     mw, pb = mw[None], pb[None]
                 r1 = np.nan_to_num(raw)[None]
                 if self.path_w == 5:  # D61: zone in sudden death, else nearest enemy; gates/crates/switches aware
-                    pf = self._zonenav.biased_feats(np.zeros(1, np.int64), r1, pb=pb, mw=mw)[0][0]
+                    pf = self._zonenav.biased_feats(np.zeros(1, np.int64), r1, pb=pb, mw=mw, through=portals.OLD)[0][0]
                     if "actor_enc.body_route" in self.w:
                         from allen_bot.bodyroute import put_route
                         pf = put_route(np.array(pf)[None], r1, self._zonenav, np.zeros(1, np.int64), walls, np.zeros(1, np.int64), pb, mw)[0]
                 else:
-                    pf = self._zonenav.feats(np.zeros(1, np.int64), r1)[0][0][:4]
+                    pf = self._zonenav.feats(np.zeros(1, np.int64), r1, through=portals.OLD)[0][0][:4]
             feat = np.concatenate([feat, pf])
         if self.memory is not None:
             feat = np.concatenate([feat, self.memory.update(obs[None])[0]])

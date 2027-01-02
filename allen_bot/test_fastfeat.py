@@ -30,15 +30,15 @@ def _env(n=20, sd=None, seed=3):
             os.environ["ALLEN_ARENAS"] = old
 
 
-def _cmp_route(ref, core, ai, raw, alive, pb, mw, rep, biased):
+def _cmp_route(ref, core, ai, raw, alive, pb, mw, rep, biased, through=False):
     """-> (rows, rows that differ by more than 1e-4, largest difference among the rest)."""
     pbr, mwr = np.repeat(pb, rep, 0), np.repeat(mw, rep, 0)
     if biased:
-        f0, z0, e0 = ref.biased_feats(ai, raw, alive=alive, pb=pbr, mw=mwr)
+        f0, z0, e0 = ref.biased_feats(ai, raw, alive=alive, pb=pbr, mw=mwr, through=through)
     else:
-        f0, z0 = ref.feats(ai, raw, alive=alive, pb=pbr, mw=mwr)
+        f0, z0 = ref.feats(ai, raw, alive=alive, pb=pbr, mw=mwr, through=through)
         e0 = np.zeros_like(z0)
-    f1, z1, e1 = core.route(ai, raw, alive, pb, mw, rep, biased)
+    f1, z1, e1 = core.route(ai, raw, alive, pb, mw, rep, biased, through)
     with np.errstate(invalid="ignore"):
         d = np.abs(f0 - f1).max(1)
         for x0, x1 in ((z0, z1), (e0, e1)):
@@ -71,7 +71,7 @@ def test_live_env_grid_exact_and_route_close():
             g1 = env.fast.grid(ai, raw, mw, sw, pb, alive, 6)
             assert g0.shape == g1.shape and np.array_equal(g0, g1), f"grid differs at step {step}"
             for biased in (True, False):
-                n, b, w = _cmp_route(ref, env.fast, ai, raw, alive, pb, mw, 6, biased)
+                n, b, w = _cmp_route(ref, env.fast, ai, raw, alive, pb, mw, 6, biased, step % 2 == 0)  # D318: through the portals or not
                 rows, bad, worst = rows + n, bad + b, max(worst, w)
     print(f"live: rows {rows} differ {bad} worst-close {worst:.2e}")
     assert bad <= rows * 0.002 and worst <= 1e-4

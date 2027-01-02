@@ -377,6 +377,7 @@ impl AllenGoals {
         crate::allen_walls!(bare, py, w);
         crate::allen_walls!(full, py, all);
         let (mut dist, mut jump, mut lever, mut crates, mut at) = (vec![0f32; m * G], vec![false; m * G], vec![-1i64; m * G], vec![false; m * G], vec![0f32; 2 * m * G]);
+        let mut door = vec![false; m]; // has his map a portal (D318)
         for (map, rows) in self.maps.iter().zip(&s.rows) {
             if rows.is_empty() {
                 continue;
@@ -390,6 +391,7 @@ impl AllenGoals {
             let cells = steps.cells.bind(py).readonly();
             let cells = cells.as_slice()?;
             for &r in rows {
+                door[r] = ways.has_door(0);
                 let l = r * G..(r + 1) * G;
                 let (ok, kind, p, to) = (&s.ok[l.clone()], &s.kind[l.clone()], &mut s.p[2 * r * G..2 * (r + 1) * G], &s.to[l.clone()]);
                 let (me, things, i) = (at2(&s.me, r), [at2(&s.foe, r), at2(&s.disc, r)], s.cell[r] as usize);
@@ -449,10 +451,10 @@ impl AllenGoals {
                 o[4 * k + 1] = t[0] * u[0] + t[1] * u[1];
                 o[4 * k + 2] = u[0] * t[1] - u[1] * t[0];
                 o[4 * k + 3] = d.min(20.0) / 20.0;
-                // does a dash there fall short, fit or overshoot: not the straight way means along the first leg, and all of the route counts
+                // does a dash there fall short, fit or overshoot: not the straight way, or through a portal, means along the first leg, and all of the route counts
                 let (mut v2, mut l) = ([place[0] - me[0], place[1] - me[1]], 0.0);
                 l += length(v2);
-                if d > 1.15 * l + 1.0 {
+                if d > 1.15 * l + 1.0 || (door[r] && d < l - 1.0) {
                     (v2, l) = (v, d);
                 }
                 let mut fit = ((far - l) / far).max(-1.0).min(1.0);

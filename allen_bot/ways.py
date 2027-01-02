@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from allen_bot import portals
 from allen_bot.rustcore import core
 from allen_bot.nav import CELL, _inside_shape, _obb_verts, _point_seg_dist, _poly_pts
 
@@ -95,6 +96,10 @@ class Ways:
         self.org, self.shape = np.asarray(nav.org, np.float32), np.asarray(nav.shape, np.int64)
         self.core, self.told = None, {}  # the same in Rust, once it is asked for; what it was told
         self.arrow = None  # bodyroute.put_route in Rust
+        self.shut, self.fronts, self.doors = [], [], []  # D318: cells that lie in a portal; the cell in front of each mouth; the mouths
+        for a, mi in enumerate(nav.mis):
+            shut, at = portals.cells(mi, self.org[a], tuple(self.shape[a]), nav.cell_xy[a])
+            self.shut.append(shut); self.fronts.append([i * int(self.shape[a][1]) + j for i, j in at]); self.doors.append(portals.doors(mi) if at else [])
         self.dots = ((self.shape + 2) / FINE).astype(np.int64)
         self.has = np.array([f is not None for f in self.floors])
         self.wet = np.zeros((len(self.floors), 1 + SHORE, *self.dots.max(0)), bool)
@@ -116,7 +121,10 @@ class Ways:
         if self.core is None:
             make = getattr(core(), "AllenWays", None)
             org, shape, dots = ([tuple(x) for x in y[:len(self.has)].tolist()] for y in (self.org, self.shape, self.dots))  # a ZoneNav may have more maps than there are floors
-            self.core = make is not None and CELL == 1 and SHORE == 2 and make(org, shape, dots, self.has.tolist(), self.wet, [np.ascontiguousarray(x) for x in self.nav.cell_xy[:len(org)]], LINE.tolist(), (FINE, BODY, REACH, float(GRAIN)))
+            self.core = make is not None and (hasattr(make, "door") or not any(self.doors)) and CELL == 1 and SHORE == 2 and make(org, shape, dots, self.has.tolist(), self.wet, [np.ascontiguousarray(x) for x in self.nav.cell_xy[:len(org)]], LINE.tolist(), (FINE, BODY, REACH, float(GRAIN)))
+            for a in range(len(org)) if self.core else ():
+                for c, d in zip(self.fronts[a], self.doors[a]):
+                    self.core.door(a, c, tuple(d.front.tolist()), self.fronts[a][d.to], portals.STEP)
         return self.core or None
 
     def rust_arrow(self, walls):
@@ -223,7 +231,7 @@ class Ways:
         if a not in self.base:
             from allen_bot.livemap import LiveMap
             nav, mi = self.nav, self.nav.mis[a]
-            ok, d = nav.ok[a], np.array(STEPS[:4], np.float32)
+            ok, d = nav.ok[a] & ~self.shut[a], np.array(STEPS[:4], np.float32)
             P = nav.cell_xy[a][:, :, None, None] + d[None, None, :, None] * SAMPLE[None, None, None, :, None].astype(np.float32) * CELL  # (nx, ny, 4, samples, 2)
             self.base[a] = (P,)
             moving = {int(m["wall_index"]) for m in mi.get("moving_walls") or []}
@@ -314,14 +322,21 @@ class Ways:
                     i, j = np.indices(e.shape)
                     d = np.where(e > 0, np.hypot(np.maximum(np.maximum(q[0] - i, i - q[1]), 0), np.maximum(np.maximum(q[2] - j, j - q[3]), 0)), np.inf)
                     on = d <= d.min()
-                f = self._keep(self.goals, (key, q), (self._to(key, e, [(int(c), 0.0) for c in np.flatnonzero(on & (e > 0))]), -1), 32768)
+                f = self._keep(self.goals, (key, q), (self._through(key, e, [(int(c), 0.0) for c in np.flatnonzero(on & (e > 0))]), -1), 32768)
             return f
         k = (key, round(float(q[0]) * GRAIN), round(float(q[1]) * GRAIN))
         f = self.goals.get(k)
         if f is None:
             goal = self._goal(key, e, np.array(k[1:], np.float32) / GRAIN)
-            f = self._keep(self.goals, k, (self._to(key, e, [g[:2] for g in goal]), goal[0][0] if goal and len(goal[0]) == 3 else -1), 32768)
+            f = self._keep(self.goals, k, (self._through(key, e, [g[:2] for g in goal]), goal[0][0] if goal and len(goal[0]) == 3 else -1), 32768)
         return f
+
+    def _through(self, key: tuple, e: np.ndarray, goal: list) -> np.ndarray:
+        """D318: `_to`, and a way may lead through the portals: from the cell in front of a mouth it is as far as from the one in front of the other, and STEP. Once is enough: who comes back is where he was"""
+        f, a, ny = self._to(key, e, goal), key[0], e.shape[1] + 4
+        rest = [float(f[(self.fronts[a][d.to] // e.shape[1] + 2) * ny + self.fronts[a][d.to] % e.shape[1] + 2]) for d in self.doors[a]]
+        more = [(c, float(np.round(r, 3)) + portals.STEP) for c, r in zip(self.fronts[a], rest) if np.isfinite(r)]
+        return self._to(key, e, goal + more) if more else f
 
     def inside(self, a: int, me, cells: tuple, pb, mw) -> bool:
         """Is he in one of these cells, or as near to them as one can get?"""
@@ -363,6 +378,10 @@ class Ways:
         i = (at[..., 0] + 2) * (n[:, 1:] + 4) + at[..., 1] + 2
         f = np.stack([x[j] for x, j in zip(F, i)]) if K else np.zeros((0, 25), np.float32)
         v = (self.org[ai][:, None] + (at + np.float32(0.5)) * np.float32(CELL)).astype(np.float32) - me[:, None]
+        for a in np.unique(ai) if any(self.doors) else ():
+            for c, d in zip(self.fronts[a], self.doors[a]):  # D318: there he walks right up to the mouth
+                m, w = np.nonzero((ai[:, None] == a) & (at[..., 0] == c // self.shape[a][1]) & (at[..., 1] == c % self.shape[a][1]))
+                v[m, w] = d.front - me[m]
         d = np.linalg.norm(v, axis=-1)
         s = np.where(d > 0.02, f + 0.98 * d, INF)  # of two ways as long as each other, the one with the longer step
         o = np.argsort(s, 1, kind="stable")
@@ -485,5 +504,5 @@ class Ways:
                     stand.append((p, float(rest)))
                     for c in cells.tolist():
                         goal[c] = min(goal.get(c, np.inf), round(float(rest), 3))
-            f = self._keep(self.goals, k, (self._to(key, e, sorted(goal.items())), stand), 32768)
+            f = self._keep(self.goals, k, (self._through(key, e, sorted(goal.items())), stand), 32768)
         return f

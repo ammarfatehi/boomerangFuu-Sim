@@ -7829,3 +7829,13 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 **Not the portal:** in the same round its boomerang lay on its own side from 3.3 s to the end, 9 to 11 to walk, and it never fetched it. G1_RW_26 has no router (as RQ_few, D314).
 
 **Proposed:** 1. the portal as a fifth kind of step in the routes, for the navigator, the arrow, the distances and the pay; 2. the enemy as seen through the portal (where, how far) and the portal on the map pictures, for a net that is taught them as in widen.py; 3. tested as in D314: the same nets without training first, then 2 short trainings with and 2 without.
+
+**Allen (Jan 1): "Yes. But like, the bot doesn't even need to know that it's a portal, right? I don't think it changes anything."** So point 2 is out: nothing drawn, no new input. Going through is a shift: same speed, same direction. What the bot has already counts the way through (`portals.py`): the cell in front of a mouth is next to the one in front of the other.
+- **Who:** the arrow to the enemy or the zone (bodyroute.py, allen_arrow.rs; zonenav.py and allen_feat.rs for older nets), the way to its own disc (discway.py), the router's places with their distances, the navigator and its pay (routes.py, goals.py). MickBot, a script with portal rules of its own, keeps them.
+- **Not:** the clear line to the enemy, cover and the clear shot (who sees whom), the sure throws (shots.py), the straight line to the enemy.
+- **Switches, to compare:** `ALLEN_PORTAL=0` as before; `ALLEN_PORTAL_OLD` the older nets' arrow by itself, so that both arms of a test meet the same opponents.
+
+**Marks, written before measuring:**
+1. Allen's round fed to the bot again: where the portal was 3 or more shorter the arrow points to it (cos above .8, it was -.85) and says about the way through it (within 3 of it).
+2. Untrained, on Maze, same seeds: at least twice as many trips through the portal, and no fewer wins than can be luck.
+3. Trained 5M from flag4x, two with and two without, same opponents, judged on the three maps: better or can't tell: it stays (the input was wrong before). Worse: out again.

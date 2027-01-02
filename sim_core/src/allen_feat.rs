@@ -68,6 +68,8 @@ struct NavArena {
     sw_tgt: Vec<Vec<usize>>,
     /// D243: by half-cell of the player, bit k = no wall between it and window cell k (empty: not looked at)
     side: Vec<i64>,
+    /// D318: (the cell in front of a mouth of a portal, the one in front of the mouth he comes out of), and what the step counts
+    doors: (Vec<(usize, usize)>, f32),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -96,7 +98,8 @@ struct Nav {
     gmask: HashMap<(usize, usize, i64, i64), Vec<bool>>,
     cfg_ix: HashMap<(usize, Vec<i64>), usize>,
     cfgs: Vec<Cfg>,
-    field_ix: HashMap<(usize, TKey), usize>,
+    field_ix: HashMap<(usize, TKey, bool), usize>,
+    through: bool, // set by every call: does the way lead through the portals (D318). MickBot has rules of its own for them and says no
     fields: Vec<Vec<f32>>,
     wpc: HashMap<(usize, i64, i64), (i32, i32)>,
     ts: [f64; 6],
@@ -212,7 +215,8 @@ impl Nav {
 
     /// Walking-distance field to the target (same least fixed point as zonenav._field, by Dijkstra in float32).
     fn field(&mut self, ci: usize, key: TKey) -> usize {
-        if let Some(&i) = self.field_ix.get(&(ci, key)) {
+        let through = self.through && !self.arenas[self.cfgs[ci].a].doors.0.is_empty();
+        if let Some(&i) = self.field_ix.get(&(ci, key, through)) {
             return i;
         }
         let tcells = self.target_cells(ci, key);
@@ -247,37 +251,51 @@ impl Nav {
             heap.push((Reverse(0), c));
         }
         let diag = std::f64::consts::SQRT_2 as f32;
-        while let Some((Reverse(bits), u)) = heap.pop() {
-            let du = f32::from_bits(bits);
-            if du > d[u] {
-                continue;
+        let mut doors = through;
+        loop {
+            while let Some((Reverse(bits), u)) = heap.pop() {
+                let du = f32::from_bits(bits);
+                if du > d[u] {
+                    continue;
+                }
+                let (ui, uj) = ((u / ny) as i64, (u % ny) as i64);
+                for dx in -1i64..=1 {
+                    for dy in -1i64..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let (vi, vj) = (ui + dx, uj + dy);
+                        if vi < 0 || vj < 0 || vi >= nx as i64 || vj >= ny as i64 {
+                            continue;
+                        }
+                        let v = vi as usize * ny + vj as usize;
+                        if !ok[v] {
+                            continue;
+                        }
+                        let w = if dx != 0 && dy != 0 { diag } else { 1.0 };
+                        let nd = (du + w) + ar.pen[v];
+                        if nd < d[v] {
+                            d[v] = nd;
+                            heap.push((Reverse(nd.to_bits()), v));
+                        }
+                    }
+                }
             }
-            let (ui, uj) = ((u / ny) as i64, (u % ny) as i64);
-            for dx in -1i64..=1 {
-                for dy in -1i64..=1 {
-                    if dx == 0 && dy == 0 {
-                        continue;
-                    }
-                    let (vi, vj) = (ui + dx, uj + dy);
-                    if vi < 0 || vj < 0 || vi >= nx as i64 || vj >= ny as i64 {
-                        continue;
-                    }
-                    let v = vi as usize * ny + vj as usize;
-                    if !ok[v] {
-                        continue;
-                    }
-                    let w = if dx != 0 && dy != 0 { diag } else { 1.0 };
-                    let nd = (du + w) + ar.pen[v];
-                    if nd < d[v] {
-                        d[v] = nd;
-                        heap.push((Reverse(nd.to_bits()), v));
-                    }
+            if !doors {
+                break;
+            }
+            doors = false; // once more, from the mouths: there it is as far as from the other one, and a step
+            let less: Vec<(usize, f32)> = ar.doors.0.iter().map(|x| (x.0, d[x.1] + ar.doors.1)).collect();
+            for (c, v) in less {
+                if ok[c] && v < d[c] {
+                    d[c] = v;
+                    heap.push((Reverse(v.to_bits()), c));
                 }
             }
         }
         self.fields.push(d);
         self.n_fields_built += 1;
-        self.field_ix.insert((ci, key), self.fields.len() - 1);
+        self.field_ix.insert((ci, key, through), self.fields.len() - 1);
         self.fields.len() - 1
     }
 
@@ -669,6 +687,7 @@ impl AllenFeat {
     /// `route(biased=True)` for one living player: the feats row only (allen_mick.rs).
     pub(crate) fn biased_row(&mut self, a: usize, o: ArrayView1<f32>, pb: ArrayView1<f32>, mw: ArrayView2<f32>) -> PyResult<[f32; PATH_DIM]> {
         let (g, nav) = (&self.g, &mut self.nav);
+        nav.through = false;
         nav.trim();
         if a >= nav.arenas.len() {
             return Err(PyValueError::new_err("AllenFeat.biased_row: arena index out of range"));
@@ -758,7 +777,18 @@ impl AllenFeat {
             crate_valid: valid,
             crate_nonempty: nonempty,
             gate_home, gate_pos, sw_pt, sw_tgt, side,
+            doors: (vec![], 0.0),
         });
+        Ok(())
+    }
+
+    /// The mouths of the portals of arena a (D318): (cell in front of one, cell in front of the one he comes out of), what the step counts
+    fn add_nav_doors(&mut self, a: usize, doors: Vec<(usize, usize)>, step: f32) -> PyResult<()> {
+        let ar = self.nav.arenas.get_mut(a).ok_or_else(|| PyValueError::new_err("AllenFeat.add_nav_doors: no such arena"))?;
+        if doors.iter().any(|x| x.0.max(x.1) >= ar.nx * ar.ny) {
+            return Err(PyValueError::new_err("AllenFeat.add_nav_doors: no such cell"));
+        }
+        ar.doors = (doors, step);
         Ok(())
     }
 
@@ -890,11 +920,11 @@ impl AllenFeat {
 
     /// ZoneNav.feats (biased=False) or ZoneNav.biased_feats (biased=True).
     /// -> (feats (M, 5), zone dist (M,), enemy dist (M,)). pb/mw row for row m is m / rep.
-    #[pyo3(signature = (ai, obs, alive=None, pb=None, mw=None, rep=1, biased=true))]
+    #[pyo3(signature = (ai, obs, alive=None, pb=None, mw=None, rep=1, biased=true, through=false))]
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn route<'py>(&mut self, py: Python<'py>, ai: PyReadonlyArray1<'py, i64>, obs: PyReadonlyArray2<'py, f32>,
                   alive: Option<PyReadonlyArray1<'py, bool>>, pb: Option<PyReadonlyArray2<'py, f32>>,
-                  mw: Option<PyReadonlyArray3<'py, f32>>, rep: usize, biased: bool)
+                  mw: Option<PyReadonlyArray3<'py, f32>>, rep: usize, biased: bool, through: bool)
                   -> PyResult<(Bound<'py, PyArray2<f32>>, Bound<'py, PyArray1<f32>>, Bound<'py, PyArray1<f32>>)> {
         let (ai, o) = (ai.as_array(), obs.as_array());
         let alive = alive.as_ref().map(|a| a.as_array());
@@ -909,6 +939,7 @@ impl AllenFeat {
         let mut zd = vec![0f32; m];
         let mut ed = vec![0f32; m];
         let (g, nav) = (&self.g, &mut self.nav);
+        nav.through = through;
         for row in 0..m {
             nav.trim();
             let a = ai[row] as usize;

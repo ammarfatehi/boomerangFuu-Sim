@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 
+from allen_bot import portals
 from allen_bot.nav import CELL
 from allen_bot.ways import Ways
 from allen_bot.zonenav import BOX_MARGIN, DIST_CAP, ENEMY_K
@@ -60,7 +61,7 @@ def _put_route(path, o, nav, ai, walls, rows, pb, mw) -> np.ndarray:
     on, W, h = np.nonzero(path[:, 0] > 0.5)[0], nav.ways, nav.half[ai]
     me = (nav.centers[ai] + o[:, :2] * h).astype(np.float32)
     small = (0.5 * (o[:, 273] - o[:, 271]) < 0.995) | (0.5 * (o[:, 274] - o[:, 272]) < 0.995) | (o[:, 275] > 0.5)
-    r, to, off, rest = [], [], [], []  # a row for every target: whose, the target, the straight line there, how far before it he may stop
+    r, to, off, rest, box = [], [], [], [], []  # a row for every target: whose, the target, the straight line there, how far before it he may stop, its corners
     foe = np.zeros(len(o), bool)
     foe[on] = True
     for m in on[small[on]].tolist():
@@ -71,7 +72,7 @@ def _put_route(path, o, nav, ai, walls, rows, pb, mw) -> np.ndarray:
         if W.inside(int(ai[m]), me[m], b[1], pb[m], mw[m]):
             path[m, 1:] = 0.0  # he is there
             continue
-        r.append(m); to.append(b[1]); off.append(np.clip(me[m], b[0][:2], b[0][2:]) - me[m]); rest.append(0.0)
+        r.append(m); to.append(b[1]); box.append(b[0]); off.append(np.clip(me[m], b[0][:2], b[0][2:]) - me[m]); rest.append(0.0)
     foes = o[:, 15:95].reshape(len(o), 5, 16)
     v = foes[..., :2] * 2.0 * h[:, None]
     far = np.where((foes[..., 4] > 0.5) & foe[:, None], np.hypot(v[..., 0], v[..., 1]), np.inf)
@@ -80,16 +81,18 @@ def _put_route(path, o, nav, ai, walls, rows, pb, mw) -> np.ndarray:
     v = v[m, k].astype(np.float32)
     if len(r) + len(m) == 0:
         return path
-    to += list(me[m] + v)
+    to += list(me[m] + v); box += list(np.tile(me[m] + v, 2))
     r, off, rest = np.concatenate([np.array(r, np.int64), m]), np.concatenate([np.array(off, np.float32).reshape(-1, 2), v]), np.concatenate([np.array(rest, np.float32), np.full(len(m), 1.2, np.float32)])
     n = np.linalg.norm(off, axis=-1)
     u, far, slash = off / np.maximum(n, 1e-5)[:, None], n.copy(), np.zeros(len(r), bool)
-    b = np.nonzero(~W.clear(ai[r], walls, rows[r], me[r], u, n - rest))[0]
+    low = portals.least(W.doors, ai[r], me[r], np.array(box, np.float32).reshape(-1, 4), n); line = W.clear(ai[r], walls, rows[r], me[r], u, n - rest)
+    b = np.nonzero(~line | (low < n - 1))[0]  # the way around, or through a portal though he could walk straight there (D318)
     if b.size:
         v, f, s = W.route(ai[r[b]], me[r[b]], [to[k] for k in b], pb[r[b]], mw[r[b]], walls, rows[r[b]])
+        k = ~line[b] | (f + 1 < n[b]); b, v, f, s = b[k], v[k], f[k], s[k]
         k = np.isfinite(f)
         u[b[k]], slash[b[k]] = v[k], s[k]
-        far[b] = np.where(k, np.maximum(n[b], f + np.where(rest[b] > 0, 1.0, 0.0)), np.inf)
+        far[b] = np.where(k, np.maximum(low[b], f + np.where(rest[b] > 0, 1.0, 0.0)), np.inf)
     first = np.lexsort((np.arange(len(r)), far, r))  # of several enemies the nearest by walking
     first = first[np.unique(r[first], return_index=True)[1]]
     path[r[first], 1:3] = u[first]
