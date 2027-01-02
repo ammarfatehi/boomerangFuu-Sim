@@ -7395,6 +7395,18 @@ The outside bots are a test, so the shares are not tuned with them afterwards.
 **Do the old results hold on the three?** Yes: every test game was saved with its map (`bymap.py`). Outside bots / strangers on the main three: SAME 73.6, 75.0 / 51.8, 52.9 at 25M and 74.4, 73.9 / 57.6, 56.7 at 40M; STRONG 71.9, 72.8 / 54.0, 55.8 at 25M and 69.9 / 59.2 at 40M (one copy so far); F3G_2 71.4 / 50.2. The other three maps are within 2.4 of these, and the order is the same.
 `--shaping-anneal 0.05`: the critic's input stays at .1, as in the control (D306).
 
+**Result (19:08).** Main three maps, 480 rounds a pair, nets of the last three saves:
+| | outside bots, 25M | 40M | four strangers, 25M | 40M | mean, 25M | 40M |
+|---|---|---|---|---|---|---|
+| SAME3_11 | 73.1 | 75.0 | 51.1 | 55.6 | 62.1 | 65.3 |
+| SAME3_12 | 71.7 | 72.2 | 52.2 | 51.3 | 61.9 | 61.7 |
+| SPLIT_11 | 74.6 | 76.2 | 52.0 | 55.2 | 63.3 | 65.7 |
+| SPLIT_12 | 73.2 | 76.0 | 54.1 | 55.6 | 63.7 | 65.8 |
+
+- **Mark 1: in.** At 40M the split is +2.5 at the outside bots and +1.9 at the strangers, mean +2.2; at 25M +1.5 and +1.4. Above in all four, and both copies at 40M are above both controls in the mean. "More likely good than bad", not shown: 4.4 would be.
+- Shares as played at the end: practice 38, strong with its leftovers 48, the rest 14. About 6 bots were slipping at a time, which used 5% of the 10%.
+- Today's recipe for a flagship is now `--pool-split 0.35 0.4 0.15 0.1` in place of `--pool-keep 7 0.5`.
+- The league of 72 is not played here (mark 4, decides nothing).
 
 ## Speed 40 (2027-01-01): the learning step's memory in programs of our own on the PC's card, and half the card's memory for a flagship: any two flagships train at once there
 PC only. The laptop has had the same kind of program since Speed 31 and 8; of the rest it gets the smaller buffers.
@@ -7677,3 +7689,13 @@ PC only, and only trainings with `--unlike` (D312).
 
 **The same?** To rounding: what the older bots say is off by at most .00008, and the pay and all numbers in the log agree (`test_old_bots_listen_while_it_is_played`: real workers in two groups, rounds that end, bots of two kinds, pay for kills and for every moment).
 On the laptop the nets play on the processor and nothing of this applies there: the older bots still listen afterwards.
+
+## D316 (2027-01-01): Does a second flagship gain from more steps too?
+**Why:** L300_12 is +6.7 over its 40M at 100M (D306), but it is one run, and one run has 2.2 of luck. If length is real, the next flagship and the final bot should be long, which costs a night each. Row 216. The laptop is free.
+**Runs, plan `long100`** (laptop, both at once, about 5 hours): SAME3_11 and SPLIT_11 go on from their whole states at 40M to 100M, main three maps, the same 88 opponents, old router rule (`ALLEN_LOOSE = 0`, as L300_12). One with today's half for practice (the recipe of L300_12), one with the split.
+**Scored** at 70 and 100M as in D306. At 40M: 65.3 and 65.7.
+**Marks, before the runs.** G = the mean gain of the two over their own 40M, at 100M:
+1. G of 4.4 or more: length is real. The next flagship and the final bot are long ones, as far as L300_12 still climbs.
+2. G under 2.2: the climb of L300_12 by 100M was mostly its own luck; then 300M has to show itself by D306's marks alone.
+3. Between: it helps less than L300_12 looks.
+4. Split against half at 100M is one pair: shown, decides nothing.

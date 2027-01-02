@@ -1,0 +1,32 @@
+name  = "long100"
+where = "laptop"
+title = "Two more flagships, on to 100M steps"
+about = "Is it really the training time? Two finished flagships go on from 40M to 100M steps: one with half practice, one with the four groups."
+why   = "D316, row 216: L300_12 gained 6.7 by 100M, but it is one run. SAME3_11 and SPLIT_11 go on from their whole states, same maps, same 88 opponents"
+idea  = 216
+steps = 100_000_000
+test  = ["--pool", "--pool-keep", "--pool-split"]
+more  = "they go on from finished ones, whole state (RESUME)"
+cut   = false
+score = false                       # D316: strangers and outside bots at 70M and 100M
+
+[pool]
+league = 1
+without = ["flag3g", "G2_RB_few", "G2_RB_many"]   # the 88 of plan split
+
+[all]
+RESUME = 1                          # SAME3_11 and SPLIT_11 at 40M, from bfu-split
+ALLEN_LOOSE = 0                     # the router's rule they were trained with so far (D314 came later)
+ARENAS = "rooms,maze,enclosed"
+NAV  = 0                            # the navigator pays for the way
+args = "--arch 768 64 128 2 --lstm 384 --pool-live --dash-right --nav-pay 0.25 --shaping-anneal 0.05"
+
+[arms.LSAME]
+title = "Half for the practice bots, to 100M"
+seeds = [11]
+args  = "--pool-keep 7 0.5"
+
+[arms.LSPLIT]
+title = "Four groups, to 100M"
+seeds = [11]
+args  = "--pool-split 0.35 0.4 0.15 0.1"
