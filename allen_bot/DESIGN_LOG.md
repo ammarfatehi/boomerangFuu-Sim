@@ -7845,3 +7845,27 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 **2. Walls near a ray** (both machines, `allen_path.rs`, `Index`). Our maps have up to 636 lines and 626 corner circles, and every ray asked each of them: 17% of a worker's time on the laptop. Now four small tables per map say which can touch the box of the ray, a bit each. Gates that move are always asked; whoever looks as far as where broken pots are parked asks everybody. One ray: .6-1.1 -> .12-.44 us. `ALLEN_WALL_INDEX=0` switches it off.
 **What it brings**, one worker with 64 matches, new and old in turns beside running trainings: laptop, opponents mixed as in gen3lap (flag4x in place of L300_12): 23.2, 21.3 instead of 26.1, 27.4 ms a decision, 17% less. PC, a Gen 2 bot: the worker's own work without the nets (there the card does them) 17.3 instead of 19.5 ms, 11% less. A whole training was not timed yet.
 **Same play:** the fingerprint of whole rollouts is equal with the index on and off and for the build before, on both machines; on the laptop the new kernel's equals that of our plain loop (Accelerate's was another one by rounding). 108,000 rays on all ten maps, with gates moved, pots broken, from outside of the map and without end, meet what numpy says (test_fastpath.py); every kind of net and batch size gives the bits of the plain loop, also from several threads (test_fastnet.py).
+
+## D321 (2027-01-01): Saves of one bot share one bot's time in the league (row 230)
+**Allen**, to "Should I build the family rule now?": "ok". Before it: "there are other bots that would need the same type of treatment".
+**Why:** every net of the league had a bot's weight of its own. Gen 3 brings up to 20 versions a style, 300 in all, and three saves of L300_12 are to come. `strong()` counted only the newest version of a style as a strong bot already (D317); the older ones each had a full place in the rest.
+**Rule:** nets with the same `of` in league.toml are one family. Together they weigh what its members weigh on average, and inside it those we lose to most get more. The extra time for those we slip against is shared the same way. With `--pool-split` this goes for each of the four parts by itself: the newest version is a strong bot, the older ones together are one bot of the rest.
+**Use:** nothing to do in a plan. `bfu start` reads the families and passes `--pool-family`; without relatives in the pool there is no flag and the weights are those of before, to the bit. `bfu league stages` writes `of` by itself; by hand: `bfu league add L300_200=... --flagship --of L300 --at 200`.
+**Counted**, today's league with 300 Gen 3 versions (14 styles to 200M, one that ended at 10M) and three of L300, all beaten as often:
+| share of the time, % | all of Gen 3 | a style to 200M | a style that ended at 10M | L300 | flag4x |
+|---|---|---|---|---|---|
+| `--pool-keep 7 0.5`, before | 38.2 | 2.72 | .14 | .41 | .14 |
+| with families | 7.5 | .50 | .50 | .50 | .50 |
+| `--pool-split .35 .4 .15 .1`, before | 35.3 | 2.41 | 1.56 | 4.69 | 1.56 |
+| with families | 27.5 | 1.85 | 1.67 | 1.67 | 1.67 |
+
+**Not touched:** gen3pc and gen3lap name their opponents with fixed weights. No bot of today's league has an `of`, so nothing changes until Gen 3 or L300 goes in. flag_new, flag4x and flag4xb are within 5 points of each other (D296), so by that mark one bot, but three trainings: left as three until Allen says so.
+**Not tested:** whether a bot trained this way is better. It only keeps the shares as they were meant.
+
+## D322 (2027-01-01): The next flagship trains 20% of the time against the practice bots (row 231)
+**Allen:** "50% seems like a lot for these practice bots. I think 20% makes more sense", then, to the results below: "I think we should do 20%. I do not want to overfit on the tournament boss."
+**Recipe from now on:** `--pool-live --pool-split 0.2 0.55 0.15 0.1`. The 15 taken from the practice bots (35% since D305) go to the strong ones.
+**This is a decision, not a result.** What is known (D300, D305, 40M, two runs each, luck 2.2 a run): 25% against 50% was level in the mean (+1.2), better at the strangers (+3.6), worse at the tournament bots (-1.2); 35% against 50% +2.2, up in both. 20% was never trained, and nothing past 40M was looked at for a share under 35%.
+**Why it holds all the same:** what spoke for more practice time was mostly the score against the three tournament bots. They are the test. To choose the recipe by them is to fit to them, even if nobody trains against them.
+**What to watch:** bots that play unlike the league. With 25% Juker fell from 92 to 84 and Ammar from 87 to 82. The 10% for slipping is there for that. So the looks at the next flagship show Juker, d73 and the aimbot one by one.
+**Not touched:** what trains now, and gen3pc and gen3lap (practice bots: about an eighth, fixed weights).

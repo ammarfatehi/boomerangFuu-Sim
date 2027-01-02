@@ -91,7 +91,7 @@ def _worker(conn, kw: dict, seed: int) -> None:
             if spec.get("ticks"):  # a run that carries on
                 pool.avg_ticks, pool.n_timed = map(list, spec["ticks"])
             if spec.get("live"):
-                pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0), keep=spec.get("keep"), keep_as=spec.get("keep_as"), split=spec.get("split"), groups=spec.get("groups"))
+                pool.enable_live(spec.get("p_win"), window=spec.get("window", 200.0), keep=spec.get("keep"), keep_as=spec.get("keep_as"), split=spec.get("split"), groups=spec.get("groups"), family=spec.get("family"))
                 pool.slip = list(spec.get("slip") or pool.slip)
 
                 def _rec(idx: int, win: float, _d=deltas) -> None:  # parent owns the running win rates

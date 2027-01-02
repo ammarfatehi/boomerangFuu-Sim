@@ -217,7 +217,7 @@ class SnapshotPool:
         if len(self.nets) > self.max_size:
             self.nets.pop(1)  # keep the oldest as an anchor, drop the 2nd oldest
 
-    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None, keep_as=None, split=None, groups=None) -> None:
+    def enable_live(self, init_p: list[float] | None = None, window: float = 200.0, floor: float = 0.05, keep=None, keep_as=None, split=None, groups=None, family=None) -> None:
         """D66: sampling weights follow the learner's CURRENT win rate vs each pool net (updated every game)."""
         n = len(self.nets); self.keep = (int(keep[0]), float(keep[1])) if keep else None; self.keep_as = None if keep_as is None else np.asarray(keep_as, np.float64)
         assert self.keep_as is None or (self.keep and len(self.keep_as) == self.keep[0] and (self.keep_as > 0).all()), "--pool-keep-as: one weight for every one of the N"
@@ -233,6 +233,11 @@ class SnapshotPool:
             assert a >= 0 and b > 0 and a + b <= n, "--pool-groups: how many practice bots and how many strong ones the pool begins with"
             self.groups = [slice(0, a), slice(a, a + b), slice(a + b, n)]
             assert all(s == 0 or g.stop > g.start for s, g in zip(self.split, self.groups)), "--pool-split: a group without bots gets 0"
+        self.kin = None  # row 230: how many of its own family sit in the same part of the pool
+        if family:
+            assert len(family) == n, "--pool-family: one number for every one of the pool"
+            cuts = [0, *((g.stop for g in self.groups) if self.split is not None else ([self.keep[0], n] if self.keep else [n]))]
+            self.kin = np.concatenate([[float(list(part).count(x)) for x in part] for a, b in zip(cuts, cuts[1:]) for part in [family[a:b]]])
         self.carry_slip()
 
     SLIP_GAMES, SLIP_GAP, SLIP_FULL, SLIP_FROM = 50, 0.05, 0.3, 60  # D303, simulated: see there
@@ -281,11 +286,13 @@ class SnapshotPool:
             p = np.clip(p + [getattr(n, "gift", 0.0) for n in self.nets], 0.0, 1.0)
         exp = float(os.environ.get("ALLEN_PFSP_EXP", "2"))  # D76: 4 = sharper (AlphaStar-style hard PFSP)
         w = np.maximum(self.live_floor, (1.0 - p) ** exp)
+        if self.kin is not None:  # row 230: a family together weighs what its members weigh on average; inside it those we lose to most get more
+            w = w / self.kin
         if self.keep:  # D218: the first k members keep their share of the time together, however many bots join behind them
             k, s = self.keep; w = w if self.keep_as is None else np.concatenate([self.keep_as, w[k:]])  # D222: among themselves by fixed weights, however often we beat them
             w = np.concatenate([w[:k] * s / w[:k].sum(), w[k:] * (1 - s) / w[k:].sum()])
         if self.split:  # D303: every group its share, however many bots join one of them
-            e = np.asarray(self.slip, np.float64); used = self.split[3] * min(1.0, e.sum() / self.SLIP_FULL)
+            e = np.asarray(self.slip, np.float64) / (1.0 if self.kin is None else self.kin); used = self.split[3] * min(1.0, e.sum() / self.SLIP_FULL)
             share = [self.split[0], self.split[1] + self.split[3] - used, self.split[2]]
             w = np.concatenate([w[g] * s / w[g].sum() if g.stop > g.start else w[g] for g, s in zip(self.groups, share)])
             if used > 0:

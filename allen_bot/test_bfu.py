@@ -609,3 +609,18 @@ def test_a_run_goes_on_as_long_as_it_keeps_its_style(tmp_path, monkeypatch):
     assert [x[0] for x in new] == ["G3_A_20", "G3_A_30", "G3_B_10"] and new[2][1:] == ("~/src/bfu-x/stages/W_B_1_10M.pt", 'gen = 3, of = "G3_B", at = 10, box = "bounce many far open", ')
     s = L.with_line(L.LIST.read_text(encoding="utf-8"), "meta", f'G9_A_20 = {{ {new[0][2]}sum = "{"0" * 16}" }}\n')
     f = tmp_path / "l.toml"; f.write_text(s, encoding="utf-8"); assert set(L.read(f)) == set(L.read()) | {"G9_A_20"} and L.read(f)["G9_A_20"]["kind"] == "meta"
+
+
+def test_all_saves_of_one_bot_share_its_time_in_a_plan(tmp_path, monkeypatch):
+    """Row 230: what `bfu league stages` and `add --of` put in comes out as --pool-family, in the order of the pool"""
+    L = bfu._league(); f = tmp_path / "league.toml"; row = lambda n, more="": f'{n} = {{ {more}sum = "{"0" * 16}" }}\n'; at = lambda n: f"past:{L.AT}/{n}.pt"
+    f.write_text("[flagship]\n" + row("F") + row("L_100", 'of = "L", at = 100, ') + row("L_200", 'of = "L", at = 200, ') + "[meta]\n" + row("old", "gen = 2, ") + "".join(row(f"G3_A_{k}", f'gen = 3, of = "G3_A", at = {k}, ') for k in (10, 20, 30)) + row("G3_B_10", 'gen = 3, of = "G3_B", at = 10, '))
+    assert L.families([at("F"), "mickbot", at("G3_A_10"), at("L_100"), "past:laptop:~/.bfu/league/G3_A_30.pt", at("L_200"), "past:pc:~/else/G3_A_20.pt"], f) == [0, 1, 2, 3, 2, 3, 6]
+    assert L.families([at("F"), at("G3_A_10"), at("L_100")], f) == []  # no relatives: no flag, the run is the one of before
+    real = {n: getattr(L, n) for n in ("pool", "strong", "families")}; monkeypatch.setattr(L, "pool", lambda: real["pool"](f)); monkeypatch.setattr(L, "strong", lambda: real["strong"](f)); monkeypatch.setattr(L, "families", lambda p: real["families"](p, f))
+    d = dict(name="fam", where="pc", why="w", title="Families", about="Who gets how much time", steps=1_000_000, pool={"league": 1}, test=["--pool-keep", "--pool-split"], all={"args": "--pool-live"},
+             arms={"OLD": {"seeds": [1], "args": "--pool-keep 7 0.5"}, "NEW": {"seeds": [1], "args": "--pool-split 0.35 0.35 0.2 0.1"}})
+    for r in bfu.plan_of(d)["runs"].values():
+        i = r["args"].index("--pool-family"); ids = [int(x) for x in r["args"][i + 1:i + 1 + len(r["pool"])]]; who = {k.rsplit("/", 1)[-1][:-3]: x for k, x in zip(r["pool"], ids)}
+        assert len(ids) == len(r["pool"]) == 15 and len({who[f"G3_A_{k}"] for k in (10, 20, 30)}) == 1 and who["L_100"] == who["L_200"] and len(set(ids)) == 12
+    with pytest.raises(bfu.Bad): bfu.plan_of({**d, "arms": {"A": {"seeds": [1], "args": "--pool-keep 7 0.5 --pool-family 1 2"}}})
