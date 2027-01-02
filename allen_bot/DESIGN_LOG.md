@@ -7465,6 +7465,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 **Result (2027-01-02): number 1, length was a real limit.** X = (72.3 + 76.0) / 2 - 65.6 = 8.6, mark 5; both looks are up (+6.6 and +11.1 at 250 and 300M together).
 - **It climbs to about 200M and is level from there:** 74.1, 76.1, 72.3, 76.0 at 150, 200, 250 and 300M; neighbours differ by the luck of one net. So the next flagship gets 200M; the 100M after that bought nothing that shows.
 - D316 warns: two other bots gained 4.15 by 100M where this one had 6.7. A second run to 200M will not surely get +10.8.
+- **The league of 72** (12 rounds a pair, mean of the three saves, wins only, all six-map code of D298): 72.7 at 40M (SAME_12), 80.1 at 200M, 81.8 at 300M. Most of these 72 it trained against.
 - The opponents stood still. Whether a league that grows with it lifts the level above 76 is open.
 - Three saves are in the league as one bot: L300_100, L300_200 (the best look), L300_300 (D321, row 230).
 
