@@ -7605,3 +7605,30 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | - nobody takes it; it lies for; rounds won | 38%; 21 s; 50% | 48%; 25 s; 55% |
 - **What it can be worth** (ANALYSIS, rough: as if every lost race became a won one, and nothing else differed): 2 to 3.5 points.
 - **Proposed:** "my disc" becomes the nearest boomerang he may take, his own or nobody's on the ground. First without training on flag4x and flag3g (is it picked up more often?), then a training with two seeds an arm.
+
+
+## Speed 41 (2027-01-01): the PC's card starts on the opponents while the workers still prepare our own inputs, and work handed to it "meanwhile" really starts
+PC only: the laptop's workers run the nets themselves.
+**What took the time:** with two trainings side by side the PC uses 6 of its 16 threads. A worker is busy 33 to 40% of the time; the rest it waits for the card: 12.8 ms of every 35 ms decision of L300_12, and all of the learning. So faster Python or Rust in the workers would gain little there.
+**Two reasons:**
+1. Everything was asked at once. The opponents' inputs come first and their nets are most of the card's work (2.5 ms of 3.5 on a quiet card, 4.6 of 7.4 beside two trainings; ours .7, the auto router .9), but the card was told only when our inputs were there too, 7 ms later.
+2. Under Windows, WSL included, the driver collects commands and sends them off when somebody waits for a result. The critic's steps that the card was to do while the workers play were handed over in time and began when the next answer was asked for, in front of it. The first version of point 1 gained nothing for the same reason: the opponents' half, handed over 7 ms early, still took 8.4 ms when it was needed. One question to the driver (`graphed.go`: is it done?, without waiting) sends the work off: then .3 ms.
+**Now:** `env.step` lets the worker write down what the opponents see as soon as the matches have moved (`env.ask_foes`), and the card starts (`Card.begin`). Our half follows in a recording of its own. Each half has its own line on the card, so neither waits for the other group of workers or for the critic; ours goes first. The opponents' moves are drawn while the card works on ours. `go()` after every recorded learning step.
+
+| 2 workers with 64 matches each, L300_12's 88 opponents and nets, learning on, beside the two trainings; in turns | before | now |
+|---|---|---|
+| a decision | 31.6, 31.6 ms | 27.7, 28.9 ms |
+| wait for the opponents' half when our inputs are there | all of it | .3 ms |
+| an update of 2,048 decisions | 708, 704 ms | 639, 666 ms |
+| the card's memory | 2.23 GB | 2.13 GB |
+
+
+| a whole flagship as it trains (6 workers, 384 matches) beside L300_12 | before | now |
+|---|---|---|
+| a decision | 46.9 ms | 41.3 ms |
+| learning in an update | 344 ms | 298 ms |
+| an update, decisions/s | 1,094 ms, 5,618/s | 959 ms, 6,409/s (14% more) |
+| the card's memory | 3.26 GB | 3.21 GB |
+
+**The same?** Yes, to rounding as before. `test_the_same_rollouts`: 140 of 140 rollouts with real worker processes are those of the workers' own nets, to the last move. New: `test_begun_early_says_the_same`: two groups, begun early and answered in any order with other work in between, against question by question: every number and every memory the same bits. `ALLEN_CARD_EARLY=0`: both questions one right after the other.
+**For other code:** whoever hands the card something to do beside other work calls `graphed.go()` after it, or it starts when somebody waits.

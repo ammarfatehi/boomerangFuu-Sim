@@ -6,6 +6,8 @@ How: the workers write what the nets have to know into shared memory (`SnapshotP
 them with one recorded list of jobs (a CUDA graph). It reads the weights where the learning step changes them, so nothing is handed to the workers any more. Moves are
 drawn by the workers with the same dice as before. The card rounds in its own way, so a logit differs in the sixth digit (`test_cardplay.py`).
 Opponents' nets of one kind are answered together (`Together`): a league run has two dozen, and one after another they were the longest part of an update.
+A decision is two questions (Speed 41). The opponents' inputs are ready first, and their nets are most of the card's work: it starts on them (`Card.begin`) while the workers still prepare our own inputs.
+Each half has a line of its own on the card (a CUDA stream): neither waits for the other group's, nor for the critic's learning in between. ALLEN_CARD_EARLY=0: both questions one right after the other.
 Not with --overlap (then the card learns while the workers play), --rewind or an oracle actor. ALLEN_CARD_PLAY=0: the workers' own nets."""
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from allen_bot.graphed import go
 from allen_bot.menu import MENU_NVEC
 from allen_bot.policy import single
 
@@ -262,9 +265,16 @@ class Card:
         if self.spots:
             from allen_bot.autorouter import CardRouter
             self.router = CardRouter(self.dev)
-        self.graph = None
+        self.graph = self.foe_graph = None  # two recordings: our net, and the opponents' nets
+        self.begun = None  # the opponents' seats that asked and their rows: the card is at work on them
         lanes = int(os.environ.get("ALLEN_CARD_LANES", 8)) if self.dev.type == "cuda" and len(self.sets) > 1 else 0
         self.lanes = [torch.cuda.Stream(self.dev) for _ in range(min(len(self.sets), lanes))]
+        self.mine, self.theirs = torch.cuda.Stream(self.dev, priority=-1), torch.cuda.Stream(self.dev)  # the workers wait for ours: first in line
+
+    def after(self) -> None:
+        """What the trainer gave the card so far (learning, new weights) comes before the next answers"""
+        for s in (self.mine, self.theirs):
+            s.wait_stream(torch.cuda.default_stream(self.dev))
 
     def _send(self, a: np.ndarray, pin: torch.Tensor, to: torch.Tensor) -> None:
         """a -> to, on the card. `a` has to stay as it is until the card is done."""
@@ -279,20 +289,19 @@ class Card:
         """Rows of each opponent's net in the recording."""
         return {k: s.room for s in self.sets for k in s.keys}
 
-    def _pick(self) -> torch.Tensor:
-        """The auto router picks a place for every row that asked, and the way there goes into the inputs before the nets read them (as Navigator.put does in a worker)"""
+    def _pick(self, k: str) -> torch.Tensor:
+        """The auto router picks a place for every row that asked, and the way there goes into the inputs before the nets read them (as Navigator.put does in a worker). k: our spots or the opponents'"""
         from allen_bot.autorouter import READS
         from allen_bot.goals import GOAL_W
         from allen_bot.navigator import NAV_AT, NAV_W, lead
-        s = torch.cat([s for s, _, _ in self.spots.values()])
-        to = self.router.pick(torch.cat([x[:, :READS] for _, _, x in self.spots.values()]), s[:, :GOAL_W])
-        for x, t, s in zip((x for _, _, x in self.spots.values()), to.split([len(x) for _, _, x in self.spots.values()]), (s for s, _, _ in self.spots.values())):
-            nav = x[:, NAV_AT:NAV_AT + NAV_W]
-            nav.copy_(torch.where(s[:, -1:] > 0.5, lead(s, t), nav))
+        s, _, x = self.spots[k]
+        to, nav = self.router.pick(x[:, :READS], s[:, :GOAL_W]), x[:, NAV_AT:NAV_AT + NAV_W]
+        nav.copy_(torch.where(s[:, -1:] > 0.5, lead(s, to), nav))
         return to
 
-    def _foes(self):
-        """The opponents' nets, each kind in a lane of its own beside our net: they are small, and one after the other leaves most of the card idle (Speed 38). Returns a call that waits for them"""
+    def _foes(self) -> torch.Tensor:
+        """The opponents' nets, each kind in a lane of its own: they are small, and one after the other leaves most of the card idle (Speed 38)"""
+        to = self._pick("foe_spots") if "foe_spots" in self.spots else None
         at, out, main = 0, [], torch.cuda.current_stream(self.dev) if self.lanes else None
         for i, s in enumerate(self.sets):
             n = len(s.keys) * s.room
@@ -304,16 +313,13 @@ class Card:
             lane.wait_stream(main)
             with torch.cuda.stream(lane):
                 out.append(s.say(self.ox[who], who, self.new))
-
-        def done():
-            for lane in self.lanes:
-                main.wait_stream(lane)
-            return out
-        return done
+        for lane in self.lanes:
+            main.wait_stream(lane)
+        return torch.cat([o.float() for o in (*out, *([] if to is None else [to]))])
 
     def _say(self) -> torch.Tensor:
-        to = self._pick() if self.spots else None
-        foes = self._foes()
+        """Our net"""
+        to = self._pick("spots") if "spots" in self.spots else None
         if self.state is None:
             out = [torch.cat(self.p.actor_logits(self.x), -1).reshape(-1)]
         else:
@@ -321,37 +327,40 @@ class Card:
             lg, new = self.p.step(self.x, self.state.masked_fill(self.fresh[None, :, None], 0.0), self.e)
             self.state.copy_(new)
             out = [torch.cat(lg, -1).reshape(-1)]
-        out += foes()
-        if to is not None:
-            out.append(to)
-        return torch.cat([o.float() for o in out])
+        return torch.cat([o.float() for o in (*out, *([] if to is None else [to]))])
 
-    def _record(self) -> None:
-        """Again whenever an opponent needs more room. What the net remembers does not notice."""
-        n, at = max(1, sum(len(s.keys) * s.room for s in self.sets)), 0
+    def _tape(self, say, kept: list) -> tuple:
+        """A recording of say() -> (it, what it says, memory of the trainer for that). kept: what the nets remember, which does not notice"""
+        was = [m.clone() for m in kept]
+        for _ in range(2):
+            say()  # the first time libraries set themselves up
+        torch.cuda.synchronize()
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            out = say()
+        for m, w in zip(kept, was):
+            m.copy_(w)
+        torch.cuda.synchronize()  # it is played in another line
+        torch.cuda.empty_cache()  # the recording before this one: torch keeps its memory and can use it for nothing (Speed 38)
+        return g, out, torch.zeros(out.shape).pin_memory()
+
+    def _record_foes(self) -> None:
+        """Again whenever one of them needs more room"""
+        n, at = sum(len(s.keys) * s.room for s in self.sets), 0
         self.first = np.zeros(max(self.nets, default=0) + 1, np.int64)  # a net's first row
         for s in self.sets:
             for k in s.keys:
                 self.first[k] = at
                 at += s.room
-        self.graph = None
+        self.foe_graph = None
         self.whopin, self.who = torch.full((n,), self.seats).pin_memory(), torch.full((n,), self.seats, device=self.dev)
-        kept = [m for m in (self.state, *(s.mem for s in self.sets)) if m is not None]
-        was = [m.clone() for m in kept]
-        for _ in range(2):
-            self._say()  # the first time libraries set themselves up
-        torch.cuda.synchronize()
-        g = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g):
-            self.out = self._say()
-        for m, w in zip(kept, was):
-            m.copy_(w)
-        self.graph, self.back = g, torch.zeros(self.out.shape).pin_memory()
-        torch.cuda.empty_cache()  # the recording before this one: torch keeps its memory and can use it for nothing (Speed 38)
+        self.foe_graph, self.foe_out, self.foe_back = self._tape(self._foes, [s.mem for s in self.sets if s.mem is not None])
 
     @torch.no_grad()
-    def answer(self, obs: np.ndarray, fresh: np.ndarray) -> None:
-        """One decision: obs (agents, inputs), fresh (agents,) -> box["say"], box["opp"]"""
+    def begin(self) -> None:
+        """The opponents' half of a decision: the card starts on it, and nobody waits. The workers leave their half of the box alone until the answer is there"""
+        if not self.sets:
+            return
         b, short = self.box, False
         seat = np.flatnonzero(b["net"] >= 0)  # the seats that ask, net by net
         net = b["net"][seat].astype(np.int64)
@@ -362,37 +371,63 @@ class Card:
             most = int(rows[s.keys].max())
             if most > s.room:
                 s.room, short = -(-(most * 5 // 4) // ROOM) * ROOM, True
-        if short or self.graph is None:
-            self._record()
-        self._send(obs, self.pin, self.x)
-        self.freshpin.numpy()[:] = fresh
-        self.fresh.copy_(self.freshpin, non_blocking=True)
-        if self.sets:
-            row = self.first[net] + np.arange(len(net)) - (np.cumsum(rows) - rows)[net]
-            who = self.whopin.numpy()
-            who[:] = self.seats
-            who[row] = seat
+        if short or self.foe_graph is None:
+            self._record_foes()
+        row = self.first[net] + np.arange(len(net)) - (np.cumsum(rows) - rows)[net]
+        who = self.whopin.numpy()
+        who[:] = self.seats
+        who[row] = seat
+        self.newpin.numpy()[:] = b["new"]
+        with torch.cuda.stream(self.theirs):
             self.who.copy_(self.whopin, non_blocking=True)
             self._send(b["x"], self.opin, self.ox[:-1])
-            self.newpin.numpy()[:] = b["new"]
             self.new[:-1].copy_(self.newpin, non_blocking=True)
-        for k, (there, pin, _) in self.spots.items():
-            self._send(b[k], pin, there)
-        self.graph.replay()
-        self.back.copy_(self.out, non_blocking=True)
-        torch.cuda.synchronize()
-        out = self.back.numpy()
-        i, at = b["say"].size, 0
-        b["say"][:] = out[:i].reshape(b["say"].shape)
+            if "foe_spots" in self.spots:
+                self._send(b["foe_spots"], self.spots["foe_spots"][1], self.spots["foe_spots"][0])
+            self.foe_graph.replay()
+            self.foe_back.copy_(self.foe_out, non_blocking=True)
+            self.begun = seat, row, self.theirs.record_event()
+            go()
+
+    def _foes_said(self) -> None:
+        """Waits for what begin() started -> box["opp"]"""
+        (seat, row, there), self.begun = self.begun, None
+        there.synchronize()
+        b, out, i, at = self.box, self.foe_back.numpy(), 0, 0
         for s in self.sets:
             n = len(s.keys) * s.room
             mine = (row >= at) & (row < at + n)
             b["opp"][seat[mine], :s.w] = out[i:i + n * s.w].reshape(n, s.w)[row[mine] - at]
             at, i = at + n, i + n * s.w
-        for k in self.spots:
-            p = b[k.replace("spots", "pick")]
-            p[:] = out[i:i + len(p)]
-            i += len(p)
+        if "foe_spots" in self.spots:
+            b["foe_pick"][:] = out[i:i + len(b["foe_pick"])]
+
+    @torch.no_grad()
+    def answer(self, obs: np.ndarray, fresh: np.ndarray, ready=None) -> None:
+        """One decision: obs (agents, inputs), fresh (agents,) -> box["say"], box["opp"]. ready: called when box["opp"] is there, which is sooner"""
+        b = self.box
+        if self.begun is None:
+            self.begin()
+        if self.graph is None:
+            self.graph, self.out, self.back = self._tape(self._say, [] if self.state is None else [self.state])
+        self.freshpin.numpy()[:] = fresh
+        with torch.cuda.stream(self.mine):
+            self._send(obs, self.pin, self.x)
+            self.fresh.copy_(self.freshpin, non_blocking=True)
+            if "spots" in self.spots:
+                self._send(b["spots"], self.spots["spots"][1], self.spots["spots"][0])
+            self.graph.replay()
+            self.back.copy_(self.out, non_blocking=True)
+        there = self.mine.record_event()
+        if self.begun is not None:
+            self._foes_said()
+        if ready is not None:
+            ready()
+        there.synchronize()
+        out, i = self.back.numpy(), b["say"].size
+        b["say"][:] = out[:i].reshape(b["say"].shape)
+        if "spots" in self.spots:
+            b["pick"][:] = out[i:i + len(b["pick"])]
 
 
 class Cards:
@@ -437,9 +472,12 @@ class Cards:
             self.seen = empty(one.x.shape[1])
             if one.state is not None:
                 self.enc, self.said = empty(self.p.hidden_size), empty(one.box["say"].shape[1])
-        at, missing, whose = [0] * len(self.parts), [set(w) for _, w, _ in self.parts], {}
+        at, whose, two = [0] * len(self.parts), {}, bool(one.sets)  # two: the opponents' question comes by itself, before ours
+        missing = [{b"f": set(w) if two else set(), b"?": set(w)} for _, w, _ in self.parts]
         for g, (_, workers, _) in enumerate(self.parts):
             whose.update({conns[w]: (g, w) for w in workers})
+        for card, _, _ in self.parts:
+            card.after()
         room = True  # for one piece of other work after every answer: more would queue up before the next one
         while whose:
             ready = wait(list(whose), 0 if self.meanwhile and room else None)
@@ -449,23 +487,29 @@ class Cards:
                     self.meanwhile = None
                 continue
             for c in ready:
-                c.recv_bytes()  # its questions are there
                 g, w = whose[c]
-                missing[g].discard(w)
+                missing[g][c.recv_bytes()].discard(w)  # its question is there: what its opponents see (f), what we see (?)
             for g, (card, workers, mine) in enumerate(self.parts):
-                if missing[g] or at[g] == T:
+                if at[g] == T:
+                    continue
+                if two and card.begun is None and not missing[g][b"f"]:
+                    card.begin()
+                if missing[g][b"?"]:
                     continue
                 t, fresh = at[g], roll["fresh"][at[g], mine]
                 if t == 0 and card.state is not None:
                     roll["state"][:, mine] = card.state.masked_fill(torch.from_numpy(fresh).to(card.dev)[None, :, None], 0.0).cpu().numpy()
-                card.answer(roll["obs"][t, mine], fresh)
+                card.answer(roll["obs"][t, mine], fresh, (lambda: [conns[w].send_bytes(b"f") for w in workers]) if two else None)
                 room = True
-                at[g], missing[g] = t + 1, set(workers)
+                at[g], missing[g] = t + 1, {b"f": set(workers) if two else set(), b"?": set(workers)}
                 for w in workers:
                     if t + 1 == T:
                         del whose[conns[w]]  # what it says next is the end of its rollout
                     conns[w].send_bytes(b"!")
-                self.seen[t, mine] = card.x
-                if self.enc is not None:
-                    self.enc[t, mine] = card.e
-                    self.said[t, mine] = card.out[:card.box["say"].size].view(card.box["say"].shape)
+                with torch.cuda.stream(card.mine):
+                    self.seen[t, mine] = card.x
+                    if self.enc is not None:
+                        self.enc[t, mine] = card.e
+                        self.said[t, mine] = card.out[:card.box["say"].size].view(card.box["say"].shape)
+        for card, _, _ in self.parts:  # the trainer learns from those
+            torch.cuda.default_stream(one.dev).wait_stream(card.mine)

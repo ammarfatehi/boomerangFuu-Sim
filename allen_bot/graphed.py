@@ -26,6 +26,12 @@ def fused(params) -> dict:
     return {"fused": True} if kind in ("cuda", "mps") and os.environ.get("ALLEN_FUSED_ADAM", "1") != "0" else {}
 
 
+def go() -> None:
+    """The card starts now on what it was given. Under Windows, WSL included, the driver collects commands and sends them off when somebody waits for the result: work that was handed over
+    "meanwhile" began only when its time was up (Speed 41). Asking is enough, nobody waits here"""
+    torch.cuda.current_stream().query()
+
+
 def set_lr(opt: torch.optim.Optimizer, lr: float) -> None:
     for g in opt.param_groups:
         if isinstance(g["lr"], torch.Tensor):
@@ -80,6 +86,8 @@ class Later:
         if self.jobs:
             with torch.enable_grad():
                 self.losses.append(self.step(self.jobs.pop(0)))
+            if self.losses[-1].is_cuda:
+                go()
         return bool(self.jobs)
 
     def finish(self) -> dict[str, float]:
@@ -171,6 +179,7 @@ class Steps:
         for k, v in given.items():
             fixed[k].copy_(v)
         g.replay()
+        go()
         return out.clone()  # the next recording may use the same memory
 
     def critic(self, rows: torch.Tensor, size: int) -> torch.Tensor:
