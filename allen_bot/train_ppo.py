@@ -155,9 +155,11 @@ def ppo_update(
     b_logp_now: torch.Tensor | None = None,
     steps=None,
     later: bool = False,
+    explain: bool = True,
 ) -> dict[str, float]:
     """Run one PPO update strictly over alive (`b_masks == True`) rows. steps: graphed.Steps, the same steps replayed from recordings on the card.
-    later: the critic's steps are not taken but handed back under "later" (graphed.Later)."""
+    later: the critic's steps are not taken but handed back under "later" (graphed.Later).
+    explain: how much of the returns the critic foresees, for the log: it reads the whole rollout once more for that."""
     jobs: list = []
     active = b_masks.reshape(-1)
     live_rows = active.nonzero().reshape(-1)
@@ -367,6 +369,8 @@ def ppo_update(
         new_lr = cur_lr
 
     def critic_done(v_losses) -> dict[str, float]:
+        if not explain:
+            return {"v_loss": _mean(v_losses)}
         # Explained variance on active rows
         with torch.no_grad():
             pred_v = policy.get_value(obs_a, priv=priv_a) if steps is None else policy.get_value(steps.fix["obs"][live_rows], priv=steps.fix["priv"][live_rows])
@@ -375,7 +379,7 @@ def ppo_update(
         return {"v_loss": _mean(v_losses), "explained_variance": ev}
 
     if later:
-        critic = {"v_loss": 0.0, "explained_variance": 0.0, "later": Later(critic_step, jobs, critic_done)}
+        critic = {"v_loss": 0.0, "later": Later(critic_step, jobs, critic_done)}
     else:
         critic = critic_done(v_losses)
     return {
@@ -386,7 +390,7 @@ def ppo_update(
         "entropy": _mean(ent_losses),
         "approx_kl": mean_kl,
         "clipfrac": _mean(clipfracs),
-        "explained_variance": critic["explained_variance"],
+        **({"explained_variance": critic["explained_variance"]} if "explained_variance" in critic else {}),
         **({"later": critic["later"]} if later else {}),
         "lr": new_lr,
         "actor_epochs": float(actor_epochs_done),
@@ -1603,6 +1607,7 @@ def main() -> None:
                 b_logp_now=logp_now if args.overlap else None,
                 steps=steps,
                 later=put_off and (steps is not None or not graphs),
+                explain=update % 5 == 0 or update == 1,  # those are printed
                 goals=goal_in,
                 rated=(rated, args.rewind_coef) if rated is not None else None,
             )
