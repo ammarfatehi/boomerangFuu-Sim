@@ -382,7 +382,7 @@ def plan_of(d: dict) -> dict:
         from_ = [n for n, r in runs.items() if not r["env"].get("INIT")]
         if type(every) is not int or every % 1_000_000 or not 1_000_000 <= every <= d["steps"] or d["steps"] % every or at or d.get("stop_at") or d.get("score") is not False or from_:
             raise Bad("style_every = 10_000_000: whole millions, a whole number of them in steps, every arm with an INIT (whose style it keeps), score = false, and no stop_at or keep_best_at")
-        if odd := [k for k in d["arms"] if not re.fullmatch(r"(slash|direct|bounce|recall|return|map) (many|few) (close|far) (open|wall)", says[k].get("style", ""))]:
+        if odd := [k for k in d["arms"] if not re.fullmatch(r"(slash|direct|bounce|recall|return|map|squish) (many|few) (close|far) (open|wall)", says[k].get("style", ""))]:
             raise Bad(f'[arms.{odd[0]}] style = "bounce many far open": what it is paid for, which is looked at every {every:,} steps')
     test = d.get("test", [])
     if len(d["arms"]) > 1 and not test:

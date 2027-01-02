@@ -221,7 +221,7 @@ impl SimWorld {
     pub fn step(&mut self, raw_actions: &[[f32; 5]; NUM_PLAYERS]) {
         self.events.clear();
         self.tick_stats = [[0; TICK_STATS_DIM]; NUM_PLAYERS];
-        self.tick_extra = [[0; 7]; NUM_PLAYERS];
+        self.tick_extra = [[0; 8]; NUM_PLAYERS];
         for p in &mut self.players {
             p.clear_tick_counters();
         }
@@ -7275,6 +7275,7 @@ impl SimWorld {
         match cause {
             "water" | "cliff" | "out_of_bounds" | "squished" => {
                 self.tick_stats[victim_idx][STAT_HAZARD_DEATHS] += 1;
+                self.tick_extra[victim_idx][7] += (cause == "squished") as i32;
             }
             "sudden_death" => {
                 self.tick_stats[victim_idx][STAT_SD_DEATHS] += 1;

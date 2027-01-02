@@ -1,0 +1,36 @@
+name  = "squish"
+where = "pc"
+title = "Squisher: kills with Maze's moving walls"
+about = "Two practice bots get a big bonus for hitting a switch so that the moving wall squishes the enemy. Do they learn to do it on purpose?"
+metas = true
+why   = "D319, row 227 (Allen): a kill type of its own, with a huge bonus. Recipe of Gen 2 (D298), on Maze alone: the only map of the event where a wall moves"
+idea  = 227
+steps = 10_000_000
+test  = ["--init"]
+trial = 40_000
+cut   = false
+score = false
+
+[pool]                              # equal time each, as Gen 2
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+ARENAS = "maze"
+args = "--lr-max 0.001 --dash-right --bias box_squish_far_open=3 box_squish_close_open=3 --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.SQ_WS_pat]
+title = "Squisher, from the slasher that squishes most"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_WS_pat.pt"
+
+[arms.SQ_MFCW]
+title = "Squisher, from a map killer"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/MFCW.pt"

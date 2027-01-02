@@ -34,7 +34,7 @@ def test_a_net_with_places_of_its_own_gets_no_second_navigator(tmp_path):
 
 
 def test_an_old_net_is_taught_what_it_lacks_whatever_it_has(tmp_path):
-    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", nav="--nav-input", index="--map-input", route="--body-route")
+    keys = dict(map="--map-truth", clock="--dash-clock", seat="--seat-input", push="--push-input", edge="--edge-input", nav="--nav-input", index="--map-input", change="--change-input", route="--body-route")
     assert set(keys.values()) == set(S.INPUTS)
     for n in (0, 1, 2, len(keys)):
         for has in itertools.combinations(keys, n):
