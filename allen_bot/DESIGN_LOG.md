@@ -7573,6 +7573,30 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 **Plan `unlikekill`** (PC): coef .25 and .5, two seeds each, 10M. ANALYSIS: with .5 a bot could give up 20 points of wins for it at most, if all its kills were as unlike as can be.
 **Marks, before the runs:** 1 to 4 as above, against U0_1 and U0_2 (same settings, steps and opponents; to be checked in args.json).
 
+**Marks changed on the way** (18:10, K2_1 done and K2_2 at 43%, no test game played), after Allen asked "are we evaluating randomness the correct way? Are we just using KL for this?" KL is a hint only: it counts moments (95% of them walking) and only the kind of move, and the two 4x flagships, the same bot by results (D296), are .17 apart. So mark 1 is now the look-alike test of D296, for all six bots and not only for one that has passed the rest:
+1. **New?** All six play the whole league (84 bots, the main three maps, two runs). Results apart between an arm and U0 must be clearly more than between two copies of one recipe (U0_1 with U0_2, K2_1 with K2_2, K5_1 with K5_2): the mean of the four pairs 5 points or more above the mean of those three. Only then: is it 5 or more from every bot of the league? That needs the league's own table on these maps (the one of D296 is on six).
+2. and 3. as before. KL to the nearest of the 61 is written down, and decides nothing.
+- Not quite the same opponents: args.json has 91 for the K runs and 89 for U0 (two bots had joined the league). All else is equal except the pay.
+
+**Result of plan `unlikekill` (20:00): the pay for unlike kills does not bring unlike kills. Out in this form.** Main three maps; league = 84 bots, a draw half; 26,326 rounds with the nets of 10M, 13,462 with those of 8 and 9M.
+| | league, 8, 9 and 10M | results apart from U0_1, U0_2 | nats a kill, same four foes | KL to the nearest of 61 | kills by slash / direct throw | dashes a minute |
+|---|---|---|---|---|---|---|
+| U0_1, no pay | 63.4 | (8.3 from U0_2) | 4.2 | .075 | 47 / 20 | 24 |
+| U0_2, no pay | 67.1 | (8.3 from U0_1) | 4.9 | .091 | 12 / 56 | 23 |
+| K2_1, .25 | 58.0 | 10.4, 16.1 | 5.6 | .114 | 41 / 31 | 36 |
+| K2_2, .25 | 58.4 | 11.1, 14.0 | 4.8 | .140 | 37 / 30 | 36 |
+| K5_1, .5 | 62.0 | 10.1, 8.1 | 4.3 | .071 | 31 / 34 | 25 |
+| K5_2, .5 | 61.0 | 5.6, 3.6 | 5.0 | .124 | 36 / 28 | 34 |
+
+- **The pay itself moved nothing:** nats a kill 4.6 (U0), 5.2 (K2), 4.6 (K5), 108 to 167 kills a bot. In training the K bots got half the bonus from the start and no more at the end (8 nats then; other opponents, so not to be set against the 4 to 5 here).
+- **Mark 1, K5: no.** Mean 6.8 from U0, copies of one recipe 7.1 (8.3, 8.8, 4.1). **K2: passes the first half**, 12.9, +5.8 over the copies (90% 3.6 to 9.6, opponents drawn again; two seeds an arm are not in that). Without the difference in strength +3.3 (-.9 to 7.2): a part of it is only that K2 is weaker.
+- **Mark 2: K2 no** (-7.1 under U0, 5 allowed; 11 would be shown worse). K5 -3.8, inside.
+- **Mark 3: no new way to kill.** All six kill by slash and direct throw, from open ground; the two bots without pay differ more in that from each other than any paid one from them. K2_1, K2_2 and K5_2 dash half as often again.
+- Twice the pay gave less difference, not more. That speaks for luck and against the pay as the cause of K2's distance.
+- **No arm passes 1 to 3, so mark 4 (20M, the league) does not come.**
+- ANALYSIS, medium: the pay comes for what the bot does anyway. Half of the bonus falls to ordinary kills, so it is mostly more pay for any kill, and there is no slope from an ordinary kill to an odd one. The paper's distance is over the whole policy in games of a few decisions.
+- **Learned for the look-alike test (D296):** two copies of a meta bot of 10M lie 4 to 9 apart, flagships 4. So for meta bots "the same" can reach 9, and the line of 5 misses copies.
+
 ## D313 (2027-01-01): The laptop slows itself down when it is too hot: two flagships at half speed
 **Seen:** SAME3_11 and SAME3_12 (plan split) began at 2,900 steps/s each and came down to 1,650 in 25 minutes. Two nets of that size made 3,500 each there at 15:00 (long40: SAME_11 and STRONG_11).
 **Measured with powermetrics, laptop clock 17:44 to 17:46, lid closed:**
