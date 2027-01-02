@@ -99,6 +99,8 @@ def card(j: dict) -> str:
             if n == 1:
                 facts.append("trained, its last check is left" if j["runs"][0]["state"] == "last check" else f"at {steps(j['runs'][0]['step'])}")
         facts += [j["note"], "last seen before its machine went to sleep" if j.get("unseen") else ""]
+    elif state == "later":
+        right = f"after {esc(j['after'])}"
     elif state == "problem":
         right = "<span class=bad>Needs a fix</span>"
     else:
@@ -118,7 +120,7 @@ def card(j: dict) -> str:
     elif n == 1 and not inside:
         inside.append("<p>It has not begun yet.</p>")
     if n > 1:
-        say = dict(waits="waiting", trains="training", done="finished", cut="cut early, clearly worse", failed="failed", stopped="stopped")
+        say = dict(later="lined up", waits="waiting", trains="training", done="finished", cut="cut early, clearly worse", failed="failed", stopped="stopped")
         inside.append("<div class=x><table><tr><th>run</th><th></th><th>steps</th><th>speed</th><th>practice rounds won</th></tr>" + "".join(
             f"<tr><td>{esc(x['name'])}</td><td>{say.get(x['state'], x['state'])}</td><td>{steps(x['step']) if x['step'] else ''}</td><td>{f"{x['sps']:,}/s" if x.get('sps') else ''}</td><td>{'' if x['win'] is None else str(round(x['win'])) + '%'}</td></tr>" for x in j["runs"]) + "</table></div>")
     if j["why"] and j["why"] != j["about"]:
@@ -154,7 +156,8 @@ def page(S: dict) -> str:
         if h := isinstance(x, dict) and x.get("hot"):
             off = f"<p class=bad>Too hot: it slows itself down and everything here takes longer. {'Its lid is closed: please open it and' if h['shut'] else 'Please'} put it on something hard with air around it.</p>{off}"
         return (f"<div><h2>{name}</h2><div class=d>{till(end(r + w), 'Everything here is')}</div>{off}<h3>Running ({len(r)})</h3>{''.join(map(card, r)) or '<p class=d>Nothing is running.</p>'}"
-                f"<h3>Waiting in line ({len(w)})</h3>{''.join(map(card, w)) or '<p class=d>Nothing is waiting.</p>'}</div>")
+                f"<h3>Waiting in line ({len(w)})</h3>{''.join(map(card, w)) or '<p class=d>Nothing is waiting.</p>'}"
+                + (f"<h3>Starts later ({len(l)})</h3>{''.join(map(card, l))}" if (l := sorted((j for j in part('later') if j['machine'] == m), key=lambda j: j['at'])) else "") + "</div>")
     over = sorted(part("done"), key=lambda j: -j["at"])
     bad, done, wait4 = part("problem"), [j for j in over if j["verdict"]][:KEEP], [j for j in over if not j["verdict"]][:KEEP]
     short = lambda js, i, n, say: "".join(map(card, js[:n])) + (f"<details id={i}><summary class=t>{say} ({len(js) - n})</summary><div class=in>{''.join(map(card, js[n:]))}</div></details>" if len(js) > n else "")
