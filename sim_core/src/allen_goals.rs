@@ -122,6 +122,8 @@ struct Sizes {
     #[pyo3(item)]
     pickup: f32,
     #[pyo3(item)]
+    walked: bool, // of several discs the one with the shortest walk, not the nearest as the crow flies (D326)
+    #[pyo3(item)]
     take: f32, // from which "is it mine" on he may take a disc: his own is 1, one that is nobody's .5 (D314)
     #[pyo3(item)]
     half: f64,
@@ -147,6 +149,9 @@ impl AllenGoals {
     /// It knows Sizes.take
     #[classattr]
     const TAKES: bool = true;
+    /// It knows Sizes.walked
+    #[classattr]
+    const WALKED: bool = true;
 
     #[new]
     fn new(sizes: Sizes) -> PyResult<Self> {
@@ -221,7 +226,7 @@ impl AllenGoals {
             rows: vec![vec![]; self.maps.len()], me: vec![0.0; 2 * m], foe: vec![0.0; 2 * m], disc: vec![0.0; 2 * m], there: vec![false; m], toward: vec![0.0; 2 * m], c: vec![0; m], cell: vec![0; m], to: vec![0; m * G],
             ok: vec![false; m * G], p: vec![0.0; 2 * m * G], kind: vec![WALK; m * G], cost: vec![0.0; m * G], all: vec![0.0; m * G], jumps: vec![],
         };
-        let mut mine = vec![false; m];
+        let (mut mine, mut several) = (vec![false; m], vec![false; m]);
         for r in 0..m {
             let (f, w) = (&feat[r * fw..(r + 1) * fw], at2(wh, r));
             for x in 0..2 {
@@ -230,16 +235,19 @@ impl AllenGoals {
                 s.foe[2 * r + x] = s.me[2 * r + x] + s.toward[2 * r + x];
             }
             s.there[r] = f[self.s.opp + 4] > 0.5;
-            let mut best = (f32::NAN, [0.0; 2]);
+            let (mut best, mut many) = ((f32::NAN, [0.0; 2]), 0);
             for (k, q) in f[self.s.disc..].chunks_exact(self.s.wide).take(12).enumerate() {
                 let v = [q[0] * w[0], q[1] * w[1]];
-                let far = if (q[6] > 0.5) & (q[7] > self.s.take) { unsafe { hypotf(v[0], v[1]) } } else { 99.0 };
+                let may = (q[6] > 0.5) & (q[7] > self.s.take);
+                let far = if may { unsafe { hypotf(v[0], v[1]) } } else { 99.0 };
+                many += may as usize;
                 if k == 0 || far < best.0 {
                     best = (far, v);
                 }
             }
             (s.disc[2 * r], s.disc[2 * r + 1]) = (s.me[2 * r] + best.1[0], s.me[2 * r + 1] + best.1[1]);
             mine[r] = (best.0 < 90.0) & (f[6] < 0.5);
+            several[r] = mine[r] && many > 1 && self.s.walked;
             if ai[r] >= 0 {
                 s.rows.get_mut(ai[r] as usize).ok_or_else(|| wrong("look"))?.push(r);
             }
@@ -281,12 +289,34 @@ impl AllenGoals {
                 before.copy_from_slice(cool);
                 old.copy_from_slice(now);
                 // the places
-                let (me, foe, disc, c) = (at2(&s.me, r), at2(&s.foe, r), at2(&s.disc, r), c as usize);
+                let (me, foe, mut disc, c) = (at2(&s.me, r), at2(&s.foe, r), at2(&s.disc, r), c as usize);
                 let (mut known, mut free) = ([false; WINDOW], [false; WINDOW]);
                 let i = t.stand(&g, &w, r, c, me, &mut known, &mut free);
                 let his = t.cell(c, foe);
                 let own = &t.d[(c * n + i as usize) * n..][..n];
                 let sudden = side[5 * r + 4] > 0.5;
+                if several[r] {
+                    let (mut p, mut far, mut cell, mut left, mut some) = ([[0f32; 2]; 12], [0f32; 12], [0i64; 12], [0f32; 12], 0);
+                    for q in feat[r * fw + self.s.disc..(r + 1) * fw].chunks_exact(self.s.wide).take(12).filter(|q| (q[6] > 0.5) & (q[7] > self.s.take)) {
+                        let v = [q[0] * wh[2 * r], q[1] * wh[2 * r + 1]];
+                        (p[some], far[some]) = ([me[0] + v[0], me[1] + v[1]], unsafe { hypotf(v[0], v[1]) });
+                        cell[some] = t.meet(&g, &w, r, c, i as usize, p[some], self.s.meet);
+                        some += 1;
+                    }
+                    let mut k = 0;
+                    t.first(&g, &w, (way, kinds, back), r, c, i as usize, me, &cell[..some], &[true; 12][..some], &mut known, &mut free, &mut look, |_, _, v, _| {
+                        let z = at2(t.cells, cell[k] as usize);
+                        left[k] = v + unsafe { hypotf(p[k][0] - z[0], p[k][1] - z[1]) };
+                        k += 1;
+                    });
+                    let (mut walk, mut crow) = (f32::INFINITY, f32::INFINITY);
+                    for k in 0..some {
+                        if left[k] < walk || (left[k] == walk && far[k] < crow) {
+                            (walk, crow, disc) = (left[k], far[k], p[k]);
+                        }
+                    }
+                    (s.disc[2 * r], s.disc[2 * r + 1]) = (disc[0], disc[1]);
+                }
                 let mut to = [map.mid; G];
                 let mut ok = [false; G];
                 (to[ENEMY], ok[ENEMY], to[DISC], ok[DISC]) = (his, s.there[r], t.cell(c, disc), mine[r]);
@@ -462,7 +492,7 @@ impl AllenGoals {
                         taken = true;
                     }
                     let n = length(v2).max(1e-3);
-                    let gets = reach(&around.walls(all.map), me, [v2[0] / n, v2[1] / n], &self.s.steps, *self.s.steps.last().unwrap_or(&far));
+                    let gets = reach(&around.walls(&all), me, [v2[0] / n, v2[1] / n], &self.s.steps, *self.s.steps.last().unwrap_or(&far));
                     fit = ((gets - l) / far).max(-1.0).min(1.0);
                 }
                 o[FIT + k] = fit;

@@ -32,6 +32,7 @@ N_GOALS = len(GOALS)
 ENEMY, DISC, CENTER, COVER, SHOT, AWAY, AWAY_L, AWAY_R, LEVER, ZONE, SPOT = range(N_GOALS - 2)
 HOLD = 15; KEEP = float(np.log((N_GOALS - 1) * (HOLD - 1)))  # a net that knows nothing keeps a place for HOLD decisions (half a second) on average
 TAKE = 0.9 if os.environ.get("ALLEN_LOOSE") == "0" else 0.4  # D314 (Allen: "if we're currently unarmed, it should auto route us to the nearest boomerang on the ground"): "my disc" is the nearest one he may take. 1: his own; .5: knocked out of a hand, nobody's, whoever is there first has it (inputfix.py). 0.9, for comparing: only his own
+WALKED = os.environ.get("ALLEN_WALK_PICK") != "0"  # D326 (Allen: "Are we making sure to use the walking distance instead of direct distance?"): nearest = the shortest walk. 0: as the crow flies, as before: round a wall the other disc then became the nearer one, for ever in the worst case
 ONE_AWAY = bool(int(os.environ.get("ALLEN_ONE_AWAY", "0")))  # for comparing: only "away", in any direction
 assert GOAL_W == 4 * N_GOALS + N_GOALS + 2 + 3 + 2 + N_GOALS * DASH_FIT  # each place: there is one, which way (seen from the line to the enemy, like the moves), how far; the chosen one; there is none yet (or it is gone), how long he has been at it; its way and distance again; dash now (over water), slash now (a crate or a lever)
 CHOOSE = 5 * N_GOALS  # where "none yet" is
@@ -123,7 +124,7 @@ class Goals:
             from allen_bot.rustcore import core
             from allen_bot.ways import PICKUP, REACH as MEET
             from allen_bot.zonenav import BOX_MARGIN, FINAL_HALF
-            make = getattr(core(), "AllenGoals", None); c = np.ascontiguousarray; self.core = make is not None and make.WIDE == GOAL_W and hasattr(make, "TAKES") and make(dict(take=TAKE, opp=O, disc=D, wide=W, reach=REACH, meet=MEET, pickup=PICKUP, half=FINAL_HALF, margin=BOX_MARGIN, far=FAR, steps=ON_IT.tolist()))
+            make = getattr(core(), "AllenGoals", None); c = np.ascontiguousarray; self.core = make is not None and make.WIDE == GOAL_W and hasattr(make, "WALKED") and make(dict(take=TAKE, walked=WALKED, opp=O, disc=D, wide=W, reach=REACH, meet=MEET, pickup=PICKUP, half=FINAL_HALF, margin=BOX_MARGIN, far=FAR, steps=ON_IT.tolist()))
             for t, b in zip(self.t, self.box) if self.core else ():
                 f = t._rust(live)
                 if f is None:
@@ -167,8 +168,8 @@ class Goals:
         me = center + feat[:, :2] * wh * 0.5
         foe, there = me + feat[:, O:O + 2] * wh, feat[:, O + 4] > 0.5
         q = feat[:, D:D + 12 * W].reshape(M, 12, W); r = q[..., :2] * wh[:, None]
-        far = np.where((q[..., 6] > 0.5) & (q[..., 7] > TAKE), np.hypot(r[..., 0], r[..., 1]), 99.0); k = far.argmin(1)
-        disc = me + r[np.arange(M), k]; mine = (far.min(1) < 90) & (feat[:, 6] < 0.5)
+        may = (q[..., 6] > 0.5) & (q[..., 7] > TAKE); far = np.where(may, np.hypot(r[..., 0], r[..., 1]), 99.0); k = far.argmin(1)
+        disc = me + r[np.arange(M), k]; mine = (far.min(1) < 90) & (feat[:, 6] < 0.5); several = mine & (may.sum(1) > 1) & WALKED
         ok, dist, nxt = np.zeros((M, N_GOALS), bool), np.zeros((M, N_GOALS), np.float32), np.zeros((M, N_GOALS, 2), np.float32); at_ = np.zeros((M, N_GOALS, 2), np.float32)
         self.jump[:], self.lever[:], self.crate[:] = False, -1, False
         if self.body:
@@ -177,6 +178,12 @@ class Goals:
         for a in np.unique(ai[ai >= 0]):
             t = self.t[a]; m = np.nonzero(ai == a)[0]; c = self.gates.update(t, m, mw, sw, self.new); (i, lines) = t.stand(c, live, m, me[m]) if self.body else (t.cell(c, me[m]), None); f = t.cell(c, foe[m]); j = np.arange(len(m))
             own = t.D[c, i]; calm = there[m] & ~sudden[m]
+            if several[m].any():  # D326: of several the one with the shortest walk; no way to any: the nearest as the crow flies
+                walk, crow = np.full(len(m), np.inf, np.float32), np.full(len(m), np.inf, np.float32)
+                for x in range(12):
+                    k = np.nonzero(several[m] & may[m, x])[0]; p = (me[m[k]] + r[m[k], x]).astype(np.float32); z = t.meet(c[k], i[k], live, m[k], p, MEET) if self.body else t.cell(c[k], p); v = far[m[k], x]
+                    w = (t.walk(c[k], i[k], live, m[k], me[m[k]], z[:, None], tuple(l[k] for l in lines))[:, 0] if self.body else own[k, z]) + np.hypot(*(p - t.cells[z]).T); b = (w < walk[k]) | (w == walk[k]) & (v < crow[k])
+                    walk[k[b]], crow[k[b]], disc[m[k[b]]] = w[b], v[b], p[b]
             to = np.full((len(m), N_GOALS), t.mid); o = np.zeros((len(m), N_GOALS), bool)
             to[:, ENEMY], o[:, ENEMY] = f, there[m]
             to[:, DISC], o[:, DISC] = t.cell(c, disc[m]), mine[m]

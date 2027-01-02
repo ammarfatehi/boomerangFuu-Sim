@@ -164,17 +164,17 @@ pub(crate) struct Walls<'a> {
     pub(crate) ai: &'a [i64],
     pub(crate) exact: &'a [bool], // LiveMap.exact; empty = nobody
     pub(crate) map: &'a Fixed,
-    pub(crate) cut: bool, // a `Nearby`: s and c count what is there
+    pub(crate) cut: bool, // a `Nearby`: aabb and cir_box are those of the walls nearby only, `pick` says which lines and circles they belong to
+    pub(crate) cir_box: &'a [f32],
+    pub(crate) pick: [&'a [u32]; 2],
 }
 
-/// The walls of one row that a body can meet which stays inside a box, in their order: a cast looks at every wall it is given.
+/// The walls of one row that a body can meet which stays inside a box, in their order: a cast looks at every wall it is given. Only their boxes are copied and where they
+/// stand in the lists of the row (Speed 47): a cast reads the rest of the few whose box it touches.
 #[derive(Default)]
 pub(crate) struct Nearby {
-    seg: [Vec<f32>; 5], // a, dir, len, n, aabb
-    seg_inter: Vec<bool>,
-    cir_c: Vec<f32>,
-    cir_r: Vec<f32>,
-    cir_inter: Vec<bool>,
+    boxes: [Vec<f32>; 2], // lines, circles: x from, x to, y from, y to
+    pick: [Vec<u32>; 2],
     ai: [i64; 1],
     exact: [bool; 1],
 }
@@ -183,31 +183,25 @@ impl Nearby {
     /// Everything within `far` of p to each side. `far` has to cover the way, the body and the padding of a cast.
     pub(crate) fn take(&mut self, w: &Walls, row: usize, p: V2, far: f32) {
         let me = [p[0] - far, p[0] + far, p[1] - far, p[1] + far];
-        self.seg.iter_mut().for_each(|v| v.clear());
-        self.seg_inter.clear();
+        self.boxes.iter_mut().for_each(|v| v.clear());
+        self.pick.iter_mut().for_each(|v| v.clear());
+        let ([lines, circles], [which, whose]) = (&mut self.boxes, &mut self.pick);
         w.lines(row, me, |i| {
-            for (v, x) in self.seg.iter_mut().zip([&w.seg_a[2 * i..2 * i + 2], &w.seg_dir[2 * i..2 * i + 2], &w.seg_len[i..i + 1], &w.seg_n[2 * i..2 * i + 2], &w.aabb[4 * i..4 * i + 4]]) {
-                v.extend_from_slice(x);
-            }
-            self.seg_inter.push(w.seg_inter[i]);
+            lines.extend_from_slice(&w.aabb[4 * i..4 * i + 4]);
+            which.push(i as u32);
         });
-        (self.cir_c.clear(), self.cir_r.clear(), self.cir_inter.clear());
         w.circles(row, me, |i| {
-            self.cir_c.extend_from_slice(&w.cir_c[2 * i..2 * i + 2]);
-            self.cir_r.push(w.cir_r[i]);
-            self.cir_inter.push(w.cir_inter[i]);
+            let (x, y, r) = (w.cir_c[2 * i], w.cir_c[2 * i + 1], w.cir_r[i]);
+            circles.extend_from_slice(&[x - r, x + r, y - r, y + r]);
+            whose.push(i as u32);
         });
         self.ai[0] = w.ai[row];
         self.exact[0] = w.exact(row);
     }
 
-    /// One row, number 0.
-    pub(crate) fn walls<'a>(&'a self, map: &'a Fixed) -> Walls<'a> {
-        let [seg_a, seg_dir, seg_len, seg_n, aabb] = &self.seg;
-        Walls {
-            s: seg_len.len(), c: self.cir_r.len(), seg_a, seg_dir, seg_len, seg_n, seg_inter: &self.seg_inter, aabb, cir_c: &self.cir_c, cir_r: &self.cir_r, cir_inter: &self.cir_inter,
-            ai: &self.ai, exact: &self.exact, map, cut: true,
-        }
+    /// One row, number 0. w: the walls they were taken from
+    pub(crate) fn walls<'a>(&'a self, w: &Walls<'a>) -> Walls<'a> {
+        Walls { aabb: &self.boxes[0], cir_box: &self.boxes[1], pick: [&self.pick[0], &self.pick[1]], ai: &self.ai, exact: &self.exact, cut: true, ..*w }
     }
 }
 
@@ -339,17 +333,25 @@ impl Walls<'_> {
     /// How many lines and circles this row has, and the index of its map
     #[inline(always)]
     fn stock(&self, row: usize, me: [f32; 4]) -> ((usize, usize), Option<&Index>) {
-        if self.cut {
-            return ((self.s, self.c), None);
-        }
         let map = self.ai[row] as usize;
         let near = (me[0] > -FAR) & (me[1] < FAR) & (me[2] > -FAR) & (me[3] < FAR);
         (self.map.real.get(map).copied().unwrap_or((self.s, self.c)), self.map.index.get(map).filter(|_| near))
     }
 
+    /// Of a `Nearby`: the lines (0) or circles (1) whose box touches `me`, as they are counted in the whole lists
+    #[inline(always)]
+    fn nearby(&self, what: usize, boxes: &[f32], me: [f32; 4], mut each: impl FnMut(usize)) {
+        for (q, p) in boxes.chunks(4 * 64).zip(self.pick[what].chunks(64)) {
+            Bits(touching(q, me)).for_each(|j| each(p[j] as usize));
+        }
+    }
+
     /// Every line of this row whose box touches `me` (x from, x to, y from, y to), in their order
     #[inline(always)]
     fn lines(&self, row: usize, me: [f32; 4], mut each: impl FnMut(usize)) {
+        if self.cut {
+            return self.nearby(0, self.aabb, me, each);
+        }
         let (real, index) = self.stock(row, me);
         let b = row * self.s;
         if let Some(x) = index {
@@ -372,6 +374,9 @@ impl Walls<'_> {
     /// And every circle
     #[inline(always)]
     fn circles(&self, row: usize, me: [f32; 4], mut each: impl FnMut(usize)) {
+        if self.cut {
+            return self.nearby(1, self.cir_box, me, each);
+        }
         let (real, index) = self.stock(row, me);
         let b = row * self.c;
         let mut ask = |i: usize| {
@@ -1114,6 +1119,8 @@ macro_rules! allen_walls {
             exact: exact.as_slice()?,
             map: &$me.map,
             cut: false,
+            cir_box: &[],
+            pick: [&[]; 2],
         };
     };
 }

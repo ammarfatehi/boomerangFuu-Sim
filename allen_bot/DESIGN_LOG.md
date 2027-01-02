@@ -7975,6 +7975,41 @@ Found at 00:20: the check "training = real match" of SQ_EDGE_1_1 (D319) had held
 - `numbers_on` (the exam's `--maps`) takes maze~1 as maze too; before, the score after such a run would have stopped with an error.
 Checks of runs without "~" are as they were.
 
+## Speed 47 (2027-01-02): the dice, the walls around a player and the map picture
+For the rollout workers of both machines. Found with a sampler that also sees compiled code (py-spy --native): half of a PC worker's time is our own compiled code, the rest is many small pieces.
+**1. The dice** (`policy.draw`, `allen_draw` in `allen_net.rs`): 6% of a PC worker. torch draws one of the moves by rolling a die for every move of the table (log of each); now one die a row, with the same odds. The random numbers are others, as with another seed. `ALLEN_DRAW=0`: torch's dice, for comparing bit for bit.
+**2. The walls around a player** (`allen_path.rs`, `Nearby`), for the cliff, push, goal and way inputs: 14% of a PC worker. Each player's walls were copied out of nine arrays; now only their boxes and their numbers. Corner circles are asked four at a time, as the lines are since Speed 45.
+**3. The map picture** (`allen_feat.rs`, `grid`): where a column and a line of the picture lie is worked out once each, not for every cell. The cells seen through a portal's mouth (D318) are redone after that, for who stands before one.
+**4. Gates and crates** are asked of the simulator once in a step for our own inputs, not four times (`env._refresh_features`).
+**What it brings**, real calls of a worker, each repeated and its best time kept, old and new (ms a call): dice 0.40 -> 0.07 on the PC, 0.14 -> 0.03 on the laptop; cliff input 0.33 -> 0.20, 0.47 -> 0.26; push input 0.41 -> 0.27, 0.51 -> 0.28; map picture 0.23 -> 0.18, 0.24 -> 0.15. Together about 1 ms of a worker's decision on either machine, 6% (laptop, side by side: 44.1 -> 41.5 ms, one pair; whole workers on the busy PC were too noisy to tell). A whole training was not timed.
+**Same play:** with ALLEN_DRAW=0 the fingerprint of whole rollouts is the one of Speed 45. The new dice against the odds added up in double: the same move in all but at most 2 of 100,000 rows (a die on the last digit of a border); a table drawn a million times gives each move as often as it should, as torch's does (`test_draw.py`).
+**Dead end: one clerk for the opponents' nets of all workers on the laptop.** The workers handed their questions to a thread of the trainer, so that weights are read once for 24 rows and not four times for six. Right to the bit, but slower (play 1.28 instead of 1.08 s, 1.43 instead of 1.14 s): with two threads it was busy 90% of the play, answering 2.6 workers in 33 ms. Six workers' own units do more at once than two threads can.
+
+**`bfu test --on pc`** now looks at WSL's free memory first: a part that plays on the card has 1.4 GB, and three of them beside two trainings filled memory and swap at 23:07, WSL refused connections and the trainings fell to a quarter of their speed. Under 4.5 GB free it runs one at a time.
+
+## D326 (2027-01-02): Of several boomerangs the navigator leads to the one with the shortest walk
+**Allen:** "I'm wondering if we have some infinite loop case where it's like a convoluted direction to get to its nearest boomerang, and then whenever it decides to go, like whenever it starts heading to that direction, the other boomerang becomes closer, not in terms of walking distance, but in terms of like direct distance. Are we making sure to use the walking distance instead of direct distance?" Then, to "pick the boomerang by walking distance, before Gen 3 starts?": "Yes, change it".
+
+**It was so.** The way to a boomerang is the walk (D182, D272), but which one is "my disc" went by the straight line (`goals.py`, `allen_goals.rs`), anew at every decision. Since D314 there can be two: his own, and one that is nobody's.
+- How often (flag4x against PC_s55, SA_118, SK_118, main2; 411 rounds on the six maps): he is unarmed and may choose between two or more in 42% of the rounds, 10 to 12% of all decisions, and the router sends him there 88% of that time. The straight line named one that is more than 1 farther to walk in 1.9% of these decisions, on Maze alone in 3 to 6%.
+- And if that one is behind something no walk leads to, he was told there is no boomerang to go to at all.
+
+**Now** (`goals.WALKED`, numpy and Rust; `ALLEN_WALK_PICK=0` is the old way, for comparing): for each he may take, how far it is to walk from where he stands (`Routes.walk`, the same look from his own place that `first` has), and the shortest wins. With one to choose from nothing changes, to the bit. The enemy arrow went by the walk already (D61).
+- **The first version failed its test:** it counted from the middle of his cell. Two equally far ones stayed equally far for a few steps, the straight line decided between them, and 6 of 14,164 starts went on for ever, on Enclosed, Temple and Rooms, where the old way never did. Counted from where he stands, what is left of the chosen one shrinks by every step he takes.
+
+**Followed to the letter** (the real navigator in steps of .25, two boomerangs lying still, no levers or pots on the way):
+| | starts | never arrive, old | never arrive, new | led more than 2 further, old |
+|---|---|---|---|---|
+| Maze | 8,202 | 16 | 0 | 4% |
+| Rooms | 5,500 | 1 | 0 | 3% |
+| Square | 5,136 | 0 | 0 | 1% |
+| Enclosed, Temple, Pinball | 6,935 | 0 | 0 | 0% |
+
+With the ways through portals (D318, a trial merge with that branch) it matters more: of 1,944 starts on Maze 10 never arrived the old way (.5%) and 8.5% were led more than 2 further; the new way none.
+
+**In play, without training on it** (flag4x, the same four, the same seeds): won 86.3% of 1,774 rounds against 85.8% of 1,786 (six maps), 82.3% of 908 against 82.1% of 897 (Maze): no difference that could be told. Time without a boomerang the same (56.8 and 56.9%), and so is the time the router takes.
+**Checks:** `test_fastgoals.py`: numpy = Rust to the bit on seven maps, the pick against the walk to each alone in both, in any order; a start on Maze that went round for ever arrives.
+
 ## D327 (2027-01-02): Why the auto router flip-flops
 **Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 237)
 **What happened** (`probes/routed.py`: the recorded round fed to the bot again). Its boomerang lay 4 away from 5.4 s on, it was unarmed. Until 6.0 s the router went my disc, spot 2, away right, my disc, spot 2, away right, my disc; the bot walked to and fro and came 1 closer. At 6.5 s Allen slashed the boomerang away, 1.5 before the bot had it, and killed it unarmed.

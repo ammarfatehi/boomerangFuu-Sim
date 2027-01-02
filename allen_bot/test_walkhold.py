@@ -185,7 +185,7 @@ def test_rollouts_hold_walks_and_the_update_starts_where_they_were_played(monkey
         rep = Replay(p, T, 2 * T)
         ends, cut, on, stood = 0, 0, 0, 0
         seat, left, walk = np.arange(env.num_agents), np.zeros(env.num_agents, int), np.zeros(env.num_agents, int)
-        for _ in range(5):
+        for _ in range(8):  # 5 were too few for the counts below: with 5 of 8 seeds under 200
             roll, _ = env.rollout(p.actor_state_dict())
             f = {k: torch.from_numpy(np.array(roll[k][:T])) for k in ("obs", "priv", "act", "decided", "mask")}
             a, free, fresh = roll["act"][..., 0], roll["decided"], roll["fresh"]

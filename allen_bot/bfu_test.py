@@ -105,6 +105,15 @@ for f in files:
 jobs.sort(reverse=True)
 spent, single = {}, {}
 SEATS, turn, held, left = Path.home() / ".bfu_test_seats", threading.Lock(), [0], [len(jobs)]  # seats this run has, jobs of it that have none yet
+def room(files, procs):
+    """On the PC: how many parts at once fit into WSL's memory, and how many GB to ask for. A part that plays on the card has 1.4 GB: three of them beside two trainings filled
+    memory and swap on 2027-01-01, WSL took no more connections and the trainings fell to a quarter of their speed"""
+    try: free = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) / 1e6
+    except (OSError, AttributeError): return procs, 2.5
+    big = sum("cuda" in (Path("allen_bot") / f"{f.split('::')[0].split('/')[-1].removesuffix('.py')}.py").read_text(errors="ignore") for f in files if "::" not in f) or any("::" in f for f in files)
+    if not big: return procs, 2.5
+    n = max(1, min(procs, int((free - 1.5) / 1.5)))
+    return n, 1.5 * n
 def flag(h):
     import fcntl
     try: fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB); return True
@@ -169,9 +178,11 @@ def play(j):
             print(f"{time.time() - t0:4.0f} s  FAILED {', '.join(names)}\n" + "\n".join("        " + x for x in o.strip().splitlines()[-(400 if full else 45):]), flush=True)
 if sys.platform == "linux" and (Path.home() / ".bfu_queue").is_dir() and os.environ.get("ALLEN_QUEUE") != "off":  # Speed 14: on the PC one place in the line for all of them (conftest.py)
     from allen_bot import trainq
-    try: trainq.take("check", "tests", os.getpid(), total=1, gb=2.5)
+    procs, gb = room(files, procs)
+    try: trainq.take("check", "tests", os.getpid(), total=1, gb=gb)
     except TypeError: pass  # code from before
     os.environ["BFU_TESTS_IN_LINE"] = "1"
+procs = min(procs, room(files, procs)[0]) if "BFU_TESTS_IN_LINE" in os.environ else procs  # while it waited a training may have begun
 with ThreadPoolExecutor(procs) as P: list(P.map(one, jobs))
 if not expr and not any("::" in f for f in files):
     now = read(book)

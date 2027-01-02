@@ -212,7 +212,7 @@ impl AllenEdge {
             let t = if there[r] && dist > 1e-5 { div(g, dist.max(1e-5)) } else { [1.0, 0.0] };
             let a = w.ai[row] as usize;
             around.take(&w, row, m, DASH_BOX);
-            let w = around.walls(&path.map);
+            let w = around.walls(&w);
             for (k, c) in self.turn.iter().enumerate() {
                 let u = [t[0] * c[0] - t[1] * c[1], t[1] * c[0] + t[0] * c[1]];
                 let wet = self.dash(&w, 0, add(m, mul(mul(u, self.walk), DT)), u, &mut line);
@@ -245,7 +245,7 @@ pub fn allen_flights<'py>(
     for r in 0..q {
         let row = rows[r] as usize;
         around.take(&w, row, at2(mid, r), FLY_BOX);
-        let near = around.walls(&path.map);
+        let near = around.walls(&w);
         for k in (r * turns..(r + 1) * turns).chain(n + r * turns..n + (r + 1) * turns) {
             out[2 * k..2 * k + 2].copy_from_slice(&flight(&near, 0, w.map.floors[w.ai[row] as usize].is_some(), at2(mid, r), at2(u, k), at2(lo, r), at2(hi, r), border[r]));
         }
