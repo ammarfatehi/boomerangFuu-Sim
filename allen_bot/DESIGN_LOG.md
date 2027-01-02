@@ -7872,6 +7872,17 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 So they do use it at once, twelve times as often against each other. Against MickBot hardly: the portal is the shorter way there 14 to 18% of the time, and still they go 3 to 5 times in 1,900 rounds. Why was not looked at.
 - Seen by the way: MickBot went through the portal 739 times in 300 rounds against G1_RW_26 in the one run, 62 in the other. It looks like going to and fro; not looked at.
 
+**Mark 3, trained (Jan 2): can't tell, so it stays, as written before.** Plan `portal`, on the laptop, 5M from flag4x, the same 86 opponents, 240 rounds against each of eight judges on the three maps, each net with its own setting:
+| | rooms | maze | enclosed | all |
+|---|---|---|---|---|
+| WALL_1, WALL_2 (ways round the portal) | 70.5, 76.6 | 73.7, 74.7 | 77.3, 81.9 | 73.9, 77.7 |
+| DOOR_1, DOOR_2 (ways through it) | 74.1, 70.2 | 73.9, 73.6 | 75.5, 77.4 | 74.5, 73.7 |
+
+- DOOR - WALL: -1.7, luck ±8.9. Almost all of it comes from the two maps without a portal, where the arms are the same: on Maze it is -0.5.
+- Who uses it (`probes/portals.py` on Maze against flag3g, SK_119 and G1_RW_26, about 1,000 rounds an arm): DOOR goes through 23 times in 100 rounds, WALL 3 to 4. Won there 67 and 64% on average over the three: can be luck.
+- So the bots now go through the portal, at no cost that shows, but it wins no more against bots that hardly use it themselves. Whether it helps against a human, who goes through it more than once a round, is not measured.
+- DOOR was trained two hours after WALL, and in between the league got five new nets and other shares of time. `bfu start` would have given DOOR the new ones; it now gives a plan that goes on what its finished runs had (`bfu.as_it_was`).
+
 **Maps with several portal colours (row 236).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
 - The cell in front of a mouth was moved to the mouth, up to 1.5 away, while the tables went on counting 1 to it: he stopped in between or went to and fro. Now the cells stay, and the mouth is one more point he can walk to. Where a pair could not be reached all portals of that map were off; now only that pair is. Through several portals in a row is found too.
 - Same walkers, 40 trips a map, all there: teleportals (before 77% of 30), wheel and shrine (87%), maze_2 (70%), turn_teleportals, clouds, wide_canal, forest, river_crossing, maze. ring and city_parapet 95%: falls and one squish, not the portals.
