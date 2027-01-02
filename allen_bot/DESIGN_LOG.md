@@ -7765,3 +7765,17 @@ Laptop only, and only nets with more than 256 memory cells. What it does, how fa
 **What it brings:** two flagships at once 5,970 -> 6,560 decisions a second (10% more), the learning part of an update 1.0 -> .7 s.
 **Not the same numbers:** gradients are off by 1.4 to 3e-4 of their size. No bot has been trained from start to end with it and scored yet: the first ones that are should be looked at with that in mind.
 What trains already goes on as it was started. `ALLEN_LSTM_HALF=0` switches it off, for a run that has to match an older one.
+
+## D317 (2027-01-01): Gen 3, a trial of four against the flagship with 300M steps (row 224)
+**Allen**, to "Should the 4 Gen 3 bots start when the 300M run finishes?": "Ok" (Jan 1, in the main session).
+**Why:** L300_12 went from 65.3 at 40M to 74.1 at 150M (D306, one run). Gen 2 trained against flagships of 20M to 40M. If its bots are too weak for the long one, the league has little left to teach it. Against going on with everything: Gen 2 did not make flagship 3 stronger (D300). So four first.
+**Plan `gen3try`** (PC, after L300_12 has ended): the recipe of Gen 2 (D298), from the strongest Gen 2 bot of each weapon over the five nets none had met: G2_SMCO (slash, 48), G2_DMCO (straight, 53), G2_BMFO (bounce, 42), G2_CR_many (recall, 53). No map killer: two of four of Gen 2 went over to throwing. One copy each, 10M.
+- **Opponents:** only L300_12, each net the mean of three saves: half of the time at 300M, a quarter each at 250M and 200M.
+- **Not the same as Gen 2:** 10M steps instead of 5M, and the main three maps alone. So a gain may also come from the steps or the maps; the trial asks whether such bots are better partners, not why.
+- The router's old rule (`ALLEN_LOOSE=0`) in training and in all test games: L300_12 and Gen 2 trained with it.
+**Games:** each new bot (the mean of its saves at 8, 9 and 10M) and its Gen 2 parent, 480 rounds a pair on the main three maps, a draw half, against L300_12 at 300M, and against two strangers of nearly that strength that neither has met: LSAME_11 and LSPLIT_11 at 100M (D316). `bfu style` for the weapon.
+**Marks, before the runs:**
+1. **The rest of Gen 3 is worth training:** mean gain over the parents 8 or more against L300_12, 3 of 4 ahead there, **and** 4 or more in the mean against the two strangers, and 3 of 4 keep their weapon. The luck of the games alone is 1.6 for a mean of four; that of the training is not in it.
+2. **Gen 3 stops here:** under 3 against L300_12; or 3 and more there, but nothing (under 1) against the strangers: then they have learned one net by heart.
+3. Between: cannot tell. Allen hears it so, with the cost of a second copy.
+Also shown: how often the Gen 2 parents beat L300_12 at all. If that is near half, the long one has not outgrown them, and the reason above is wrong.
