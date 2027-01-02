@@ -68,6 +68,43 @@ def _field(ok: np.ndarray, target: np.ndarray, pen: np.ndarray | None = None, be
     return inner.copy()
 
 
+def _far(ok: np.ndarray, pen: np.ndarray, tmask: np.ndarray, doors: tuple = ()) -> np.ndarray:
+    """Walking distance from each cell to the cells `tmask`; doors: (the cell in front of a mouth, the one in front of the mouth he comes out of), or none"""
+    tgt = tmask & ok
+    if not tgt.any():  # no walkable target cell: nearest walkable cell to the target's middle
+        cells = np.argwhere(ok)
+        tc = np.argwhere(tmask)
+        if len(cells) and len(tc):
+            c = tc.mean(0)
+            k = cells[((cells - c) ** 2).sum(1).argmin()]
+            tgt = np.zeros_like(ok)
+            tgt[k[0], k[1]] = True
+    f = _field(ok, tgt, pen)
+    while doors:  # from the cell in front of a mouth it is as far as from the one in front of the other, and a step; again for each portal on the way
+        less = np.full_like(f, np.inf)
+        for at, to in doors:
+            less[at] = f[to] + np.float32(portals.STEP)
+        less = np.minimum(f, np.where(ok, less, np.inf)).astype(np.float32)
+        if np.array_equal(less, f):
+            break
+        f = _field(ok, tgt, pen, less)
+    return f
+
+
+def _block_fields(ok: np.ndarray, pen: np.ndarray, doors: tuple) -> tuple[list, np.ndarray]:
+    """-> the blocks somebody can stand in, and how far it is to each. A hundred fields, always the same for a map: kept on the disk in training, checks and tests (keep.py)"""
+    nx, ny = ok.shape
+    at, fs = [], []
+    for bi in range((nx + BLOCK - 1) // BLOCK):
+        for bj in range((ny + BLOCK - 1) // BLOCK):
+            tmask = np.zeros((nx, ny), bool)
+            tmask[bi * BLOCK:(bi + 1) * BLOCK, bj * BLOCK:(bj + 1) * BLOCK] = True
+            if (tmask & ok).any():
+                at.append((bi, bj))
+                fs.append(_far(ok, pen, tmask, doors))
+    return at, np.array(fs, np.float32).reshape(-1, nx, ny)
+
+
 def _mask(mi: dict, shape: dict) -> np.ndarray:
     """Cells a player can't stand in because of one shape (with the player radius margin)."""
     g, _, _ = walkable_grid({"bounds": mi["bounds"], "solid_walls": [shape]})
@@ -202,16 +239,19 @@ class ZoneNav:
         self.through = through
         gate_c, bits = self._state(a, None, None)
         cfg = self._cfg(a, gate_c, bits)
-        nx, ny = self.shape[a]
-        n = 0
-        for bi in range((nx + BLOCK - 1) // BLOCK):
-            for bj in range((ny + BLOCK - 1) // BLOCK):
-                tmask = np.zeros((nx, ny), bool)
-                tmask[bi * BLOCK:(bi + 1) * BLOCK, bj * BLOCK:(bj + 1) * BLOCK] = True
-                if (tmask & cfg[1]).any():
-                    self._field_for(cfg, ("blk", bi, bj), tmask)
-                    n += 1
-        return n
+        doors = self._doors(cfg)
+        at, fs = _block_fields(cfg[1], cfg[2], doors)
+        for (bi, bj), f in zip(at, fs):
+            self._put((cfg[0], ("blk", bi, bj), bool(doors)), f)
+        return len(at)
+
+    def _doors(self, cfg: tuple) -> tuple:
+        return tuple((tuple(map(int, at)), tuple(map(int, to))) for at, to in self.doors[cfg[0][0]]) if self.through else ()
+
+    def _put(self, key: tuple, f: np.ndarray) -> None:
+        self.cache[key] = f
+        if len(self.cache) > self.cache_size:
+            self.cache.popitem(last=False)
 
     def _state(self, a: int, pb_row, mw_row) -> tuple:
         bits = 0
@@ -227,37 +267,15 @@ class ZoneNav:
         return tuple(gc), bits
 
     def _field_for(self, cfg: tuple, tkey: tuple, tmask: np.ndarray) -> np.ndarray:
-        doors = self.doors[cfg[0][0]] if self.through else []
-        key = (cfg[0], tkey, bool(doors))
+        key = (cfg[0], tkey, bool(self.through and self.doors[cfg[0][0]]))
         f = self.cache.get(key)
         if f is not None:
             self.cache.move_to_end(key)
             return f
-        ok = cfg[1]
-        tgt = tmask & ok
-        if not tgt.any():  # no walkable target cell: nearest walkable cell to the target's middle
-            cells = np.argwhere(ok)
-            tc = np.argwhere(tmask)
-            if len(cells) and len(tc):
-                c = tc.mean(0)
-                k = cells[((cells - c) ** 2).sum(1).argmin()]
-                tgt = np.zeros_like(ok)
-                tgt[k[0], k[1]] = True
-        f = _field(ok, tgt, cfg[2])
-        while doors:  # from the cell in front of a mouth it is as far as from the one in front of the other, and a step; again for each portal on the way
-            less = np.full_like(f, np.inf)
-            for at, to in doors:
-                less[at] = f[to] + np.float32(portals.STEP)
-            less = np.minimum(f, np.where(ok, less, np.inf)).astype(np.float32)
-            if np.array_equal(less, f):
-                break
-            f = _field(ok, tgt, cfg[2], less)
-        self.cache[key] = f
-        if len(self.cache) > self.cache_size:
-            self.cache.popitem(last=False)
+        f = _far(cfg[1], cfg[2], tmask, self._doors(cfg))
+        self._put(key, f)
         return f
 
-    # ---- routing ----------------------------------------------------------------------------------------------
     def _cellij(self, a: int, p) -> tuple[int, int]:
         x0, y0 = self.org[a]
         nx, ny = self.shape[a]

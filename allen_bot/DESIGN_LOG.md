@@ -8105,3 +8105,17 @@ Row 237, Allen: "can we make sure that for maps that are moving, the autorouter 
 - **The first version lost there (turnstile 61 : 99, city_canals 29 : 51) though its walkers all got there.** Walkers obey to the letter, a net only roughly. So now: a dash only counts if it also lands 22.5 degrees off and a moment later; the straight line stays .25 inside the edge; the arrow to the enemy and the way to its own boomerang are ways on foot only, as they cannot say "dash here".
 - **Turnstile is still behind.** In all 16 falls looked at the router's place said "dash" and the net walked. ANALYSIS (likely): it learned on three maps where that mark is rare; that takes training on such maps, not another route.
 - Time: 4 to 12 ms a move of the processor on these maps, 33 ms is what there is.
+
+## Tests (2027-01-02): what they cost, and the route fields of a map worked out once per machine
+Where the computing of all tests goes (laptop, 1,684 tests, 2,735 s of computing; the clock shows more than twice that, as several sessions test at once): the match bot's decisions 27%, environments 21%, `zonenav._field` 6%, the largest single function of ours.
+
+- **`ZoneNav.warm`**: how far it is to each of a map's hundred blocks. Mick and the numpy match bot work it out at the start of a round on a map that is new to them, 30 to 270 ms a map, in every process. Now it is one function (`_block_fields`) that `keep.py` keeps on the disk like the other pictures of a map. The same on 158 maps (79, and each with its true ways), with and without the ways through portals, 19,474 fields: worked out 21 s, read .2 s. The match bot alone works it out as before and keeps nothing.
+- **`mick_pool._portals_of`** built a whole Mick and a whole Juker for every map with portals, fields and all, to read where the portals are: 2.9 s for a simulator with all maps, now 0. The same portals on all 79 maps.
+- `test_keep.py` also follows `portals.STEP` (a part of a module of ours); without `portals` in `SOURCES` it fails.
+
+**Gain: small.** Counted in instructions, old against new side by side: six heavy tests together 2,438 against 2,388 billion (-2%), test_fighters, where Mick plays in Python, -9%. No number as a speedup: trainings have little of it, and a new number has every waiting folder built again.
+
+**Why a run of all tests takes 10 to 20 minutes:** not one slow thing but the laptop being shared. The same test needs twice the seconds on its slow cores as on the fast ones, and three sessions tested at once. Compare code there by `/usr/bin/time -l` (instructions retired), not by seconds.
+
+**Measuring traps.** A thread that looks at `sys._current_frames()` gets its turn when numpy lets the interpreter go, so it says "numpy" far too often (the picture step 11%, in truth 1%). `SIGPROF` has no such leaning, but on the Mac a signal in the middle of a product on the matrix unit changes its last digits: 25 test files failed under it that pass without.
+**No gain:** one thread per test for the simulator (`RAYON_NUM_THREADS=1`): eight tests at once 55 and 67 s against 78, 51 and 79.
