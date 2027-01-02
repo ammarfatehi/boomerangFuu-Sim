@@ -126,3 +126,25 @@ def test_a_plan_deals_every_test_once_also_those_it_does_not_know(B, tmp_path):
         o = subprocess.run([sys.executable, "-m", "pytest", "-s", "-p", "no:cacheprovider", str(f)], cwd=B.ROOT, capture_output=True, text=True, env={**os.environ, "BFU_PART": f"{k}/3", "BFU_PLAN": str(plan), "PYTHONPATH": str(B.ROOT)}).stdout
         ran.append([int(x.split("RAN ")[1][0]) for x in o.splitlines() if "RAN " in x])
     assert sorted(sum(ran, [])) == list(range(9)) and {0, 1, 5} <= set(ran[2])
+
+
+def test_card_tests_on_the_pc_look_at_the_free_memory_first(tmp_path):
+    """Three of them beside two trainings filled WSL on 2027-01-01"""
+    s = T.RUNNER
+    s = s[s.index("def room("):]
+    code, here = s[:s.index("def flag(h)")], tmp_path / "allen_bot"
+    here.mkdir()
+    (here / "test_card.py").write_text("torch.cuda"); (here / "test_plain.py").write_text("x = 1")
+
+    def room(free, *files):
+        import re
+
+        class P:
+            def __init__(self, p): self.p = str(p)
+            def __truediv__(self, q): return P(f"{self.p}/{q}")
+            def read_text(self, **_): return f"MemAvailable: {int(free * 1e6)} kB" if "meminfo" in self.p else (tmp_path / self.p).read_text()
+        g = {"re": re, "Path": P}
+        exec(code, g)
+        return g["room"](list(files), 3)
+    assert [room(f, "test_card")[0] for f in (1.0, 2.8, 4.4, 5.3, 7.0, 11.0)] == [1, 1, 1, 2, 3, 3]
+    assert room(2.8, "test_card") == (1, 1.5) and room(2.8, "test_plain") == (3, 2.5) and room(2.8, "test_plain", "test_card") == (1, 1.5)
