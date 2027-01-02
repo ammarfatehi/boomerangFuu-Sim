@@ -76,6 +76,13 @@ def times(o, old):
     new = {}
     for s, f, t in re.findall(r"^([\d.]+)s (?:call|setup|teardown) +\S*?(test_\w+)\.py::(.+?) *$", o, re.M): new.setdefault(f, {}); new[f][t] = new[f].get(t, 0) + float(s)
     return {f: {t: old.get(f, {}).get(t, 0) if .6 < (old.get(f, {}).get(t, 0) or 1e9) / max(s, .01) < 1.6 else round(s, 2) for t, s in x.items()} for f, x in new.items()}
+def left_out(o):
+    """The tests pytest (-rs) skipped because this machine has no NVIDIA card -> {file: how many}. Whoever tests on the laptop has to know of them"""
+    import re
+    out = {}
+    for n, f, why in re.findall(r"^SKIPPED \[(\d+)\] \S*?(test_\w+)\.py:\d+: (.*)", o, re.M):
+        if re.search("CUDA|NVIDIA", why): out[f] = out.get(f, 0) + int(n)
+    return out
 '''
 
 RUNNER = PLAN + r'''
@@ -89,6 +96,7 @@ def read(p):
     except (OSError, ValueError): return {}
 took, each = read(book), read(ebook)
 share = Path(tempfile.mkdtemp(prefix="bfu_share_"))  # what the parts of a file work out for each other (testshare.py), and who plays what
+card = {}  # tests left out because they need the PC's card
 t0, lock, bad, slow, count = time.time(), threading.Lock(), [], [], {"passed": 0, "failed": 0, "skipped": 0, "error": 0}
 jobs = []
 for f in files:
@@ -142,7 +150,7 @@ def play(j):
     _, f, i, n = j
     t = time.time()
     env = dict(os.environ, PYTHONPATH=".", OMP_NUM_THREADS="1", BFU_PART=f"{i}/{n}", BFU_PLAN=str(share / f"{f.replace('/', '_')}.plan"), BFU_SHARE=str(share))
-    cmd = [sys.executable, "-W", "ignore", "-m", "pytest", "-p", "no:cacheprovider", "--durations=0", "--tb=short", f if "::" in f else f"allen_bot/{f}.py", *(["-k", expr] if expr else [])]
+    cmd = [sys.executable, "-W", "ignore", "-m", "pytest", "-p", "no:cacheprovider", "--durations=0", "--tb=short", "-rs", f if "::" in f else f"allen_bot/{f}.py", *(["-k", expr] if expr else [])]
     try:
         r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900); o, rc = r.stdout + r.stderr, r.returncode
     except subprocess.TimeoutExpired as e:
@@ -153,7 +161,8 @@ def play(j):
         for k, w in said: count[w] += int(k)
         for s, w in re.findall(r"([\d.]+)s (?:call|setup)\s+\S*?(test_\w+\.py::\S+)", o): slow.append((float(s), w))
         for g, x in times(o, each).items(): single.setdefault(g, {}).update(x)
-        o = re.sub(r"(?m)^[\d.]+s (?:call|setup|teardown) .*\n|^\(\d+ durations < .*\n|^=+ slowest durations =+\n", "", o)
+        for g, k in left_out(o).items(): card[g] = card.get(g, 0) + k
+        o = re.sub(r"(?m)^SKIPPED \[\d+\] .*\n|^[\d.]+s (?:call|setup|teardown) .*\n|^\(\d+ durations < .*\n|^=+ slowest durations =+\n", "", o)
         if rc not in (0, 5) and not (rc == 4 and "::" in f):  # 4: the older code has no such test
             names = re.findall(r"^(?:FAILED|ERROR) (\S+)", o, re.M) or [f"allen_bot/{f}.py"]
             bad.extend(names)
@@ -172,7 +181,7 @@ if single:
     for g, x in single.items(): now[g] = {**(now.get(g, {}) if expr or any("::" in f for f in files) else {}), **x}  # a whole file: tests that are gone go
     tmp = ebook.with_suffix(f".{os.getpid()}"); tmp.write_text(json.dumps(now)); tmp.replace(ebook)
 mine.unlink(missing_ok=True); shutil.rmtree(share, ignore_errors=True)
-print("RESULT " + json.dumps(dict(bad=bad, count=count, slow=sorted(slow, reverse=True)[:5], wall=round(time.time() - t0), work=round(sum(spent.values())))))
+print("RESULT " + json.dumps(dict(bad=bad, count=count, card=card, slow=sorted(slow, reverse=True)[:5], wall=round(time.time() - t0), work=round(sum(spent.values())))))
 '''
 
 
@@ -372,6 +381,8 @@ def main(a, B) -> int:
         c = r["count"]
         say(f"{c['passed']} passed" + (f", {c['skipped']} skipped" if c["skipped"] else "") + (f", {len(r['bad'])} FAILED" if r["bad"] else "") + f"; {r['wall']} s for {r['work']} s of tests"
             + (f"; slowest {r['slow'][0][1]} {r['slow'][0][0]:.0f} s" if r["slow"] and r["slow"][0][0] > 20 else ""))
+        if r.get("card"):
+            say(f"{sum(r['card'].values())} of the skipped need the PC's card and were NOT tested:  bfu test {' '.join(x.removeprefix('test_') for x in sorted(r['card']))} --on pc")
         if r["bad"]:  # is that this change, or was it so before?
             base, db = B.git("merge-base", "HEAD", TIP), alone(folder(B, base=True))
             bring(B, m, base, db)

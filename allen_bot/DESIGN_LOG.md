@@ -7395,6 +7395,18 @@ The outside bots are a test, so the shares are not tuned with them afterwards.
 **Do the old results hold on the three?** Yes: every test game was saved with its map (`bymap.py`). Outside bots / strangers on the main three: SAME 73.6, 75.0 / 51.8, 52.9 at 25M and 74.4, 73.9 / 57.6, 56.7 at 40M; STRONG 71.9, 72.8 / 54.0, 55.8 at 25M and 69.9 / 59.2 at 40M (one copy so far); F3G_2 71.4 / 50.2. The other three maps are within 2.4 of these, and the order is the same.
 `--shaping-anneal 0.05`: the critic's input stays at .1, as in the control (D306).
 
+**Result (19:08).** Main three maps, 480 rounds a pair, nets of the last three saves:
+| | outside bots, 25M | 40M | four strangers, 25M | 40M | mean, 25M | 40M |
+|---|---|---|---|---|---|---|
+| SAME3_11 | 73.1 | 75.0 | 51.1 | 55.6 | 62.1 | 65.3 |
+| SAME3_12 | 71.7 | 72.2 | 52.2 | 51.3 | 61.9 | 61.7 |
+| SPLIT_11 | 74.6 | 76.2 | 52.0 | 55.2 | 63.3 | 65.7 |
+| SPLIT_12 | 73.2 | 76.0 | 54.1 | 55.6 | 63.7 | 65.8 |
+
+- **Mark 1: in.** At 40M the split is +2.5 at the outside bots and +1.9 at the strangers, mean +2.2; at 25M +1.5 and +1.4. Above in all four, and both copies at 40M are above both controls in the mean. "More likely good than bad", not shown: 4.4 would be.
+- Shares as played at the end: practice 38, strong with its leftovers 48, the rest 14. About 6 bots were slipping at a time, which used 5% of the 10%.
+- Today's recipe for a flagship is now `--pool-split 0.35 0.4 0.15 0.1` in place of `--pool-keep 7 0.5`.
+- The league of 72 is not played here (mark 4, decides nothing).
 
 ## Speed 40 (2027-01-01): the learning step's memory in programs of our own on the PC's card, and half the card's memory for a flagship: any two flagships train at once there
 PC only. The laptop has had the same kind of program since Speed 31 and 8; of the rest it gets the smaller buffers.
@@ -7444,6 +7456,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | 60M | 77.4 | 89.4, 68.5, 74.2 | 56.8 | 67.1 | +1.8 |
 | 80M | 78.8 | 86.9, 71.0, 78.3 | 62.1 | 70.4 | +5.1 |
 | 100M | 81.5 | 92.3, 75.4, 76.7 | 62.5 | 72.0 | +6.7 |
+| 150M | 83.1 | 91.7, 74.4, 83.1 | 65.1 | 74.1 | +8.8 |
 
 60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
 80M: both looks are up, +4.5 and +5.7. The mark is judged at 250 and 300M, not here. What it cannot tell yet: how much comes from the length and how much from training on the main three maps alone; SAME3 of plan `split` shows that.
@@ -7701,3 +7714,34 @@ PC only, and only trainings with `--unlike` (D312).
 
 **The same?** To rounding: what the older bots say is off by at most .00008, and the pay and all numbers in the log agree (`test_old_bots_listen_while_it_is_played`: real workers in two groups, rounds that end, bots of two kinds, pay for kills and for every moment).
 On the laptop the nets play on the processor and nothing of this applies there: the older bots still listen afterwards.
+
+## D316 (2027-01-01): Does a second flagship gain from more steps too?
+**Why:** L300_12 is +6.7 over its 40M at 100M (D306), but it is one run, and one run has 2.2 of luck. If length is real, the next flagship and the final bot should be long, which costs a night each. Row 216. The laptop is free.
+**Runs, plan `long100`** (laptop, both at once, about 5 hours): SAME3_11 and SPLIT_11 go on from their whole states at 40M to 100M, main three maps, the same 88 opponents, old router rule (`ALLEN_LOOSE = 0`, as L300_12). One with today's half for practice (the recipe of L300_12), one with the split.
+**Scored** at 70 and 100M as in D306. At 40M: 65.3 and 65.7.
+**Marks, before the runs.** G = the mean gain of the two over their own 40M, at 100M:
+1. G of 4.4 or more: length is real. The next flagship and the final bot are long ones, as far as L300_12 still climbs.
+2. G under 2.2: the climb of L300_12 by 100M was mostly its own luck; then 300M has to show itself by D306's marks alone.
+3. Between: it helps less than L300_12 looks.
+4. Split against half at 100M is one pair: shown, decides nothing.
+
+## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (switched off)
+Laptop only, and switched off: `ALLEN_LSTM_HALF=1` turns it on. It changes the numbers learning works with, so making it the rule is Allen's call.
+**What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
+**What it does:** in the memory's big products the numbers are rounded to 16 bits first (about the fourth digit). Apple's matrix unit is two to four times as fast with those. Sums, cells, gates and weights stay at 32 bits, every column of the gradients is brought to its own scale first, and the programs are held against the plain sums once before they are used (otherwise the old way runs and says so).
+
+| big net (SAME3_11: 768, memory 384) on the laptop | 32 bits | 16 bits |
+|---|---|---|
+| a step of the actor, nothing else on the chip | 58.2 ms | 41.6 ms |
+| of it the memory, both ways | 44.2 ms | 27.6 ms |
+| learning of one update, alone, in turns: middle (best) | 580 (572) and 568 (562) ms | 430 (380) and 388 (378) ms |
+| two whole trainings at once, each twice in turns, beside an 8-process check: learning | 1.02 and .95 s | .69 and .72 s |
+| the same: decisions a second, both together | 5,916 and 6,032 | 6,438 and 6,684 (10% more) |
+
+One training alone was not timed as a whole: the laptop was needed.
+
+**How far off?** The memory's gradients by 1.4 to 3e-4 of their size, its outputs by 2e-5. Two batches of the same rollout differ by about 100%. cuDNN, which all trainings on the PC used until Speed 40, was off by 7e-4.
+**Does it lean to one side?** No sign of it: over 16 updates on the same three rollouts the KL of old and half are within 7% of each other, sometimes one higher and sometimes the other, except where the limit for a second pass over the data falls the other way; a start moved by one part in 10,000 makes the same limit fall the same way with the same KL. No whole training has been judged with it.
+**Not worth it / not the same:** a shorter look back (`--lstm-context 64` instead of 240: about a third less learning time) changes the memory's gradients by 12 to 18%, so it is another recipe. There are no rows, cells or inputs to leave out. The map pictures as programs of our own on the PC's card: right, but under 1% of an update.
+Also in here: how much the critic foresees (`explained_variance`) is worked out only for the updates whose line is printed, every fifth; the log file has it only there.
+Tests: `test_metal_lstm.py` (`test_sixteen_bits_*`).

@@ -8,7 +8,8 @@ what must go step by step (h -> gates -> h) is a program of its own: one job for
 cells) share a threadgroup, thread i does cell i of all of them, and a group stops when its longest sequence ends. The same sums as nn.LSTM (weights, gate order, gradients), in another order: other last digits.
 
 `run` is for one layer, one direction, batch-second, without dropout. `reference` does the same with plain torch, on any device, slowly: the tests compare both with nn.LSTM.
-ALLEN_METAL_LSTM=0: torch's own. ALLEN_LSTM_UNIT=0: without the matrix unit (`unit`)."""
+ALLEN_METAL_LSTM=0: torch's own. ALLEN_LSTM_UNIT=0: without the matrix unit (`unit`).
+ALLEN_LSTM_HALF=1: what goes into the products is rounded to 16 bits first (about the fourth digit), the sums and everything the cells keep stay at 32. The matrix unit is about three times as fast then."""
 from __future__ import annotations
 
 import os
@@ -18,6 +19,7 @@ import numpy as np
 import torch
 
 WIDEST = 512  # cells
+HALF = os.environ.get("ALLEN_LSTM_HALF", "0") == "1"
 
 
 def side(H: int) -> int:
@@ -311,8 +313,32 @@ BACKWARD {
 }
 #endif
 """
+# 16-bit numbers in the products: h and the gradient of the gates on their way to the other cells, the weights, and z as the product of the inputs left it, without the bias, which comes
+# by itself. (what it says at 32 bits, at 16)
+HALVES = (("threadgroup float held[S * H];\n  HEAD_\n  constexpr", "threadgroup half held[S * H];\n  HEAD_\n  constexpr"), ("threadgroup float d[S * H];", "threadgroup half d[S * H];"),
+          ("typedef tensor<threadgroup float, extents<int, H, S>, tensor_inline> Near;", "typedef tensor<threadgroup half, extents<int, H, S>, tensor_inline> Near;"),
+          ("typedef tensor<device float, extents<int, H, H>, tensor_inline> Weights;", "typedef tensor<device half, extents<int, H, H>, tensor_inline> Weights;"),
+          ("d[n * H + i] = g[k];", "d[n * H + i] = half(clamp(g[k], -6e4f, 6e4f));"), ("held[n * H + i] = first + n < N ? h0[(first + n) * H + i] : 0.0f;", "held[n * H + i] = half(first + n < N ? h0[(first + n) * H + i] : 0.0f);"),
+          ("held[n * H + i] = ahead(", "held[n * H + i] = (half)ahead("), ("device float* w [[buffer(1)]]", "device half* w [[buffer(1)]]"), ("s[n].x + t, i, z, gates", "s[n].x + t, i, z, b, gates"),
+          ("device const float* z [[buffer(0)]]", "device const half* z [[buffer(0)]]"), ("int row, int i, device const float* z,", "int row, int i, device const half* z, device const float* b,"),
+          ("constant long& count [[buffer(8)]], \\", "constant long& count [[buffer(8)]], device const float* b [[buffer(9)]], \\"),
+          ("device const float* zr = z + row * 4 * H + i;", "device const half* zr = z + row * 4 * H + i;\n  a += float4(b[i], b[H + i], b[2 * H + i], b[3 * H + i]);"))
+# The gradient of the gates (rows, W) for a 16-bit product: the largest number and the sum of every column, 64 rows at a time; then each column at its own scale
+COLUMNS = """
+#include <metal_stdlib>
+using namespace metal;
+kernel void look(device const float* d [[buffer(0)]], device float* to [[buffer(1)]], constant long2& s [[buffer(2)]], uint2 at [[thread_position_in_grid]]) {
+  const uint W = s.x, end = min(uint(s.y), (at.y + 1) * 64);
+  float top = 0.0f, sum = 0.0f;
+  for (uint r = at.y * 64; r < end; ++r) { const float v = d[r * W + at.x]; top = max(top, fabs(v)); sum += v; }
+  to[2 * at.y * W + at.x] = top; to[(2 * at.y + 1) * W + at.x] = sum;
+}
+kernel void shrink(device const float* d [[buffer(0)]], device const float* by [[buffer(1)]], device half* to [[buffer(2)]], constant long2& s [[buffer(3)]], uint2 at [[thread_position_in_grid]]) {
+  to[at.y * s.x + at.x] = half(d[at.y * s.x + at.x] * by[at.x]);
+}
+"""
 _lib: dict = {}  # cells -> the compiled programs
-_units: dict = {}  # cells -> (the programs with the matrix unit, threads of a group), or None
+_units: dict = {}  # cells, 16 bits? -> (the programs with the matrix unit, threads of a group, 16 bits?), or None
 
 
 def available(device, w: int) -> bool:
@@ -373,25 +399,29 @@ def _metal(H: int):
     return _lib[H]
 
 
-def unit(H: int):
+def unit(H: int, half: bool = False):
     """The programs with the matrix unit, if this chip and system have it and they say the same as those without: one of the sizes tried for them gave wrong numbers (2 x 32 threads, 128 cells),
-    so each is held against the plain programs once before it is used."""
-    if H not in _units:
-        _units[H] = None
+    so each is held against the plain programs once before it is used. half: with 16-bit numbers in the products; those exist for the big nets only."""
+    if (H, half) not in _units:
+        _units[H, half] = None
         if H % 16 == 0 and os.environ.get("ALLEN_LSTM_UNIT", "1") != "0":
-            local = 5 * 8 * H * 4 <= 32768
+            local = 5 * 8 * H * 4 <= 32768 and not half
             groups = 32 if local else 16
             try:
-                lib = torch.mps.compile_shader(UNIT.replace("CELLS", str(H)).replace("GROUPS", str(groups)).replace("LOCAL", str(int(local))))
+                text = UNIT
+                for a, b in HALVES if half else ():
+                    assert a in text, a
+                    text = text.replace(a, b)
+                lib = torch.mps.compile_shader(text.replace("CELLS", str(H)).replace("GROUPS", str(groups)).replace("LOCAL", str(int(local))))
                 if min(lib.lstm_forward.max_threads_per_threadgroup, lib.lstm_backward.max_threads_per_threadgroup) < 32 * groups:
                     raise RuntimeError("too few threads")
-                apart = _apart(H, (lib, 32 * groups))
-                if not apart <= 1e-5:
+                apart = _apart(H, (lib, 32 * groups, half))
+                if not apart <= (2e-3 if half else 1e-5):
                     raise RuntimeError(f"it is off by {apart:.1e}")
-                _units[H] = lib, 32 * groups
+                _units[H, half] = lib, 32 * groups, half
             except (RuntimeError, SyntaxError) as e:
-                print(f"LSTM of {H} without the matrix unit, slower: {str(e).strip().splitlines()[0][:200]}", file=sys.stderr, flush=True)
-    return _units[H]
+                print(f"LSTM of {H} without {'16 bits' if half else 'the matrix unit'}, slower: {str(e).strip().splitlines()[0][:200]}", file=sys.stderr, flush=True)
+    return _units[H, half]
 
 
 def _apart(H: int, lib) -> float:
@@ -407,11 +437,13 @@ def _apart(H: int, lib) -> float:
     return max(float((x[:n] - y[:n]).abs().max() / x[:n].abs().max()) for x, y in zip((*plain[0], plain[1]), (*ours[0], ours[1])))
 
 
-def _steps(lib, z, w, h0, c0, seq):
+def _steps(lib, z, w, h0, c0, seq, b=None):
+    """b: the bias, if it is not in z yet (16 bits)"""
     H, N = w.shape[1], len(seq)
-    gates, hs, cs = torch.empty_like(z), z.new_zeros(len(z), H), z.new_zeros(len(z), H)  # nobody reads the gates of rows that only fill up
-    lib, threads, wide = (*lib, 8) if lib else (_metal(H), H, side(H))
-    lib.lstm_forward(z, w, h0, c0, seq, gates, hs, cs, N, threads=(threads, -(-N // wide)), group_size=(threads, 1))
+    gates, hs, cs = torch.empty_like(z, dtype=w.dtype), w.new_zeros(len(z), H), w.new_zeros(len(z), H)  # nobody reads the gates of rows that only fill up
+    lib, threads, half, wide = (*lib, 8) if lib else (_metal(H), H, False, side(H))
+    more = (w.new_zeros(4 * H) if b is None else b,) if half else ()
+    lib.lstm_forward(z.half() if half else z, w.half() if half else w, h0, c0, seq, gates, hs, cs, N, *more, threads=(threads, -(-N // wide)), group_size=(threads, 1))
     return gates, hs, cs
 
 
@@ -419,23 +451,43 @@ def _steps_back(lib, dh, w, c0, seq, gates, cs):
     H, N = w.shape[1], len(seq)
     dz = torch.zeros_like(gates)
     w = w if lib else w.t().contiguous()
-    lib, threads, wide = (*lib, 8) if lib else (_metal(H), H, side(H))
+    lib, threads, half, wide = (*lib, 8) if lib else (_metal(H), H, False, side(H))
+    if half:  # brought to where 16 bits reach furthest: 1,000 down to 1e-7 and less; a gradient that grows on its way back stops at 60,000
+        far = 1e3 / dh.abs().amax().clamp_min(1e-30)
+        dh, w = dh * far, w.half()
     lib.lstm_backward(dh, w, c0, seq, gates, cs, dz, N, threads=(threads, -(-N // wide)), group_size=(threads, 1))
-    return dz
+    return dz.div_(far) if half else dz
 
 
-def _forward(z, w, h0, c0, seq, steps=None):
+def _half(w: torch.Tensor):
+    """The programs with 16-bit products, if they are wanted and there are any for this net"""
+    return unit(w.shape[1], True) if HALF and w.device.type == "mps" and w.shape[1] > 256 else None
+
+
+def _grads(dz: torch.Tensor, *by: torch.Tensor) -> list[torch.Tensor]:
+    """dz' @ x for every x, in 16 bits, and dz added up. Each gate of a cell at a scale of its own: some get a millionth of what others do, and Adam makes as much of theirs"""
+    if "columns" not in _lib:
+        _lib["columns"] = torch.mps.compile_shader(COLUMNS)
+    M, W = dz.shape
+    look, d = dz.new_empty(-(-M // 64), 2, W), torch.empty_like(dz, dtype=torch.float16)
+    _lib["columns"].look(dz, look, (W, M), threads=(W, len(look)))
+    far = .25 / look[:, 0].amax(0).clamp_min(1e-30)
+    _lib["columns"].shrink(dz, far, d, (W, M), threads=(W, M))
+    return [*((d.t() @ x).float().div_(far[:, None]) for x in by), look[:, 1].sum(0)]
+
+
+def _forward(z, w, h0, c0, seq, steps=None, b=None):
     if z.device.type == "cuda":
         from allen_bot import cuda_lstm
         return cuda_lstm.forward(z, w, h0, c0, seq, steps)
-    return _steps(unit(w.shape[1]), z, w.contiguous(), h0, c0, seq) if z.device.type == "mps" else _loop_forward(z, w, h0, c0, seq)
+    return _steps(_half(w) or unit(w.shape[1]), z, w.contiguous(), h0, c0, seq, b) if z.device.type == "mps" else _loop_forward(z, w, h0, c0, seq)
 
 
 def _backward(dh, w, c0, seq, gates, cs, steps=None):
     if dh.device.type == "cuda":
         from allen_bot import cuda_lstm
         return cuda_lstm.backward(dh, w, c0, seq, gates, cs, steps)
-    return _steps_back(unit(w.shape[1]), dh, w.contiguous(), c0, seq, gates, cs) if dh.device.type == "mps" else _loop_backward(dh, w, c0, seq, gates, cs)
+    return _steps_back(_half(w) or unit(w.shape[1]), dh, w.contiguous(), c0, seq, gates, cs) if dh.device.type == "mps" else _loop_backward(dh, w, c0, seq, gates, cs)
 
 
 class _Run(torch.autograd.Function):
@@ -443,8 +495,10 @@ class _Run(torch.autograd.Function):
     def forward(ctx, now, x, wi, wr, bi, br, h0, c0, seq, prev, at, steps):
         """x (M, inputs), h0 and c0 (N, H) in the order of seq, prev (M,): the row before each, or M + n where sequence n begins -> h (M, H).
         now (..., inputs), at (...): the rows of x that want a gradient, and which ones they are; only they get one. Most rows of learning are play of long ago that wants none."""
-        z = torch.addmm(bi + br, x, wi.t())
-        gates, h, c = _forward(z, wr, h0, c0, seq, steps)
+        b = bi + br if _half(wr) else None
+        x = x if b is None else x.half()
+        z = torch.addmm(bi + br, x, wi.t()) if b is None else x @ wi.half().t()
+        gates, h, c = _forward(z, wr, h0, c0, seq, steps, b)
         ctx.steps = steps
         ctx.save_for_backward(x, wi, wr, h0, c0, seq, prev, at, gates, h, c)
         return h
@@ -453,11 +507,12 @@ class _Run(torch.autograd.Function):
     def backward(ctx, dh):
         x, wi, wr, h0, c0, seq, prev, at, gates, h, c = ctx.saved_tensors
         dz = _backward(dh.contiguous(), wr, c0, seq, gates, c, ctx.steps)  # nought in the rows that only fill up
-        db = dz.sum(0)
         dx = None
         if ctx.needs_input_grad[0]:
             dx = dz @ wi if at is None else (dz[at.reshape(-1)] @ wi).reshape(*at.shape, -1)
-        return (dx, None, dz.t() @ x, dz.t() @ torch.cat([h, h0])[prev], db, db, None, None, None, None, None, None)
+        was = torch.cat([h, h0])
+        gi, gr, db = _grads(dz, x, was.half()[prev]) if x.dtype == torch.float16 else (dz.t() @ x, dz.t() @ was[prev], dz.sum(0))
+        return (dx, None, gi, gr, db, db, None, None, None, None, None, None)
 
 
 def run(lstm: torch.nn.LSTM, x: torch.Tensor, h0: torch.Tensor, c0: torch.Tensor, seq: torch.Tensor, prev: torch.Tensor, now: torch.Tensor | None = None,

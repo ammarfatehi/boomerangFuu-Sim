@@ -111,6 +111,13 @@ def test_parts_take_equally_long_and_leave_nothing_out(B):
     assert ns["times"](o.replace("  1.50", "1.50"), {"test_y": {"test_b": 11.}}) == {"test_x": {"test_a[1 2]": 2.0}, "test_y": {"test_b": 11.}} and ns["times"](o, {"test_y": {"test_b": 30.}})["test_y"] == {"test_b": 10.}
 
 
+def test_it_says_which_tests_need_the_pcs_card():
+    ns: dict = {}; exec(T.PLAN, ns)
+    o = ("SKIPPED [24] allen_bot/test_cardplay.py:88: needs CUDA\nSKIPPED [1] allen_bot\\test_cardplay.py:90: needs CUDA\nSKIPPED [2] allen_bot/test_cuda_lstm.py:9: an NVIDIA card\n"
+         "SKIPPED [3] allen_bot/test_d86.py:143: Apple GPU only\n==== 5 passed, 30 skipped in 1.2s ====\n")
+    assert ns["left_out"](o) == {"test_cardplay": 25, "test_cuda_lstm": 2} and ns["left_out"]("5 passed in 1s") == {}
+
+
 def test_a_plan_deals_every_test_once_also_those_it_does_not_know(B, tmp_path):
     import json
     f = B.ROOT / "allen_bot/test_many.py"; ran = []; plan = tmp_path / "x.plan"
