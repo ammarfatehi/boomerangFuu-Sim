@@ -83,12 +83,12 @@ def test_other_maps_are_as_they_were(monkeypatch, arena):
 
 
 SEVERAL = ("city_parapet", "clouds", "maze_2", "shrine", "teleportals", "wheel", "wide_canal")  # two or three colours
-ONE = ("forest", "ring", "river_crossing")  # not split, tracks, drift (floors that move) and turn_teleportals (its walls and portals turn): row 232
+ONE = ("forest", "ring", "river_crossing")  # not split, tracks, drift (floors that move) and turn_teleportals (its walls and portals turn): row 234
 
 
 @pytest.mark.parametrize("arena", SEVERAL + ONE)
 def test_every_portal_of_every_map(arena):
-    """Row 231, "there are some maps where there are multiple portal colors": every mouth leads where the routes think, in the real simulator; who follows the navigator takes each of them and gets there"""
+    """Row 233, "there are some maps where there are multiple portal colors": every mouth leads where the routes think, in the real simulator; who follows the navigator takes each of them and gets there"""
     from allen_bot.probes.follow import Map
     from allen_bot.ways import Ways
     m = Map(arena, pots=False); D = P.doors(m.mi); t = m.routes; W = t._ways; assert len(D) == len(m.mi["teleportals"]) == len(W.doors[0]) == len(t.doors) == (len(D) // 2) * 2, arena

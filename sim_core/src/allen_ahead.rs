@@ -1,4 +1,4 @@
-//! Row 232 (D320): where can he be when, on a map whose floors, walls, portals or tiles move (allen_bot/ahead.py). What moves is played ahead in layers of `DT`, and for each layer we keep the points he can be at:
+//! Row 234 (D320): where can he be when, on a map whose floors, walls, portals or tiles move (allen_bot/ahead.py). What moves is played ahead in layers of `DT`, and for each layer we keep the points he can be at:
 //! a point is the middle of a cell of the map, or a place on a raft that travels with it. He walks at most `STEP` in a layer, waits, rides, steps over where a raft is near enough, dashes over water and goes
 //! through portals. The first layer in which he is at a place is how long the way takes. Used only on maps where something moves by itself; the three maps we train on have only gates and keep their tables.
 
