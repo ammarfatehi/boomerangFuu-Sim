@@ -48,6 +48,20 @@ struct GridData {
     r_obj: Vec<usize>,
     off_n: Vec<[f32; 2]>,
     off_f: Vec<[f32; 2]>,
+    /// mapgrid.windows (D318) of each map: middle of the mouth, which way it looks, half its width, how far one is moved
+    win: Vec<Vec<[f32; 7]>>,
+}
+
+/// mapgrid.through: does the line from p to (x, y) go into this mouth?
+#[inline]
+fn through(w: &[f32; 7], p: [f32; 2], x: f32, y: f32) -> bool {
+    let a = (p[0] - w[0]) * w[2] + (p[1] - w[1]) * w[3];
+    let b = (x - w[0]) * w[2] + (y - w[1]) * w[3];
+    if !(a > 0.0 && b < 0.0) {
+        return false;
+    }
+    let t = a / (a - b);
+    ((p[1] + (y - p[1]) * t - w[1]) * w[2] - (p[0] + (x - p[0]) * t - w[0]) * w[3]).abs() <= w[4]
 }
 
 struct NavArena {
@@ -719,9 +733,15 @@ impl AllenFeat {
                 r_obj: r_obj.as_array().iter().map(|&x| x.max(0) as usize).collect(),
                 off_n: offsets(NEAR_N, 1.0),
                 off_f: offsets(FAR_N, 4.0),
+                win: vec![vec![]; n_a],
             },
             nav: Nav { ts, ..Default::default() },
         })
+    }
+
+    fn set_windows(&mut self, a: usize, win: Vec<[f32; 7]>) -> PyResult<()> {
+        *self.g.win.get_mut(a).ok_or_else(|| PyValueError::new_err("AllenFeat.set_windows: no such map"))? = win;
+        Ok(())
     }
 
     /// One call per arena, in arena order. `crates[k]` = cells blocked by crate k (None: does not block).
@@ -803,7 +823,11 @@ impl AllenFeat {
             let dst = &mut out[row * GRID_DIM..(row + 1) * GRID_DIM];
             for (base_o, offs, k_n, ch0) in [(0usize, &g.off_n, NEAR_K, 0usize), (N_CH * NEAR_K, &g.off_f, FAR_K, 2usize)] {
                 for (k, off) in offs.iter().enumerate() {
-                    let (x, y) = (px + off[0], pyy + off[1]);
+                    let (mut x, mut y) = (px + off[0], pyy + off[1]);
+                    if let Some(w) = g.win[a].iter().find(|w| through(w, [px, pyy], x, y)) {
+                        x += w[5];
+                        y += w[6];
+                    }
                     let ix = ((x - org[0]) * 2.0).floor() as i64;
                     let iy = ((y - org[1]) * 2.0).floor() as i64;
                     if ix >= 0 && iy >= 0 && ix < g.hw[a][1] && iy < g.hw[a][0] {
@@ -834,6 +858,12 @@ impl AllenFeat {
                     continue;
                 }
                 let ch = kind.min(2) as usize;
+                // where it is, unless a mouth shows something else there, and behind every mouth that shows it
+                let win = &g.win[a];
+                let here = std::iter::once((x, y)).filter(|&(x, y)| !win.iter().any(|w| through(w, [px, pyy], x, y)));
+                let there = win.iter().enumerate().map(|(i, w)| (i, x - w[5], y - w[6]))
+                    .filter(|&(i, x, y)| through(&win[i], [px, pyy], x, y) && !win[..i].iter().any(|v| through(v, [px, pyy], x, y))).map(|(_, x, y)| (x, y));
+                for (x, y) in here.chain(there) {
                 let (rx, ry) = (x - px, y - pyy);
                 for (base_o, n, inv, hn) in [(0usize, NEAR_N, 1.0f32, 7.5f32), (N_CH * NEAR_K, FAR_N, 0.25f32, 5.5f32)] {
                     let cx = (rx * inv + hn).floor();
@@ -848,6 +878,7 @@ impl AllenFeat {
                             dst[i] = 1.0;
                         }
                     }
+                }
                 }
             }
         }

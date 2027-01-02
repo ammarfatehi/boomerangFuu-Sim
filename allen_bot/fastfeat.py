@@ -54,6 +54,9 @@ def make(mapgrid, zonenav: ZoneNav | None = None):
         np.ascontiguousarray(mapgrid.half, np.float32), np.ascontiguousarray(mapgrid.q_off, np.int64),
         np.ascontiguousarray(mapgrid.r_xy, np.float32).reshape(-1, 2), np.ascontiguousarray(mapgrid.r_kind, np.int64),
         np.ascontiguousarray(mapgrid.r_obj, np.int64))
+    for a, w in enumerate(mapgrid.win):  # D318
+        if len(w):
+            made.set_windows(a, w.tolist())
     if zonenav is not None:
         for a in range(len(zonenav.ok)):
             xy = zonenav.cell_xy[a]
