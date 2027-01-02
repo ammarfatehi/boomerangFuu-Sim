@@ -111,6 +111,7 @@ def pool_env(fast_monkey, on, n=12, nets=(), **kw):
 
 
 def test_training_and_the_pool_in_rust_and_numpy(monkeypatch):
+    monkeypatch.setattr(T, "BEYOND", False)  # D318 changes more of the picture and has its own test
     new_sim(); torch.manual_seed(1); probe = pool_env(monkeypatch, True); arch = dict(obs_dim=probe.obs_dim, menu=True, rel=True, true=True, lstm=16)
     told, plain = AllenPolicy(map=True, **arch), AllenPolicy(**arch); sd = told.state_dict(); assert ckpt_has_map(sd) and arch_from_state_dict(sd)["map"] and not ckpt_has_map(plain.state_dict())
     envs = [pool_env(monkeypatch, True, nets=(told, plain), map_truth=True), pool_env(monkeypatch, False, nets=(told, plain), map_truth=True), pool_env(monkeypatch, True, nets=(told, plain))]

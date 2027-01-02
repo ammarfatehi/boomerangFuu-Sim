@@ -17,7 +17,7 @@ import numpy as np
 from allen_bot.aimbot import N_RAYS, RAY_DIRS, V2_RAY_OFF
 from allen_bot.features import MY_DASH_AT
 from allen_bot.livemap import LiveMap
-from allen_bot.mapgrid import CRACK, on_floor
+from allen_bot.mapgrid import BEYOND, CRACK, on_floor, through, windows
 
 F32 = np.float32
 RAYS = slice(V2_RAY_OFF, V2_RAY_OFF + 2 * N_RAYS)  # in the raw observation (M, 269): wall, water, wall, water ..
@@ -76,8 +76,8 @@ def floor_edges(mi: dict[str, Any]) -> np.ndarray:
 
 
 def floor_infos(infos: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The same maps with a note for MapGrid: what is not floor is a hazard, also outside the border; and its picture is where the map is."""
-    return [dict(mi, hazard_is_no_floor=fixed_floor(mi), centred=True) for mi in infos]
+    """The same maps with a note for MapGrid: what is not floor is a hazard, also outside the border; its picture is where the map is, and goes on behind a portal (D318)."""
+    return [dict(mi, hazard_is_no_floor=fixed_floor(mi), centred=True, beyond=BEYOND) for mi in infos]
 
 
 class MapTruth:
@@ -103,6 +103,7 @@ class MapTruth:
             from allen_bot.fastpath import attach
             attach(self.walls), attach(self.outer), attach(self.edge)
         self.rust = self._rust()
+        self.win = [windows(dict(mi, beyond=BEYOND)) for mi in infos]  # D318
 
     def _rust(self):
         """Speed 33: `rays` in Rust, where the three maps are"""
@@ -128,6 +129,29 @@ class MapTruth:
 
     def rays(self, ai: np.ndarray, raw: np.ndarray, mw: np.ndarray, pb: np.ndarray, on: np.ndarray | None = None) -> np.ndarray:
         """Map index (M,), raw obs (M, 269), gate centres (M, W, 2), broken pots (M, P), rows that count (M,) -> their rays (M, 32) as they should be; other rows as they are."""
+        return self._beyond(self._rays(ai, raw, mw, pb, on), ai, raw, mw, pb, on)
+
+    def _beyond(self, out, ai, raw, mw, pb, on) -> np.ndarray:
+        """D318: a wall ray that goes into a portal goes on where one comes out, as the map picture does. (Maze has no water, and so its water rays stay.)"""
+        for a in [a for a in np.unique(ai) if len(self.win[a])]:
+            m = np.nonzero((np.asarray(ai) == a) & (raw[:, RAYS].any(1) if on is None else on & raw[:, RAYS].any(1)))[0]
+            x, diag = raw[m, :2] * self.half[a] + self.mid[a], self.diag[a]
+            for w in self.win[a]:
+                into = -(DIRS @ w[2:4])
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    t = np.where(into > 1e-6, ((x - w[:2]) @ w[2:4])[:, None] / into, np.inf).astype(F32)  # (m, 16) as far as the mouth
+                near = np.nonzero((t > 0) & (t <= out[m, 0::2] * diag + 0.05))  # nothing stands before it
+                if not near[0].size:
+                    continue
+                j, k = near; end = x[j] + DIRS[k] * (t[j, k] + F32(1e-3))[:, None]; go = through(w, x[j, 0], x[j, 1], end[:, 0], end[:, 1])
+                if not go.any():
+                    continue
+                j, k, end = j[go], k[go], end[go] + w[5:7]; rest = np.maximum(diag - t[j, k], F32(1e-3))
+                hit, far, *_ = self.walls.sync(ai, mw, pb).cast(m[j], end[:, 0], end[:, 1], DIRS[k, 0], DIRS[k, 1], rest, 0.0)
+                out[m[j], 2 * k] = np.clip((t[j, k] + np.where(hit, far, rest)) / diag, 0.0, 1.0)
+        return out
+
+    def _rays(self, ai, raw, mw, pb, on) -> np.ndarray:
         if self.rust is not None:
             c = np.ascontiguousarray
             return self.rust.rays(c(ai, np.int64), c(raw, F32), RAYS.start, c(mw, F32), c(pb, F32), None if on is None else c(on, bool))
