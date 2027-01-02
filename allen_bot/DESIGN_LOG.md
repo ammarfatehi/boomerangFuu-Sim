@@ -8010,7 +8010,7 @@ With the ways through portals (D318, a trial merge with that branch) it matters 
 **In play, without training on it** (flag4x, the same four, the same seeds): won 86.3% of 1,774 rounds against 85.8% of 1,786 (six maps), 82.3% of 908 against 82.1% of 897 (Maze): no difference that could be told. Time without a boomerang the same (56.8 and 56.9%), and so is the time the router takes.
 **Checks:** `test_fastgoals.py`: numpy = Rust to the bit on seven maps, the pick against the walk to each alone in both, in any order; a start on Maze that went round for ever arrives.
 
-## D327 (2027-01-02): Why the auto router flip-flops
+## D328 (2027-01-02): Why the auto router flip-flops
 **Allen**, on a round against L300_200 (Maze, 03:16, round 8): "yes, figure out why it flip-flops, and we need to figure out what the fuck is wrong with it." (row 237)
 **What happened** (`probes/routed.py`: the recorded round fed to the bot again). Its boomerang lay 4 away from 5.4 s on, it was unarmed. Until 6.0 s the router went my disc, spot 2, away right, my disc, spot 2, away right, my disc; the bot walked to and fro and came 1 closer. At 6.5 s Allen slashed the boomerang away, 1.5 before the bot had it, and killed it unarmed.
 **Why.** 30 times a second the router rates all places anew, without a memory of what it thought before, and stays with the old one only if no other is rated .026 better. In this round:

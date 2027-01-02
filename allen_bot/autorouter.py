@@ -21,9 +21,9 @@ from allen_bot.recall import REC_W
 FILE = Path(__file__).with_name("auto_router.npz")
 READS = TOTAL_FEAT_DIM_PATH + REC_W
 LIES = 9  # of a boomerang's numbers: it is on the ground
-STICK = float(os.environ.get("ALLEN_STICK", KEEP / 200))  # D187, D327: a place has to be rated this much better (.026) than the one he walks to, or he stays with that
+STICK = float(os.environ.get("ALLEN_STICK", KEEP / 200))  # D187, D328: a place has to be rated this much better (.026) than the one he walks to, or he stays with that
 SHARP = KEEP / STICK
-FETCH = os.environ.get("ALLEN_FETCH", "")  # D327 (Allen, row 223: "if we're currently unarmed, it should auto route us to the nearest boomerang on the ground [...] And if there's no boomerangs on the ground, then it should just route us to the enemy instead"). lying: unarmed and one he may take lies there: that one, no second thoughts. rule: and the enemy whenever none lies there. "": the ratings decide
+FETCH = os.environ.get("ALLEN_FETCH", "")  # D328 (Allen, row 223: "if we're currently unarmed, it should auto route us to the nearest boomerang on the ground [...] And if there's no boomerangs on the ground, then it should just route us to the enemy instead"). lying: unarmed and one he may take lies there: that one, no second thoughts. rule: and the enemy whenever none lies there. "": the ratings decide
 
 
 def settle(v, seen, places, xp):
