@@ -7457,6 +7457,7 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 | 80M | 78.8 | 86.9, 71.0, 78.3 | 62.1 | 70.4 | +5.1 |
 | 100M | 81.5 | 92.3, 75.4, 76.7 | 62.5 | 72.0 | +6.7 |
 | 150M | 83.1 | 91.7, 74.4, 83.1 | 65.1 | 74.1 | +8.8 |
+| 200M | 84.9 | 91.7, 80.0, 82.9 | 67.3 | 76.1 | +10.8 |
 
 60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
 80M: both looks are up, +4.5 and +5.7. The mark is judged at 250 and 300M, not here. What it cannot tell yet: how much comes from the length and how much from training on the main three maps alone; SAME3 of plan `split` shows that.
