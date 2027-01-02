@@ -112,3 +112,28 @@ def test_the_arrow_never_leads_over_the_edge():
             assert all(dry(me + (g - me) * t) for g in go for t in (.25, .5, .75, 1)), (me, go)
             assert all(abs(f / 7.5 - r[0]) < 10 for f, r in zip(far, quick) if np.isfinite(r[0]))
     assert told > 7  # there are such places
+
+
+MOVING = "big_raft,circle_maze,city_canals,city_docks,city_frogger,city_tramlines,drift,falling,four_cogs,island_pair,raft_crusher,raft_pair,raft_switches,raft_switches_2,roller_sweep,spin,split,tracks,trap,trap_maze_2,turn_teleportals,turnstile,maze_2,moving,maze".split(",")
+
+
+@pytest.mark.parametrize("arena", MOVING)
+def test_a_new_round_is_like_the_first(arena):
+    """Nothing that moved stays where the last round left it: the walls on a raft that waits for a switch did (big_raft, circle_maze, raft_pair, raft_switches_2), and who walked there ran into nothing"""
+    from bfu_sim.env import BoomerangFuEnv
+    used, new = (BoomerangFuEnv(arena_id=arena, active_players=2, powerups_enabled=False) for _ in range(2)); mi = used.get_map_info(); still = np.zeros((6, 5), np.float32); rng = np.random.default_rng(1)
+    for n, sw in enumerate((mi.get("switches") or [])[:4] or [None]):
+        used.reset(seed=n); s = used._sim
+        for side in ((1, 0), (-1, 0), (0, 1), (0, -1)) if sw else ():  # somebody slashes at the switch
+            if s.done: break
+            s.debug_set_player_kinematics(0, sw["x"] - side[0], sw["y"] - side[1], 0., 0., 0., 1); a = still.copy(); a[0, :2] = side; s.step(a); a[0, 4] = 1; s.step(a)
+        for _ in range(40): s.step(still)  # a round that ends while it is on its way
+        used.reset(seed=77); new.reset(seed=77); w = [W for W in mi["solid_walls"] if not W.get("is_oob")]; at = [(v["cx"], v["cy"]) if "cx" in v else (np.mean([c["x"] for c in v["vertices"]]), np.mean([c["y"] for c in v["vertices"]])) for v in w]
+        for f in mi["moving_floors"]: at += [(f["x"] + d, f["y"] + e) for d in (-3, 0, 3) for e in (-3, 0, 3)]
+        for t in range(240):
+            a = still.copy(); a[:2, :2] = rng.normal(size=(2, 2))
+            for k in range(2):
+                if t % 12 == 0: q = np.array(at[rng.integers(len(at))]) + rng.normal(size=2) * 1.5; [e._sim.debug_set_player_kinematics(k, float(q[0]), float(q[1]), 0., 0., 0., 1) for e in (used, new)]
+            for e in (used, new): e._sim.step(a)
+            A, B = ([[e._sim.get_player_state(k)[c] for c in ("x", "y", "alive")] for k in range(2)] for e in (used, new)); assert A == B, (arena, n, t, A, B)
+            if used._sim.done: break
