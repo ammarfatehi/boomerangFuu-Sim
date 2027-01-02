@@ -41,6 +41,11 @@ def start(out: Path, at: int, updates: int = 14, **env):
                             env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parent.parent), "ALLEN_ARENAS": "rooms,maze", "ALLEN_RUST_BOTS": "1", "ALLEN_HANG_S": "4", "HANG_AT": str(at * U), **env})
 
 
+def patience() -> float:
+    """1 on a machine with room, up to 4 on a busy one: with 39 programs on the laptop's 12 cores a healthy training took over 3 s for an update, and was called hung"""
+    return min(4.0, max(1.0, 1.5 * os.getloadavg()[0] / os.cpu_count()))
+
+
 def steps(out: Path) -> list[int]:
     return [json.loads(x)["step"] for x in open(out / "metrics.jsonl")]
 
@@ -67,21 +72,23 @@ def test_before_the_first_save_it_begins_again(tmp_path):
 
 @unix
 def test_it_gives_up_when_it_hangs_at_the_same_place_again_and_again(tmp_path):
-    p = start(tmp_path / "A", 6, HANG="1", HANG_ALWAYS="1", ALLEN_HANG_S="2")
-    assert p.wait(170) == 70
+    slow = patience()
+    p = start(tmp_path / "A", 6, HANG="1", HANG_ALWAYS="1", ALLEN_HANG_S=str(round(2 * slow)))
+    assert p.wait(170 * slow) == 70
     said = [x for x in (tmp_path / "A/hung.txt").read_text().splitlines() if "HUNG at" in x]
     assert len(said) == 4 and said[-1].endswith("It ends. (4. time there)")
 
 
 @unix
 def test_halted_is_not_hung(tmp_path):
-    p = start(tmp_path / "A", 10 ** 6, updates=400, ALLEN_HANG_S="3")
-    end = time.time() + 90
+    slow = patience()
+    p = start(tmp_path / "A", 10 ** 6, updates=400, ALLEN_HANG_S=str(round(3 * slow)))
+    end = time.time() + 90 * slow
     while not (tmp_path / "A/metrics.jsonl").exists() or not (tmp_path / "A/metrics.jsonl").read_text():
         assert time.time() < end and p.poll() is None
         time.sleep(.1)
     os.kill(p.pid, signal.SIGSTOP)
-    time.sleep(6)
+    time.sleep(6 * slow)
     n = len(steps(tmp_path / "A"))
     os.kill(p.pid, signal.SIGCONT)
     while len(steps(tmp_path / "A")) < n + 3:
