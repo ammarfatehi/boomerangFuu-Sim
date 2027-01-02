@@ -30,6 +30,14 @@ def read(f: Path = LIST) -> dict[str, dict]:
     return out
 
 
+def shares(kind: str, f: Path = LIST) -> list[str]:
+    """[shares.flagship] or [shares.meta] of league.toml as --pool-split wants it: practice, strong, rest, slipping. The one place that says who gets how much of the time"""
+    x = tomllib.loads(f.read_text(encoding="utf-8")).get("shares", {}).get(kind, {}); names = ("practice", "strong", "rest", "slipping")
+    if sorted(x) != sorted(names) or not all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in x.values()) or abs(sum(x.values()) - 1) > 1e-6:
+        raise ValueError(f"{f.name}: [shares.{kind}] needs {', '.join(names)}, together 1")
+    return [f"{x[n]:g}" for n in names]
+
+
 def pool(f: Path = LIST) -> dict[str, float]:
     """what [pool] league = 1 stands for, besides the practice bots"""
     return {f"past:{AT}/{n}.pt": 1 for n in read(f)}

@@ -15,7 +15,7 @@ league = 1                          # before the start: the file of styles has t
 [all]
 NAV  = 0                            # the navigator pays for the way
 ARENAS = "rooms,maze,enclosed"
-args = "--arch 768 64 128 2 --lstm 384 --opp-style /Users/alljiang/src/d324rec/codes.npz --style-heads 4 --pool-live --pool-split 0.35 0.4 0.15 0.1 --dash-right --nav-pay 0.25 --shaping-anneal 0.12"   # the last: done at 24M, as in a run of 40M
+args = "--arch 768 64 128 2 --lstm 384 --opp-style /Users/alljiang/src/d324rec/codes.npz --style-heads 4 --dash-right --nav-pay 0.25 --shaping-anneal 0.12"   # the last: done at 24M, as in a run of 40M
 
 [arms.ST200]
 seeds = [1, 2, 3]

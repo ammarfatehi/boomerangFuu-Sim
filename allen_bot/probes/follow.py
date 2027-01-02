@@ -1,4 +1,4 @@
-"""Rows 235 and 236 (D318, D320): who does nothing but follow the navigator, does he get there on this map? In the real simulator: he walks, jumps and slashes as he is told, to places all over the map; with
+"""Rows 236 and 237 (D318, D320): who does nothing but follow the navigator, does he get there on this map? In the real simulator: he walks, jumps and slashes as he is told, to places all over the map; with
 everything that moves moving. Nobody fights him.
    bfu run allen_bot/probes/follow.py MAP[,MAP ..] [TRIPS=40] [SEED=1]"""
 from __future__ import annotations

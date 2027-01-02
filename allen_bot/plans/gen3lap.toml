@@ -12,17 +12,8 @@ trial = 40_000
 cut   = false                       # Allen: as long as it keeps its style
 score = false
 
-[pool]                              # half of the time L300_12 (each the mean of three saves), three eighths the other big nets, one eighth the practice bots: one opponent alone would be learned by heart in 200M
-"past:pc:~/nets_gen3/L300_300.pt" = 4
-"past:pc:~/nets_gen3/L300_250.pt" = 2
-"past:pc:~/nets_gen3/L300_200.pt" = 2
-"past:laptop:~/.bfu/league/flag_new.pt" = 1
-"past:laptop:~/.bfu/league/flag2.pt" = 1
-"past:laptop:~/.bfu/league/flag4x.pt" = 1
-"past:laptop:~/.bfu/league/flag4xb.pt" = 1
-"past:laptop:~/.bfu/league/flag2g.pt" = 1
-"past:laptop:~/.bfu/league/flag3g.pt" = 1
-practice = 0.21
+[pool]                              # the whole league, most of the time the flagships: [shares.meta] of league.toml (D327)
+league = 1
 
 [all]
 NAV = 0

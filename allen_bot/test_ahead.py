@@ -1,4 +1,4 @@
-"""Row 236 (D320, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms"): what ahead.py foresees happens,
+"""Row 237 (D320, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms"): what ahead.py foresees happens,
 and who follows it in the real simulator gets there."""
 import math
 
@@ -48,7 +48,7 @@ def test_who_follows_gets_there(arena):
 
 @pytest.mark.parametrize("arena", ["split", "tracks", "drift", "turn_teleportals", "river_crossing", "city_parapet"])
 def test_every_portal_there_too(arena):
-    """Row 235, the maps whose portals move, or that have something that does: from in front of each mouth to where it leads, through it"""
+    """Row 236, the maps whose portals move, or that have something that does: from in front of each mouth to where it leads, through it"""
     m = Map(arena); w = m.ahead; took, bad = 0, []; assert len(w.doors) >= 2
     for k, (f, front, to) in enumerate(w.doors):
         g, there, back = w.doors[to]; assert back == k; m.start(50 + k)  # the mouths are where they are then

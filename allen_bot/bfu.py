@@ -71,8 +71,7 @@ HELP = {
 
   [pool]                              # opponent = weight
   practice = 1                        # the seven practice bots with their usual weights
-  league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. Needs args = "--pool-live --pool-split 0.2 0.55 0.15 0.1": 20% practice bots, 55% strong ones (all flagships and the newest generation), 15% the rest, 10% those we get worse against; in each part most against those it loses to (D303, D322). No shares at all, on purpose: NO_SHARE = "why" and args = "--pool-live"
-                                      # The older way, half for the practice bots and half for all others: args = "--pool-live --pool-keep 7 0.5" (D218)
+  league = 1                          # them and everybody in league.toml: all flagships, all meta bots of all generations. Who gets how much of the time stands in league.toml, [shares.flagship] and, for metas = true, [shares.meta], and comes by itself: practice bots, strong ones (all flagships, for a flagship also the newest generation), the rest, those we get worse against; in each part most against those it loses to (D303, D322). Only a plan that compares shares types them: test = ["--pool-split"]. No shares at all, on purpose: NO_SHARE = "why" and args = "--pool-live"
   without = ["SK_117", "RR_1"]        # but not these of the league: they are the judges in [score]
   "past:pc:~/src/bfu-res/nets/x/ALW_1.pt" = 2      # pc: or laptop: = where the net is; it is copied if need be
 
@@ -271,9 +270,9 @@ def merged(*parts: list[str]) -> list[str]:
     return out
 
 
-def in_groups(arm: str, pool: dict[str, float]) -> tuple[dict[str, float], list[str]]:
-    """D303: the opponents in the order --pool-split wants: practice bots, strong ones, the rest; and how many of the first two"""
-    hard = _league().strong(); is_hard = {k for k in pool if re.sub(r"^past:(pc|laptop):", "past:", k) in hard}  # a plan may also name one with its machine
+def in_groups(arm: str, pool: dict[str, float], meta: bool = False) -> tuple[dict[str, float], list[str]]:
+    """D303: the opponents in the order --pool-split wants: practice bots, strong ones, the rest; and how many of the first two. meta: a meta bot, for whom only the flagships are the strong ones (D327)"""
+    hard = {f"past:{_league().AT}/{n}.pt" for n, x in _league().read().items() if x["kind"] == "flagship"} if meta else _league().strong(); is_hard = {k for k in pool if re.sub(r"^past:(pc|laptop):", "past:", k) in hard}  # a plan may also name one with its machine
     a, b = [k for k in pool if k in PRACTICE], [k for k in pool if k in is_hard]
     c = [k for k in pool if k not in PRACTICE and k not in is_hard]
     if not a or not b or not c:
@@ -361,21 +360,27 @@ def plan_of(d: dict) -> dict:
             e["IDEA"] = d["idea"]
         base = without(RECIPE + ([] if e.get("INIT") else SCRATCH), drop0 + drop)
         no_share = e.pop("NO_SHARE", None)
-        split = "--pool-split" in args0 + args  # D303
+        typed = [x for x in ("--pool-split", "--pool-keep") if x in args0 + args]  # D303
         if "--pool-groups" in args0 + args:
-            raise Bad("--pool-groups is counted here, from league.toml: the plan says only --pool-split")
-        if split and ("--pool-keep" in args0 + args or "--pool-live" not in args0 + args or no_share is not None):
-            raise Bad('--pool-split PRACTICE STRONG REST SLIPPING says it all: args = "--pool-live --pool-split 0.2 0.55 0.15 0.1", without --pool-keep and NO_SHARE')
-        if no_share is not None and (len(str(no_share).split()) < 3 or "--pool-keep" in args0 + args or "--pool-live" not in args0 + args):
-            raise Bad('NO_SHARE = "why the practice bots get no share of their own here", in a few words, with --pool-live and without --pool-keep')
-        if no_share is None and "league" in {**d["pool"], **a.get("pool", {})} and "--pool-keep" not in args0 + args and not split:  # D218, "in"; left out by mistake in ALN, ALW (D244) and in flagship 1, whose practice bots got 6%
-            raise Bad(f'[arms.{arm}] with the league the practice bots get a few % of the time and the bot forgets everybody else (D218): args = "--pool-live --pool-split 0.2 0.55 0.15 0.1" (D322). Another share is fine, but it has to be said; none at all on purpose: NO_SHARE = "why"')
+            raise Bad("--pool-groups is counted here, from league.toml: the plan says only league = 1")
+        if len(typed) == 2:
+            raise Bad("--pool-split PRACTICE STRONG REST SLIPPING says it all: without --pool-keep")
+        if no_share is not None and (len(str(no_share).split()) < 3 or typed or "--pool-live" not in args0 + args):
+            raise Bad('NO_SHARE = "why the practice bots get no share of their own here", in a few words, with --pool-live and without --pool-keep and --pool-split')
+        if "league" in {**d["pool"], **a.get("pool", {})}:  # the shares stand in league.toml and nowhere else (Allen, 2027-01-02): typed into every plan, a change reached some and not others
+            if typed and typed[0] not in d.get("test", []):
+                raise Bad(f'[arms.{arm}] {typed[0]}: who gets how much of the time stands in league.toml ([shares]), the same for every flagship and for every meta bot. Leave it out: league = 1 brings it. Only a plan that compares shares types them: test = ["{typed[0]}"]')
+            if not typed and no_share is None:
+                args = merged(args, ["--pool-live", "--pool-split", *_league().shares("meta" if d.get("metas") else "flagship")])
+        elif d.get("style_every"):
+            raise Bad("a generation of practice bots trains against the whole league: [pool] league = 1 (Allen, 2027-01-02)")
+        split = "--pool-split" in args0 + args
         said = args0 + args
         if "--lstm" in said and int(said[said.index("--lstm") + 1]) >= 256 and not e.get("INIT") and "--arch" not in said:  # flag_new and flag2 were to be 4x and were 2x (D288)
             raise Bad(f'[arms.{arm}] from nothing --lstm 384 widens the memory only: 1.8M weights, twice the normal net. The 4x net of a flagship (3.8M): args = "--arch 768 64 128 2 --lstm 384". Twice on purpose: --arch 256 64 128 2')
         foes, groups = opponents(a.get("pool", {}), pool), []
         if split:
-            foes, groups = in_groups(arm, foes)
+            foes, groups = in_groups(arm, foes, bool(d.get("metas")))
         if "--pool-live" in args0 + args and (kin := _league().families(list(foes))):  # row 230
             groups = groups + ["--pool-family", *map(str, kin)]
         for s in seeds:

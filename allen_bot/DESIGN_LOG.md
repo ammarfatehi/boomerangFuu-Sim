@@ -7859,7 +7859,7 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 
 **Mark 1, the round fed again** (139 decisions, 6.7 away through the portal): flag4x passes: the arrow points to the portal (cos .99, was -.85; above .5 in all of them, was none) and says 6.4 (was 20.0). G1_RW_26, which has the old arrow, passes in direction (cos .99), **not in distance**: it says 12.5 (was 21.3), why was not looked at. Untrained, neither walks to the portal more than before: the net has to learn it.
 
-**Maps with several portal colours (row 235).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
+**Maps with several portal colours (row 236).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
 - The cell in front of a mouth was moved to the mouth, up to 1.5 away, while the tables went on counting 1 to it: he stopped in between or went to and fro. Now the cells stay, and the mouth is one more point he can walk to. Where a pair could not be reached all portals of that map were off; now only that pair is. Through several portals in a row is found too.
 - Same walkers, 40 trips a map, all there: teleportals (before 77% of 30), wheel and shrine (87%), maze_2 (70%), turn_teleportals, clouds, wide_canal, forest, river_crossing, maze. ring and city_parapet 95%: falls and one squish, not the portals.
 - **Gates (maze_2, "moving"):** maze_2 puts each of its four gates at random when a round starts; the tables knew 2 of the 16 ways, and 6 of 40 walkers ran against a shut gate. The gates of "moving" have four stops, the tables knew two. Now: all ways they can start, all stops, in the order a hit sends them on. Maze, rooms and enclosed: as before.
@@ -7939,6 +7939,34 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
 - The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
 - The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
+
+## D327 (2027-01-02): One place for the shares; all of Gen 3 trains by it; collapse ends a run; 11 more styles
+**Allen:** "ok" (the 11 missing playstyles behind the first 15); "You just need to be intentional about testing and pruning bots that are like collapsing or like ditching their playstyle."; "I thought we changed this practice distribution. Did you not get the update? This should be centralized in the right place, and if it's not, you should refactor"; on whom meta bots train against: "they should be training against the whole league, I think. Actually, no, they should just train against the other flagships. Actually, what do you think? I'm unsure."
+
+**1. The shares stand in `league.toml` and nowhere else.** D322 had changed them in a help text and a doc; every plan typed its own: `style200` still had the 35% of D305, gen3pc and gen3lap had weights by hand. Now `league = 1` brings them, a plan that types `--pool-split` or `--pool-keep` is refused unless it compares shares, and a generation (`style_every`) without `league = 1` is refused.
+| | practice bots | strong | rest of the league | slipping |
+|---|---|---|---|---|
+| `[shares.flagship]` (D322) | 20% | 55%: flagships and the newest meta bots | 15% | 10% |
+| `[shares.meta]` | 10% | 65%: flagships only | 15% | 10% |
+
+**Why meta bots get another mix** (my proposal, asked back to Allen): a meta bot is there to find holes of our flagships, not to beat everybody. Gen 1 trained against the league and 31 of 57 ended in one box (D289); but it had no pay for the dashes either, so that is a hint, not proof. Flagships alone: 200M against few nets may be learned by heart. **Not tested.**
+What changed against D317: L300 had half of the time, now it is one family of 14 flagships; inside the 65% those a bot loses to most get most, so it gets more than an even part. Old flagships it beats get little.
+
+**2. Collapse** (`bfu_there.fallen`): at each look, every 10M, a run also ends when it wins 15 points less than the net it began from (same rounds) or than its own best look, or under half of it; a second look with other rounds has to say so too. 15: one save differs from the next by up to 8, and the squisher gave up 7 for its style. The style check is as it was (`boxes.strays`), its limit too: what the start net did not have is not "lost", so a bot that never gets the style it is paid for is not ended by it.
+
+**3. Plans `gen3pc2` (6) and `gen3lap2` (5)**, behind gen3pc and gen3lap: the styles without a Gen 2 bot. Start nets, looked at today (four foes, 900 steps, main three maps): share of kills by the asked weapon, wins:
+| style | start | share | wins |
+|---|---|---|---|
+| direct few close open | G1_GP_walk | 93 | 59 |
+| direct few far wall | WT_far | 92 | 65 |
+| direct many close wall | DMCW | 92 | 71 |
+| direct many far wall | DMFW (19 dashes here, asked 25) | 91 | 72 |
+| map few close open | MFCW | 42 | 50 |
+| map many close open | MMCO2 | 64 | 47 |
+| map many close wall | MMCO (truer than EDGE_1: 73 against 43) | 73 | 46 |
+| recall few close open, and few far open | G1_CR_few (on the line between the two) | 45 | 62 |
+| recall many far open | G1_RW_81 (direct is its first here) | 32 | 64 |
+| return few far open | RFFO (83% from close here) | 23 | 58 |
 
 ## D325 (2027-01-02): Does a bot know that a wall is between us when it slashes?
 Allen on 20270102_025111_maze_botmatch_r5_Human_vs_4x_flagship (row 234): "it looks like the bot thought it was able to slash me, but I was next to a corner and it couldn't slash me. I'm wondering if the map, the egocentric map we give isn't high quality enough and misses the corner". **Allen is right: the picture shows the wall, but not where it ends.**
@@ -8029,7 +8057,7 @@ With the ways through portals (D318, a trial merge with that branch) it matters 
 
 
 ## D320 (2027-01-01): On maps where things move the ways are looked up in the next ten seconds
-Row 236, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms and stuff. There's a lot to handle."
+Row 237, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms and stuff. There's a lot to handle."
 
 **What moves.** 36 of the 79 maps have something that moves by itself: rafts and trams (19), rollers and turnstiles (5), cars (5, with the bull), floors that drop under his feet (9) or at random (2), two plates that turn walls and portals with them (turn_teleportals; no map info mentions them). Gates and switches, the only thing that moves on Maze, were in the tables already.
 

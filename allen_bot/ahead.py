@@ -1,4 +1,4 @@
-"""Row 236 (D320, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms"). On maps where something
+"""Row 237 (D320, Allen: "can we make sure that for maps that are moving, the autorouter and navigator work perfectly? There's stuff like squishing, there's moving objects, moving platforms"). On maps where something
 moves by itself a table of ways is wrong: the raft is not there, the roller is. Here the next seconds are played ahead (sim_core/src/allen_ahead.rs), and the way is the quickest one that is open when he gets there:
 he waits for a raft, rides it, steps off in time, and is never where a wall will be.
 
