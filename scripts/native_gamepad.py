@@ -1,4 +1,4 @@
-"""Native (IOKit HID) Switch Pro Controller reader for the playtest server — macOS only.
+"""Native (IOKit HID) Switch Pro and DualSense controller reader for the playtest server — macOS only.
 
 Why: the browser Gamepad API in Chromium (Chrome/Edge) is *sampled* by a background
 thread every ~16 ms, completely unsynchronised with the controller's own report clock
@@ -7,7 +7,8 @@ the hardware. Reading the HID input reports directly gives us each report the in
 the OS receives it (<0.1 ms), and lets the server feed it straight into the sim.
 
 Decodes the standard Switch Pro "full" input report 0x30 (also used by licensed Pro
-controllers). Runs a private CFRunLoop on a daemon thread; consumers read `state()` or
+controllers) and the Sony DualSense reports (0x31 over Bluetooth, 0x01 over USB). With several
+controllers connected, the one somebody is using is the one that counts. Runs a private CFRunLoop on a daemon thread; consumers read `state()` or
 register a listener that is called (from the HID thread) on every changed report.
 """
 
@@ -100,6 +101,55 @@ def decode_report(data: bytes, cal: tuple[_AxisCal, _AxisCal]) -> dict | None:
     }
 
 
+SONY_VENDOR = 0x054C
+DUALSENSE_PRODUCTS = (0x0CE6, 0x0DF2)  # DualSense, DualSense Edge
+# Direction pad: 0 = up, then clockwise in eighths; 8 = not pressed
+_HAT = ((0, 1), (1, 1), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1))
+
+
+def decode_dualsense(data: bytes) -> dict | None:
+    """The same buttons by position as viewer/src/gamepad.ts reads from a standard controller."""
+    if len(data) >= 11 and data[0] == 0x31 and data[1] & 0x01:  # Bluetooth, full (bit 0: carries the controls)
+        sticks, buttons = 2, 9
+    elif len(data) >= 16 and data[0] == 0x01:  # USB
+        sticks, buttons = 1, 8
+    elif 7 <= len(data) < 16 and data[0] == 0x01:  # Bluetooth, before anything asked for the full report
+        sticks, buttons = 1, 5
+    else:
+        return None
+    x = (data[sticks] - 127.5) / 127.5
+    y = (127.5 - data[sticks + 1]) / 127.5  # DualSense report: +Y is down
+    mag = (x * x + y * y) ** 0.5
+    if mag > STICK_DEADZONE:
+        s = min(1.0, (mag - STICK_DEADZONE) / (1.0 - STICK_DEADZONE))
+        sx, sy = x / mag * s, y / mag * s
+    else:
+        sx = sy = 0.0
+    b0, b1 = data[buttons], data[buttons + 1]
+    hat = b0 & 0x0F
+    dx, dy = _HAT[hat] if hat < 8 else (0, 0)
+    # First byte:  square=10 cross=20 circle=40 triangle=80 (low half: direction pad)
+    # Second byte: L1=01 R1=02 L2=04 R2=08 create=10 options=20
+    return {
+        "stick_x": sx,
+        "stick_y": sy,
+        "throw": bool((b0 & (0x40 | 0x80)) or (b1 & (0x02 | 0x08))),  # circle, triangle, R1, R2
+        "dash": bool((b0 & 0x20) or (b1 & 0x04)),  # cross, L2
+        "slash": bool((b0 & 0x10) or (b1 & 0x01)),  # square, L1
+        "restart": bool(b1 & 0x20),  # options
+        "dpad_x": dx,
+        "dpad_y": dy,
+        "raw_buttons": (b0, b1, 0),
+    }
+
+
+def _in_use(dec: dict) -> bool:
+    return bool(
+        dec["throw"] or dec["dash"] or dec["slash"] or dec["restart"] or dec["dpad_x"] or dec["dpad_y"]
+        or dec["stick_x"] ** 2 + dec["stick_y"] ** 2 > 0.25
+    )
+
+
 class NativeGamepad:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -108,7 +158,10 @@ class NativeGamepad:
         self._thread: threading.Thread | None = None
         self._keep: list = []
         self._cal: dict[int, tuple[_AxisCal, _AxisCal]] = {}
-        self._report_times: list[float] = []
+        self._report_times: dict[int, list[float]] = {}
+        self._devices: dict[int, tuple[str, bool]] = {}  # name, is a DualSense
+        self._active: int | None = None  # the device whose controls count
+        self._active_in_use = False
         self.available = sys.platform == "darwin"
         self.error: str | None = None
 
@@ -142,6 +195,59 @@ class NativeGamepad:
             except Exception:  # noqa: BLE001
                 pass
 
+    def _report(self, dev: int, data: bytes, t: float) -> None:
+        """One input report of one controller."""
+        name, dualsense = self._devices.get(dev, ("Pro Controller", False))
+        if dualsense:
+            dec = decode_dualsense(data)
+        else:
+            dec = decode_report(data, self._cal.setdefault(dev, (_AxisCal(), _AxisCal())))
+        if dec is None:
+            return
+        rts = self._report_times.setdefault(dev, [])
+        rts.append(t)
+        if len(rts) > 64:
+            del rts[:-64]
+        hz = (len(rts) - 1) / (rts[-1] - rts[0]) if len(rts) > 8 and rts[-1] > rts[0] else 0.0
+        in_use = _in_use(dec)
+        with self._lock:
+            if dev != self._active:
+                # Another controller takes over once somebody uses it, unless the current one is in use itself.
+                if self._active is not None and (self._active_in_use or not in_use):
+                    return
+                self._active = dev
+            self._active_in_use = in_use
+            prev = self._state
+            changed = (
+                not prev.connected
+                or prev.name != name
+                or dec["raw_buttons"] != prev.raw_buttons
+                or abs(dec["stick_x"] - prev.stick_x) > 1e-3
+                or abs(dec["stick_y"] - prev.stick_y) > 1e-3
+            )
+            self._state = PadState(
+                connected=True,
+                name=name,
+                seq=prev.seq + (1 if changed else 0),
+                t=t if changed else prev.t,
+                report_hz=hz,
+                **dec,
+            )
+        if changed:
+            self._notify()
+
+    def _removed(self, dev: int) -> None:
+        self._cal.pop(dev, None)
+        self._report_times.pop(dev, None)
+        name = self._devices.pop(dev, ("Gamepad", False))[0]
+        print(f"[native_gamepad] disconnected: {name}")
+        with self._lock:
+            if dev != self._active:
+                return
+            self._active, self._active_in_use = None, False
+            self._state = PadState(connected=False, seq=self._state.seq + 1)
+        self._notify()
+
     # ------------------------------------------------------------------ HID thread
     def _run(self) -> None:
         try:
@@ -167,6 +273,9 @@ class NativeGamepad:
         cf.CFGetTypeID.argtypes = [P]
         cf.CFGetTypeID.restype = ctypes.c_ulong
         cf.CFStringGetTypeID.restype = ctypes.c_ulong
+        cf.CFNumberGetTypeID.restype = ctypes.c_ulong
+        cf.CFNumberGetValue.argtypes = [P, ctypes.c_int, ctypes.c_void_p]
+        cf.CFNumberGetValue.restype = ctypes.c_bool
         iokit.IOHIDManagerCreate.restype = P
         iokit.IOHIDManagerCreate.argtypes = [P, ctypes.c_uint32]
         iokit.IOHIDManagerSetDeviceMatching.argtypes = [P, P]
@@ -202,60 +311,30 @@ class NativeGamepad:
             cf.CFStringGetCString(ref, buf, 256, utf8)
             return buf.value.decode(errors="replace")
 
+        def number(dev, key: str) -> int:
+            ref = iokit.IOHIDDeviceGetProperty(dev, cfstr(key))
+            v = ctypes.c_int(0)
+            if ref and cf.CFGetTypeID(ref) == cf.CFNumberGetTypeID():
+                cf.CFNumberGetValue(ref, 9, ctypes.byref(v))
+            return v.value
+
         def on_report(_ctx, _res, sender, _type, _rid, report, length):
-            t = time.perf_counter()
-            dev_key = int(sender or 0)
-            cal = self._cal.setdefault(dev_key, (_AxisCal(), _AxisCal()))
-            dec = decode_report(bytes(report[: min(length, 16)]), cal)
-            if dec is None:
-                return
-            rts = self._report_times
-            rts.append(t)
-            if len(rts) > 64:
-                del rts[:-64]
-            hz = (len(rts) - 1) / (rts[-1] - rts[0]) if len(rts) > 8 else 0.0
-            with self._lock:
-                prev = self._state
-                changed = (
-                    not prev.connected
-                    or dec["raw_buttons"] != prev.raw_buttons
-                    or abs(dec["stick_x"] - prev.stick_x) > 1e-3
-                    or abs(dec["stick_y"] - prev.stick_y) > 1e-3
-                )
-                new = PadState(
-                    connected=True,
-                    name=prev.name or "Pro Controller",
-                    seq=prev.seq + (1 if changed else 0),
-                    t=t if changed else prev.t,
-                    report_hz=hz,
-                    **dec,
-                )
-                self._state = new
-                listeners = list(self._listeners) if changed else []
-            for fn in listeners:
-                try:
-                    fn(new)
-                except Exception:  # noqa: BLE001
-                    pass
+            self._report(int(sender or 0), bytes(report[: min(length, 16)]), time.perf_counter())
 
         report_cb = report_cb_t(on_report)
 
         def on_match(_ctx, _res, _sender, dev):
             buf = (ctypes.c_uint8 * 1024)()
             self._keep.append(buf)
-            iokit.IOHIDDeviceRegisterInputReportCallback(dev, buf, 1024, report_cb, None)
             name = product(dev)
-            with self._lock:
-                self._state = PadState(connected=True, name=name, seq=self._state.seq + 1)
+            dualsense = number(dev, "VendorID") == SONY_VENDOR and number(dev, "ProductID") in DUALSENSE_PRODUCTS
+            self._devices[int(dev)] = (name, dualsense)
+            iokit.IOHIDDeviceRegisterInputReportCallback(dev, buf, 1024, report_cb, None)
+            # It counts as connected with its first report that is understood. Until then the page reads it by itself.
             print(f"[native_gamepad] connected: {name}")
-            self._notify()
 
-        def on_remove(_ctx, _res, _sender, _dev):
-            with self._lock:
-                self._state = PadState(connected=False, seq=self._state.seq + 1)
-            self._cal.clear()
-            print("[native_gamepad] disconnected")
-            self._notify()
+        def on_remove(_ctx, _res, _sender, dev):
+            self._removed(int(dev))
 
         match_cb = device_cb_t(on_match)
         remove_cb = device_cb_t(on_remove)
