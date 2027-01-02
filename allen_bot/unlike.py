@@ -187,22 +187,25 @@ if __name__ == "__main__":
     import time
     from pathlib import Path
     from allen_bot.cores import CHECKS, crew
-    out, procs, n, steps, foes, *names = sys.argv[1:]  # OUT.json PROCS MATCHES DECISIONS A,B,C,D [BOT ...]   (bfu run allen_bot/unlike.py ...)
+    out, procs, n, steps, foes, *names = sys.argv[1:]  # OUT.json PROCS MATCHES DECISIONS A,B,C,D [BOT ...] [: BOT ...]   those after the colon only listen   (bfu run allen_bot/unlike.py ...)
     for k, v in dict(ALLEN_KEPT="1", ALLEN_RUST_BOTS="1", ALLEN_MENU_OPEN="0", OMP_NUM_THREADS="1", ALLEN_ARENAS="rooms,maze,enclosed").items():
         os.environ.setdefault(k, v)
     os.nice(19)  # the trainings come first
     at, t = Path.home() / ".bfu/league", time.time()
-    names = names or [f.stem for f in sorted(at.glob("*.pt"))]
+    plays = names.index(":") if ":" in names else len(names)
+    names = [x for x in names if x != ":"] or [f.stem for f in sorted(at.glob("*.pt"))]
     now = Path(tempfile.mkdtemp())  # all of them with today's inputs: they play as before (standard.py), and can listen to each other
-    for x in {*names, *foes.split(",")}:
-        torch.save(taught(torch.load(at / f"{x}.pt", map_location="cpu", weights_only=True)), now / f"{x}.pt")
+    who = {Path(x).stem if "/" in x else x: os.path.expanduser(x) if "/" in x else at / f"{x}.pt" for x in [*names, *foes.split(",")]}  # a name with a / in it is a file
+    names = [Path(x).stem if "/" in x else x for x in names]
+    for x, f in who.items():
+        torch.save(taught(torch.load(f, map_location="cpu", weights_only=True)), now / f"{x}.pt")
     every, done = [str(now / f"{x}.pt") for x in names], {}
     dev = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     with crew(*CHECKS).Pool(int(procs), maxtasksperchild=4) as pool:
         nets = {}
-        for net, seen, fresh, on, mine in pool.imap_unordered(played, [(f, [f"past:{now}/{x}.pt" for x in foes.split(",")], int(n), int(steps), 7 + i) for i, f in enumerate(every)], chunksize=1):
+        for net, seen, fresh, on, mine in pool.imap_unordered(played, [(f, [f"past:{now}/{x}.pt" for x in foes.split(",")], int(n), int(steps), 7 + i) for i, f in enumerate(every[:plays or None])], chunksize=1):
             nets = nets or {f: AllenPolicy.from_checkpoint(f, obs_dim=seen.shape[-1], device=dev, actor_only=True).eval() for f in every}
             done[Path(net).stem] = dict(far=heard(nets, seen, fresh, on, mine, dev), does=np.exp(mine)[on].mean(0).tolist())
-            if len(done) in (1, int(procs), len(names)) or len(done) % 10 == 0:
+            if len(done) in (1, int(procs), plays) or len(done) % 10 == 0:
                 print(f"{len(done)} of {len(names)} bots, {time.time() - t:.0f} s", flush=True)
     Path(os.path.expanduser(out)).write_text(json.dumps(dict(names=names, kinds=[k[0] for k in KINDS], bots=done)))

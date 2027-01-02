@@ -1,5 +1,5 @@
 """How does a net fight, and is it still the bot it was? The five-column grid of D266 (weapon, dashes, distance, walls), counted by the training's own `box_` rewards, so that the count and the pay cannot disagree.
-   python -m allen_bot.boxes PROCS OUT.json PARENT.pt NET.pt [NET.pt ..] [--foes past:NET.pt ..] [--steps 1200] [--seeds 11]
+   python -m allen_bot.boxes PROCS OUT.json PARENT.pt NET.pt [NET.pt ..] [--foes past:NET.pt ..] [--steps 1200] [--seeds 11] [--maps rooms,maze,enclosed]
 The parent comes first. For every other net: its box, how strong it is, and whether it KEEPS its parent's style. `bfu style PLAN` calls this.
 Four foes that fight unlike each other, not PC_s55 alone, whom the boxes in league.toml are measured against (that box is shown too): Edge bot 2 killed PC_s55 with the map in 49% of its kills and ten others in 28% (D269)."""
 import argparse
@@ -143,9 +143,9 @@ def pick(parent: dict, kids: dict[str, dict]) -> str | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("procs", type=int); ap.add_argument("out"); ap.add_argument("nets", nargs="+")
-    ap.add_argument("--foes", nargs="+", default=FOES); ap.add_argument("--steps", type=int, default=1200); ap.add_argument("--seeds", type=int, nargs="+", default=[11]); ap.add_argument("--envs", type=int, default=32)
+    ap.add_argument("--foes", nargs="+", default=FOES); ap.add_argument("--steps", type=int, default=1200); ap.add_argument("--seeds", type=int, nargs="+", default=[11]); ap.add_argument("--envs", type=int, default=32); ap.add_argument("--maps", help="instead of the six that the boxes of league.toml are counted on")
     a = ap.parse_args()
-    os.environ.setdefault("ALLEN_ARENAS", MAPS); os.environ.setdefault("ALLEN_MENU_OPEN", "0"); os.environ.setdefault("ALLEN_RUST_BOTS", "1")
+    os.environ["ALLEN_ARENAS"] = a.maps or os.environ.get("ALLEN_ARENAS", MAPS); os.environ.setdefault("ALLEN_MENU_OPEN", "0"); os.environ.setdefault("ALLEN_RUST_BOTS", "1")
     foes = [f.replace("~", str(Path.home()), 1) for f in a.foes]
     nets = [os.path.expanduser(x) for x in a.nets]
     what, one = {n: inside(n) for n in nets}, {}
@@ -168,7 +168,7 @@ def main() -> None:
               + ("parent" if n not in kids else "LOST: " + "; ".join(gone) if gone else "keeps its style" + ("  <- THE ONE" if n == best else "")))
     if kids:
         print(f"PICK {best}" if best else "PICK none: the parent stays")
-    Path(a.out).write_text(json.dumps(dict(parent=nets[0], pick=best, nets=R), indent=1), encoding="utf-8")
+    Path(a.out).expanduser().write_text(json.dumps(dict(parent=nets[0], pick=best, nets=R), indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":
