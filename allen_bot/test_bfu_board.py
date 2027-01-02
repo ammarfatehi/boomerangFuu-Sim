@@ -252,6 +252,7 @@ def test_the_tab_of_meta_bots():
     for g in {x["gen"] for x in L.values() if x["kind"] == "meta"}:
         assert t.count(f"data-gen={g}>") + t.count(f"data-gen={g} ") == sum(x.get("gen") == g for x in L.values()) and f"<button data-g={g}>" in t
     assert f">{some}" in t[t.index("id='c-many-far-return'"):].split("</button>")[0] and t.count("class=cell") == 24
+    assert [t.count(f"data-no='{x}'") for x in ("Not possible", "Hardly happens")] == [2, 4] and "data-no='Hardly happens'" in t[t.index("id='c-few-close-bounce'"):][:60] and "data-no" not in t[t.index("id='c-few-far-bounce'"):][:60]
     assert not M.tab(L, {n: "another net" for n in L}).count("<a class=")
 
 

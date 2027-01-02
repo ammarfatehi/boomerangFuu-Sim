@@ -29,7 +29,7 @@ a.b:focus-visible,a.fl:focus-visible,.seg button:focus-visible,.more:focus-visib
 .more{font:inherit;font-size:13px;color:var(--dim);background:none;border:0;border-radius:8px;padding:4px 8px;cursor:pointer}.more:hover{color:var(--ink)}"""
 JS = """const G=D.querySelectorAll('.seg button'),T=D.querySelectorAll('nav a');let open=[];try{open=JSON.parse(sessionStorage.bfuOpen||'[]')}catch(x){}
 function cells(){D.querySelectorAll('.cell').forEach(c=>{const all=[...c.querySelectorAll('.b')],on=all.filter(e=>!e.dataset.off),o=open.includes(c.id),m=c.querySelector('.more'),far=c.dataset.no&&!on.length,good=on.some(e=>+e.dataset.win>=STRONG),new_=on.length&&!on.some(e=>e.dataset.win);
-all.forEach(e=>e.hidden=!!e.dataset.off||(!o&&on.indexOf(e)>=FIRST));c.className='cell '+(good?'ok':new_?'plain':on.length?'weak':far?'no':'miss');c.querySelector('.st').innerHTML=(good?'✓ Covered':new_?'? No score yet':on.length?'! Weak only':far?'Not possible':'✕ Missing')+(on.length?'<em>'+on.length+(on.length>1?' bots':' bot')+'</em>':'');
+all.forEach(e=>e.hidden=!!e.dataset.off||(!o&&on.indexOf(e)>=FIRST));c.className='cell '+(good?'ok':new_?'plain':on.length?'weak':far?'no':'miss');c.querySelector('.st').innerHTML=(good?'✓ Covered':new_?'? No score yet':on.length?'! Weak only':far?c.dataset.no:'✕ Missing')+(on.length?'<em>'+on.length+(on.length>1?' bots':' bot')+'</em>':'');
 m.hidden=on.length<=FIRST;m.textContent=o?'Show less':'+ '+(on.length-FIRST)+' more'})}
 function gen(g){if(![...G].some(b=>b.dataset.g==g))g='all';G.forEach(b=>{b.classList.toggle('on',b.dataset.g==g);b.setAttribute('aria-pressed',b.dataset.g==g)});D.querySelectorAll('[data-gen]').forEach(e=>{if(g!='all'&&e.dataset.gen!=g)e.dataset.off=1;else delete e.dataset.off});cells();
 const o=D.getElementById('odd');if(o){o.querySelectorAll('.b').forEach(e=>e.hidden=!!e.dataset.off);o.hidden=!o.querySelector('.b:not([hidden])')}try{localStorage.bfuGen=g}catch(x){}}
@@ -77,7 +77,9 @@ def tab(L: dict, can: dict) -> str:
     seg = "".join(f"<button data-g={g}>{say}</button>" for g, say in [("all", "All"), *((g, f"Gen {g}") for g in gens)])
 
     def cell(r: str, w: str) -> str:
-        no = " data-no=1" if w == "slash" and r.endswith("far") else ""  # a slash only reaches up close
+        # a slash only reaches up close. The other two were left out with Allen's "ok" (D268): of 2,546 bounced kills 22% are from close, never more than 4 in 100 rounds of any bot, and of 1,616 kills by the map 3% are from afar
+        never = "Not possible" if w == "slash" and r.endswith("far") else "Hardly happens" if (w, r.split()[1]) in (("bounce", "close"), ("map", "far")) else ""
+        no = f" data-no='{never}'" * bool(never)
         return f"<div class=cell id='c-{r.replace(' ', '-')}-{w}'{no}><div class=st></div>{''.join(cells.get((r, w), []))}<button class=more hidden></button></div>"
     rows = "".join(f"<div class=row>{a}<small>{b}</small></div>{''.join(cell(r, w) for w in WEAPONS)}" for r, (a, b) in ROWS.items())
     big, old = ("".join(bot(n, x, can) for n, x in flag.items() if (x.get("exam") is not None) == scored) for scored in (True, False))
