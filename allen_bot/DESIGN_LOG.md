@@ -7437,6 +7437,14 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 5. It stops early only if it breaks: 5 or more under 65.6 at two looks in a row, or a training win rate that falls and stays down. Flat is an answer too, and the night is free.
 **One run:** it can show a big effect, not a small one.
 
+**Looks on the way** (main three maps, 480 rounds a pair, laptop; SAME_12 played again in the same way, so the two rows compare). The league of 72 is left for 250 and 300M: the laptop is hot and trains.
+| steps | outside bots | Ammar, Chiraag, Self-play A | four strangers | mean | over 40M |
+|---|---|---|---|---|---|
+| 40M (SAME_12) | 74.3 | 87.7, 65.4, 69.8 | 56.4 | 65.3 | |
+| 60M | 77.4 | 89.4, 68.5, 74.2 | 56.8 | 67.1 | +1.8 |
+
+60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
+
 ## D307 (2027-01-01): The recall box in two, and only the main 3 maps
 **Allen** (rows 217, 218): "I heard that we weren't actually scoring the recalls correctly. Does that mean we need to clear some boxes [...] maybe we need to add a new meta box for like one for killing on boomerangs coming back, and then one for actually recalling and controlling that." And: "are we training on all the maps or just the main 3? It should just be the main 3 right now."
 
