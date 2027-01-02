@@ -75,7 +75,7 @@ def kept(mi: dict, body: bool = False) -> Routes:
     """The table of this map from ~/.cache/allen_bot; the first who asks works it out and puts it there. About a second a map, and every worker, check, test and script made its own.
     The name of the file is all it depends on: the map and the files that work it out (with `body` more of the folder takes part)."""
     from allen_bot import livemap, mapgrid, nav, physics, portals, routes, ways, zonenav
-    h = hashlib.sha1(json.dumps(mi, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode() + np.__version__.encode() + b"file 2" + b"body" * body + b"no portals" * (body and not portals.ON))
+    h = hashlib.sha1(json.dumps(mi, sort_keys=True, default=lambda x: np.asarray(x).tolist()).encode() + np.__version__.encode() + b"file 2" + b"body" * body + b"no portals" * (body and not portals.ON) + b"walk cover" * (body and not routes.COVER))
     for m in (routes, nav) + (ways, livemap, zonenav, mapgrid, physics, portals) * body:
         h.update(Path(m.__file__).read_bytes().replace(b"\r\n", b"\n"))
     f = Path(os.environ.get("ALLEN_CACHE") or Path.home() / ".cache/allen_bot") / f"routes_{h.hexdigest()}.pkl"

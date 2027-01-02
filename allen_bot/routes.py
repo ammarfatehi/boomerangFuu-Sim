@@ -21,6 +21,8 @@ import numpy as np
 from allen_bot import portals
 from allen_bot.nav import CELL, PLAYER_R, _inside_shape, walkable_grid
 
+COVER = os.environ.get("ALLEN_COVER", "1") != "0"  # D328: cover is where a disc cannot fly; 0: where he cannot walk straight, as before. goals.kept() has it in the name of the table
+
 WALK_, JUMP, CRATE_, LEVER = range(4)
 LOOK = 3.0  # the next point is at most this far
 JUMP_COST, LEVER_COST, CRATE_COST = 4.5, 3.0, 2.0  # in walking units
@@ -91,7 +93,7 @@ class Routes:
         # one crate is crossed in about 2 to 3 cells: its cost is spread over them
         pen = np.where(crate[at[:, 0], at[:, 1]], CRATE_COST / 2.5, 0.0).astype(np.float32); self.in_crate = pen > 0
         self.pic = np.zeros(base.shape, np.float32); self.pic[at[:, 0], at[:, 1]] = pen
-        self.S = self._shots() if body and os.environ.get("ALLEN_COVER", "1") != "0" else np.stack([self._sight(g) for g in ok])
+        self.S = self._shots() if body and COVER else np.stack([self._sight(g) for g in ok])
         self.fits = self._body_sight(self.ok) if body else self.S
         jumps = np.full((n, DIRS), -1) if walk_only else self._jumps(mi, base, x0, y0, walls, moving, crate)  # landing cell or -1
         jumps[V] = -1

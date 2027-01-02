@@ -67,3 +67,13 @@ def test_cover_has_a_wall_between(monkeypatch, arena):
     f = np.zeros((n, F.DISC_SLICE_END + 7), np.float32); f[:, :2] = (x - mid) / wh * 2; f[:, G.O:G.O + 2], f[:, G.O + 4] = (foe - x) / wh, 1; g = G.Goals(I, n, body=True); g.refresh(z, f, wh, mid, np.tile(np.float32([-1, -1, 1, 1] + [0] * 7), (n, 1)), (L.home[z], np.zeros((n, 4), np.float32), pb), None, L)
     k = np.nonzero(g.ok[:, G.COVER])[0]; v = g.t[0].cells[g.then[1][2][k, G.COVER]] - foe[k]; l = np.linalg.norm(v, axis=-1); u = (v / np.maximum(l, 1e-5)[:, None]).astype(np.float32); hit = L.cast(k, foe[k, 0], foe[k, 1], u[:, 0], u[:, 1], l.astype(np.float32), DISC_CAST_R)[0]
     print(f"{arena}: cover in {len(k)} places, a disc flies straight there in {1 - hit.mean():.0%}"); assert hit.mean() > .95
+
+
+def test_old_and_new_cover_are_two_tables(monkeypatch, tmp_path):
+    """goals.kept names a finished table by what it was made from: the switch has to be in there, else a comparison reads one table twice"""
+    from allen_bot import routes
+    from allen_bot.test_discway import world
+    t = []; monkeypatch.setenv("ALLEN_CACHE", str(tmp_path))
+    for on in (True, False, True):
+        monkeypatch.setattr(routes, "COVER", on); I, *_ = world(monkeypatch, "enclosed", 2); t.append(G.kept(I[0], True).S)
+    assert (t[0] == t[2]).all() and (t[0] != t[1]).mean() > .02
