@@ -27,7 +27,9 @@ struct Linear {
     #[cfg(target_os = "macos")]
     plain: Vec<f32>, // W as torch keeps it; empty: not asked for
     #[cfg(target_os = "macos")]
-    from: usize, // rows from which on Accelerate multiplies
+    from: usize, // rows from which on Accelerate multiplies, or the unit itself
+    #[cfg(target_os = "macos")]
+    unit: Vec<f32>, // W as `sme` reads it, instead of `plain`
     w: Vec<f32>,
     b: Vec<f32>,
 }
@@ -51,14 +53,29 @@ impl Linear {
             plain: vec![],
             #[cfg(target_os = "macos")]
             from: usize::MAX,
+            #[cfg(target_os = "macos")]
+            unit: vec![],
             w: p,
             b: bb,
         }
     }
 
+    /// same: only where the bits are those of `run`'s own loop. Where the unit can be used directly they always are, and `from` is not asked either: it pays sooner there.
     #[cfg(target_os = "macos")]
-    fn blas(&mut self, from: usize) {
+    fn blas(&mut self, from: usize, same: bool) {
         let (i, o) = (self.i, self.o);
+        #[cfg(target_arch = "aarch64")]
+        if crate::sme::there() {
+            if self.unit.is_empty() {
+                self.unit = crate::sme::pack(i, o, |r, c| self.w[r / NR * NR * i + c * NR + r % NR]);
+                self.from = crate::sme::from(i, o);
+                if self.from == 1 {
+                    self.w = vec![]; // nobody reads it then
+                }
+            }
+            return;
+        }
+        let from = if same { from.max(Self::same_from(i, o)) } else { from };
         self.from = from;
         self.plain = (0..o * i).map(|k| self.w[(k / i / NR) * NR * i + k % i * NR + k / i % NR]).collect();
     }
@@ -85,7 +102,7 @@ impl Linear {
         };
         let (w, b, x) = (draw(i * o, false), draw(o, false), draw(i * 67, true));
         let (own, mut unit) = (Linear::new(&w, &b, i), Linear::new(&w, &b, i));
-        unit.blas(1);
+        unit.blas(1, false);
         let (mut p, mut q) = (vec![], vec![]);
         let mut same = |n: usize| {
             own.run(&x, n, &mut p);
@@ -105,6 +122,11 @@ impl Linear {
         out.clear();
         #[cfg(target_os = "macos")]
         if n >= self.from {
+            #[cfg(target_arch = "aarch64")]
+            if !self.unit.is_empty() {
+                out.resize(n * self.o, 0.0);
+                return crate::sme::run(&self.unit, &self.b, self.i, self.o, x, n, out);
+            }
             for _ in 0..n {
                 out.extend_from_slice(&self.b[..self.o]);
             }
@@ -1031,6 +1053,15 @@ impl AllenNet {
     #[classattr]
     const SAME: bool = true;
 
+    /// Is the matrix unit used directly here (sme.rs)?
+    #[staticmethod]
+    fn unit() -> bool {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        return crate::sme::there();
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        false
+    }
+
     /// On a Mac: from `rows` rows on the dense layers go to Apple's matrix unit. -> does it?
     /// pictures: the layer behind the pictures too. It is mostly zeros and its weights are there twice then, 1.3 MB: for a net that is asked for many rows and keeps its weights.
     /// same: only where the bits are those of our own sums (exams: an answer must not depend on how many ask; Speed 35). Without it a small layer may round in another way.
@@ -1042,13 +1073,13 @@ impl AllenNet {
             let one = [&mut self.me].into_iter().chain(&mut self.opp).chain(&mut self.disc).chain(&mut self.trunk).chain(&mut self.heads);
             let core = self.lstm.iter_mut().flat_map(|m| [&mut m.ih, &mut m.hh, &mut m.out]);
             for l in one.chain(core).chain(self.res.iter_mut().flat_map(|r| [&mut r.a, &mut r.b])) {
-                l.blas(if same { rows.max(Linear::same_from(l.i, l.o)) } else { rows });
+                l.blas(rows, same);
             }
             for p in self.pics.iter_mut().filter(|_| pictures) {
                 let (i, o, wide) = (p.fc.i, p.fc.o, p.fc.wide);
                 let w: Vec<f32> = (0..o * i).map(|k| p.fc.w[k % i * wide + k / i]).collect();
                 let mut l = Linear::new(&w, &p.fc.b[..o], i);
-                l.blas(if same { rows.max(Linear::same_from(i, o)) } else { rows });
+                l.blas(rows, same);
                 l.w = vec![]; // for fewer rows there is `fc`
                 p.dense = Some(l);
             }

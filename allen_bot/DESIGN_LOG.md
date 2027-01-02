@@ -7407,6 +7407,7 @@ The outside bots are a test, so the shares are not tuned with them afterwards.
 - Shares as played at the end: practice 38, strong with its leftovers 48, the rest 14. About 6 bots were slipping at a time, which used 5% of the 10%.
 - Today's recipe for a flagship is now `--pool-split 0.35 0.4 0.15 0.1` in place of `--pool-keep 7 0.5`.
 - The league of 72 is not played here (mark 4, decides nothing).
+- **Changed for the next flagship (22:10), because of D317:** up to 300 Gen 3 nets join the league, up to 20 of each style. All of them counted as strong and would have left the flagships next to nothing of that 40%. Now only the furthest step of each bot counts as strong; its earlier steps are among the rest. `bfu league stages` writes whose step a net is (`of`, `at`).
 
 ## Speed 40 (2027-01-01): the learning step's memory in programs of our own on the PC's card, and half the card's memory for a flagship: any two flagships train at once there
 PC only. The laptop has had the same kind of program since Speed 31 and 8; of the rest it gets the smaller buffers.
@@ -7740,6 +7741,8 @@ On the laptop the nets play on the processor and nothing of this applies there: 
 3. Between: it helps less than L300_12 looks.
 4. Split against half at 100M is one pair: shown, decides nothing.
 
+**At 70M (21:55):** LSAME_11 76.8 and 58.6, mean 67.7 (+2.4); LSPLIT_11 74.6 and 62.1, mean 68.3 (+2.6). L300_12 was +1.8 at 60M and +5.1 at 80M, so both are on its path so far. The mark counts at 100M.
+
 ## D315 (2027-01-01): Half precision inside the memory's products when the laptop learns (since Speed 43 the rule)
 Laptop only. It changes the numbers learning works with, so it was built switched off and Allen was asked; the answer was yes, the same evening (Speed 43).
 **What takes the time:** in the last 8 hours the laptop's trainings spent 15.0 h learning and 12.4 h playing, nearly all of it on big nets (768, memory 384). 70% of a learning step is the memory: for every 1,024 new decisions it reads 13,000 older ones again.
@@ -7839,3 +7842,10 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 1. Allen's round fed to the bot again: where the portal was 3 or more shorter the arrow points to it (cos above .8, it was -.85) and says about the way through it (within 3 of it).
 2. Untrained, on Maze, same seeds: at least twice as many trips through the portal, and no fewer wins than can be luck.
 3. Trained 5M from flag4x, two with and two without, same opponents, judged on the three maps: better or can't tell: it stays (the input was wrong before). Worse: out again.
+
+## Speed 45 (2027-01-01): own programs on the Mac's matrix unit, and walls near a ray are looked up
+Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) spend 70 to 85% of their time. Same play, to the bit.
+**1. The nets on the laptop** (`sim_core/src/sme.rs`). A worker asks nine or more flagship nets with about six rows each. Apple's library packs all weights anew on every call, so a flagship took about a millisecond whether 2 or 16 rows asked. Our weights now lie packed in the order they are read and the matrix unit (SME2, M4 and later) is programmed directly: 16 rows by 64 outputs at a time. From 8 rows on a net takes about half as long; at 6 rows a quarter less, and what is left is mostly reading 10 MB of weights. The sums are taken in the order of our plain loop, so the bits are the same for any number of rows; with Accelerate they were not. `ALLEN_SME=0` goes back to Accelerate, which older Macs use anyway.
+**2. Walls near a ray** (both machines, `allen_path.rs`, `Index`). Our maps have up to 636 lines and 626 corner circles, and every ray asked each of them: 17% of a worker's time on the laptop. Now four small tables per map say which can touch the box of the ray, a bit each. Gates that move are always asked; whoever looks as far as where broken pots are parked asks everybody. One ray: .6-1.1 -> .12-.44 us. `ALLEN_WALL_INDEX=0` switches it off.
+**What it brings**, one worker with 64 matches, new and old in turns beside running trainings: laptop, opponents mixed as in gen3lap (flag4x in place of L300_12): 23.2, 21.3 instead of 26.1, 27.4 ms a decision, 17% less. PC, a Gen 2 bot: the worker's own work without the nets (there the card does them) 17.3 instead of 19.5 ms, 11% less. A whole training was not timed yet.
+**Same play:** the fingerprint of whole rollouts is equal with the index on and off and for the build before, on both machines; on the laptop the new kernel's equals that of our plain loop (Accelerate's was another one by rounding). 108,000 rays on all ten maps, with gates moved, pots broken, from outside of the map and without end, meet what numpy says (test_fastpath.py); every kind of net and batch size gives the bits of the plain loop, also from several threads (test_fastnet.py).

@@ -36,12 +36,17 @@ def pool(f: Path = LIST) -> dict[str, float]:
 
 
 def strong(f: Path = LIST, least: int = 10) -> set[str]:
-    """D303: every flagship, and the newest generation of meta bots; with the one before it while the newest has under `least` bots"""
+    """D303: every flagship, and the newest generation of meta bots; with the one before it while the newest has under `least` bots.
+    Of a bot that is in the league at several steps of its training (`of`, `at`: D317) only the furthest: up to 20 of each would leave the flagships next to nothing of this share"""
     L = read(f); out = {n for n, x in L.items() if x["kind"] == "flagship"}; new: set[str] = set()
     for g in sorted({x.get("gen", 0) for x in L.values() if x["kind"] == "meta"}, reverse=True):
         if len(new) >= least:
             break
-        new |= {n for n, x in L.items() if x["kind"] == "meta" and x.get("gen", 0) == g}
+        far: dict[str, str] = {}
+        for n, x in L.items():
+            if x["kind"] == "meta" and x.get("gen", 0) == g and ((o := x.get("of", n)) not in far or x.get("at", 0) > L[far[o]].get("at", 0)):
+                far[o] = n
+        new |= set(far.values())
     return {f"past:{AT}/{n}.pt" for n in out | new}
 
 
@@ -130,9 +135,9 @@ def from_stages(plan: str, gen: int, runs: dict, book: dict, have: set[str]) -> 
     out = []
     for n, looks in book.items():
         for x in looks:
-            name = f"G{gen}_{re.sub(r'^[A-Z]_', '', runs[n]['arm'])}_{x['at'] // 1_000_000}"
+            of, at = f"G{gen}_{re.sub(r'^[A-Z]_', '', runs[n]['arm'])}", x["at"] // 1_000_000; name = f"{of}_{at}"
             if not x["lost"] and name not in have:
-                out.append((name, f"~/src/bfu-{plan}/{x['net']}", f'gen = {gen}, box = "{runs[n]["style"]}", '))
+                out.append((name, f"~/src/bfu-{plan}/{x['net']}", f'gen = {gen}, of = "{of}", at = {at}, box = "{runs[n]["style"]}", '))
     return out
 
 
