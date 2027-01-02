@@ -61,7 +61,7 @@ def play(a, B) -> int:
         raise B.Bad(f"commit first, the bot gets the code of the last commit:\n{dirty}")
     src, path = find(a.net, B)
     label = a.name or (path.split("/")[-2] if path.endswith("/final.pt") else Path(path).stem)
-    key = re.sub(r"[^a-z0-9_]", "_", label.lower())
+    key = re.sub(r"^(?=\d)", "b_", re.sub(r"[^a-z0-9_]", "_", label.lower()))  # a package name can't begin with a digit
     data = B.fetch(src, path)
     say(f"{label}: {src}:{path}, {len(data) / 1e6:.1f} MB")
     halted = not (a.no_pause or a.no_register) and halt(m, B, say)  # first: beside two trainings the rest took 107 s, alone 28
