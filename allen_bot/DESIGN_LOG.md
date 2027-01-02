@@ -7866,3 +7866,15 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - **Starts at a doorway:** `maze~1` to `maze~3` in ARENAS are the same map, one player in front of the switch and the other at the doorway, up to 1.5 off; a coin says who is who. From there, squished per 100 rounds: EDGE_1 3.8 +- 1.1, RW_36 1.8 +- .5, flag2g .9, MFCW .7. Half of the training rounds begin so, the other half as in a match.
 - Two bots, from EDGE_1 and RW_36, 40M on Maze, a squish pays 3, any kill .1. Recipe of Gen 2.
 - **Marks, before the run.** Counted on plain Maze from the normal spawns at 5, 10, 20 and 40M beside the parent. Learned on purpose = at least 3 of 100 rounds AND 3 times the parent's, and of the switches it hits at least twice the parent's share squish him (more hits alone is luck, not aim). Neither bot there at 20M: both end, and the next try tells them that a hit now would squish him. Wins do not matter here.
+
+## D324 (2027-01-02): Do the memory and the playstyle input need more steps?
+**Allen** (row 231): "could it be possible that [...] they do actually help, but we just don't have enough training data and didn't do enough steps? [...] maybe the simpler model trained faster, but the more complex one would have a higher ceiling." Then: "let's try queuing a new autoencoder test that runs to 200 million. What about the LSTM test history one?"
+
+**1. Memory: no training needed.** Every bot has the LSTM since D159, L300_12 too. But it came in with the guessing questions (`--foresee`), and wiping it cost nothing at 20M (D158, D159); the questions without an LSTM were never trained. So: the saves of one run, each played as it is and with its memory emptied at every decision, same rounds and seeds (main three maps, 480 rounds a pair, outside bots and strangers): 40M (SAME_12), 100M, 200M, 300M.
+- The emptying is done in the weights (no h fed back, forget gate shut); against the real net with its state emptied the chances of the moves differ by 6e-6 at most.
+- **Marks, before any result.** C = mean as it is minus mean wiped. It leans on its memory: C of 3 or more. Allen is right about the steps: C at 200 and 300M is 3 or more above C at 40M. C under 3 everywhere: the memory is not what makes them good, at any length.
+- What it cannot show: a net that leans on its memory might have been as good without one. That takes a run without it.
+- It is a memory of one round. Nothing we have remembers the rounds before.
+
+**2. Playstyle: plan `style200`.** A new flagship from nothing (three starts, the best at 3M), 200M, told the autoencoder's 3 numbers, four more move heads, otherwise the recipe of the next flagship, which is its twin. Waits for a free place behind Gen 3.
+- **Marks, before the run.** At 20, 40, 60, 100, 150 and 200M the same net is told the right style, nothing, and another bot's, against strangers and outside bots. It uses it: right is 3 or more above nothing and above another's, at 150 and 200M. In the final bot: that, and not under its twin. Right under 1.5 above nothing at 100M and at 150M: it ends there and the input is out for good.

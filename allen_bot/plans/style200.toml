@@ -1,0 +1,21 @@
+name  = "style200"
+where = "laptop"
+title = "Told the enemy's playstyle, 200M steps"
+about = "A new flagship that is told in three numbers how the enemy plays. At 20M it did not use them. Does it learn to with ten times the steps?"
+why   = "D324, row 231 (Allen): 'maybe the simpler model trained faster, but the more complex one would have a higher ceiling'. scratchstyle (D298) ended at 20M; L300_12 gained until 200M"
+idea  = 231
+steps = 200_000_000
+keep_best_at = 3_000_000
+cut   = false
+score = false                       # D324: the same net told right, nothing and another bot's style, on the way
+
+[pool]
+league = 1                          # before the start: the file of styles has to hold exactly these, in this order (style_file.py)
+
+[all]
+NAV  = 0                            # the navigator pays for the way
+ARENAS = "rooms,maze,enclosed"
+args = "--arch 768 64 128 2 --lstm 384 --opp-style /Users/alljiang/src/d324rec/codes.npz --style-heads 4 --pool-live --pool-split 0.35 0.4 0.15 0.1 --dash-right --nav-pay 0.25 --shaping-anneal 0.12"   # the last: done at 24M, as in a run of 40M
+
+[arms.ST200]
+seeds = [1, 2, 3]
