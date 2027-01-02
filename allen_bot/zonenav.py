@@ -349,7 +349,7 @@ class ZoneNav:
                 continue
             ps = self.gates[a][t]["positions"]
             far = max(ps, key=lambda p: (p[0] - gc[t][0]) ** 2 + (p[1] - gc[t][1]) ** 2)
-            if len(ps) > 2:  # D319 (the map "moving"): the one that comes after the nearest
+            if len(ps) > 2:  # D320 (the map "moving"): the one that comes after the nearest
                 far = ps[(min(range(len(ps)), key=lambda i: (ps[i][0] - gc[t][0]) ** 2 + (ps[i][1] - gc[t][1]) ** 2) + 1) % len(ps)]
             gc[t] = (round(far[0] * 4) / 4, round(far[1] * 4) / 4)
         return tuple(gc)

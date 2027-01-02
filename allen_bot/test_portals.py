@@ -83,7 +83,7 @@ def test_other_maps_are_as_they_were(monkeypatch, arena):
 
 
 SEVERAL = ("city_parapet", "clouds", "maze_2", "shrine", "teleportals", "wheel", "wide_canal")  # two or three colours
-ONE = ("forest", "ring", "river_crossing")  # not split, tracks, drift (floors that move) and turn_teleportals (its walls and portals turn): row 230
+ONE = ("forest", "ring", "river_crossing")  # not split, tracks, drift (floors that move) and turn_teleportals (its walls and portals turn): row 232
 
 
 @pytest.mark.parametrize("arena", SEVERAL + ONE)

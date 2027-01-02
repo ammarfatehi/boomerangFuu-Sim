@@ -26,7 +26,7 @@ JUMP_COST, LEVER_COST, CRATE_COST = 4.5, 3.0, 2.0  # in walking units
 D_SAFE, D_FULL = 9.45 / 1.7556, 11.06 / 1.7556  # Actor.dashDistanceInvulnerable, dashDistance: both ends and the middle have to be ground
 DIRS, OFF = 16, math.pi / 8
 LEVER_REACH = 1.4
-MAX_CFG = 16  # ways the gates can stand: maze_2 starts each of its four gates at random (D319)
+MAX_CFG = 16  # ways the gates can stand: maze_2 starts each of its four gates at random (D320)
 
 
 def _shape_mask(mi, shape):

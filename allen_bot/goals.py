@@ -112,6 +112,7 @@ class Goals:
         self.jump, self.lever, self.crate = np.zeros((M, N_GOALS), bool), np.full((M, N_GOALS), -1), np.zeros((M, N_GOALS), bool)  # what the first step needs
         self.ask = np.ones(M, bool); self.sw = self.pb = None  # levers and crates at the last look
         self.core = None  # Speed 32: `refresh` and `pay` in Rust (allen_goals.rs); False: there is none
+        self.ahead = None  # D320: ahead.Ahead for a match bot on a map where things move by themselves
 
     def rust(self, walls):
         """AllenGoals for a LiveMap that is asked in Rust itself -> (it, the same walls without pots), else None: the numpy code, which is what it has to say"""
@@ -158,7 +159,7 @@ class Goals:
     def refresh(self, ai, feat, wh, center, side, dyn, reset=None, walls=None) -> np.ndarray:
         """ai (M,) arena (-1: nobody plays in this row, quickexam.py), feat (M, ..) his other inputs, side (M, 5+): the live bounds and is the arena shrinking,
         dyn: gate centres, lever cooldowns, broken crates (get_map_dynamic, a row per player), walls: LiveMap with a row per player (for FIT) -> the GOAL_W inputs"""
-        fast = self.rust(walls) if feat.dtype == wh.dtype == center.dtype == side.dtype == np.float32 else None
+        fast = self.rust(walls) if self.ahead is None and feat.dtype == wh.dtype == center.dtype == side.dtype == np.float32 else None
         if fast: return self._refresh_rust(*fast, ai, feat, wh, center, side, dyn, reset, walls)
         M = self.M; mw, sw, pb = dyn; sudden = side[:, 4] > 0.5
         i, g = np.arange(M), np.maximum(self.seen, 0); lv = self.lever[i, g]
@@ -224,6 +225,7 @@ class Goals:
                 if self.body: k, g = np.nonzero(o & ~self.jump[m] & ~self.crate[m]); self.crate[m[k], g] = t.crate_touched(me[m[k]], p[k, g], pb[m[k]], walls, live, m[k])
             ok[m], dist[m], nxt[m] = o, np.where(np.isfinite(d), d, 40.0), p
         self.new[:] = False
+        if self.ahead is not None: self.ahead.lead(self, me, there, mine, at_, ok, dist, nxt, sw)
         self.me, self.next, self.ok, self.dist = me.astype(np.float32), nxt, ok, dist
         row = np.arange(M); self.ask = (self.goal < 0) | ~ok[row, np.maximum(self.goal, 0)]; self.seen = np.where(self.ask, -1, self.goal)
         # as inputs: directions seen from the line to the enemy, as the moves are

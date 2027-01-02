@@ -469,7 +469,7 @@ impl Nav {
             }
             let ps = &ar.gate_pos[t];
             if ps.len() > 2 {
-                // D319: the one that comes after the nearest
+                // D320: the one that comes after the nearest
                 let d = |p: &(f64, f64)| (p.0 - cx).powi(2) + (p.1 - cy).powi(2);
                 let near = (1..ps.len()).fold(0, |b, i| if d(&ps[i]) < d(&ps[b]) { i } else { b });
                 far = ps[(near + 1) % ps.len()];
