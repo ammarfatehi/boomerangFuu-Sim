@@ -7915,6 +7915,28 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
 - The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
 
+## D325 (2027-01-02): Does a bot know that a wall is between us when it slashes?
+Allen on 20270102_025111_maze_botmatch_r5_Human_vs_4x_flagship (row 234): "it looks like the bot thought it was able to slash me, but I was next to a corner and it couldn't slash me. I'm wondering if the map, the egocentric map we give isn't high quality enough and misses the corner". **Allen is right: the picture shows the wall, but not where it ends.**
+
+**The moment** (bot is flag4x): it dashes around the end of a wall and swings at tick 250. The wall ends at y = -3.73, Allen stands at -3.72, 1.97 away. In the tick of the swing the corner still cuts the line; from tick 251 on the line is open and he is in reach for 11 more ticks. But a sword checks the line only when it first touches him (the game's OnTriggerEnter2D): cut then, the whole swing is lost.
+Played again in the simulator, same places to .01: swing at 247 to 250 misses, at 251 to 257 kills, with the same aim. It was early by one tick. (The look before the swing was tick 248 or 249; a swing one look later hits.)
+Besides: Allen carried a shield all round, so a hit would only have broken it. No flagship has the shield input (D240: no gain).
+
+**What it sees:** squares of 1 unit, and a wall fills its square to 1.00 even if it covers a quarter of it. In the tick of the swing the end is somewhere in a square that reaches .5 to either side of the bot. 16 rays from the bot (every 22.5 degrees) say how far walls are, none says "the line to him is cut". The input that does (`clear` in `--fight-inputs`, D153) is not in the standard list: D275 had +2.3, mark 3.6, cannot tell.
+
+**How often** (`probes/corner.py`, three maps, four foes, 900 steps of 96 matches, two seeds; looks at which it may slash and he is within 3 units; "corner" = open again if one of us stood .6 aside):
+| | slashes | with a wall between | chance of a slash at 1.6 to 2.2: open | at a corner | deep behind a wall |
+|---|---|---|---|---|---|
+| flag4x (40M) | 793 | 9.3% | 19.1% | 35.3% | 11.4% |
+| flag_new (40M) | 659 | 7.0% | 13.5% | 25.3% | 23.1% |
+| L300_200 (200M) | 1,087 | 1.3% | 19.9% | 16.4% | 5.9% |
+
+- None of the 134 swings with a wall between killed.
+- The two of 40M slash at a corner at least as readily as in the open. Few looks there (37, 37, 22), so the size of that is rough; the 9.3, 7.0 and 1.3% are not.
+- **200M steps teach most of it from the same picture.** L300 differs from the others by its length and its luck alone (same inputs).
+- ANALYSIS, medium: a finer picture is not needed, one number is enough. It should say by how much the line is open or cut (how far the nearest wall end is to the side of it), not only yes or no: with that the bot sees a corner coming.
+- Some swings with a wall between may be meant for a crate or a disc; not told apart.
+
 ## D324 (2027-01-02): Do the memory and the playstyle input need more steps?
 **Allen** (row 231): "could it be possible that [...] they do actually help, but we just don't have enough training data and didn't do enough steps? [...] maybe the simpler model trained faster, but the more complex one would have a higher ceiling." Then: "let's try queuing a new autoencoder test that runs to 200 million. What about the LSTM test history one?"
 
