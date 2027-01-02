@@ -7570,3 +7570,35 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 **What was done:** `bfu status` has a LOOK line and the page a red one while the level is 2 or more. macOS tells it without admin rights: `notifyutil -g com.apple.system.thermalpressurelevel`. Allen got a message on the phone: lid open, on something hard.
 **For comparisons of speed on the laptop:** look at the heat level first.
 
+## D314 (2027-01-01): A recall bot that ignores its own boomerang, and boomerangs knocked out of a hand
+**Allen**, on a round against RQ_few (Enclosed, 18:22): "seems like the recall bot doesn't even see where its own boomerang is?? something wrong with autorouter?" (row 222).
+**What happened:** it threw at 2.2 s and missed. The boomerang lay still from 3.4 s until the bot died at 15.5 s. The bot came within 2.1 of it and never took it.
+- **It has no auto router.** RQ_few is of December 30, the router input became standard a day later (D286). Without it: all 45 of Gen 0 and 9 of 10 of Gen 1. With it: G1_CR_few, all 15 of Gen 2, and the flagships from flag_new on.
+- **It is told the right place.** The round played again inside the net, everything held to the recording: 383 decisions with the boomerang on the ground, 0 wrong.
+- **It wants the enemy instead.** Mean walking direction in those decisions (+1 straight to it, -1 straight away):
+| | to its boomerang | to the enemy | holds recall |
+|---|---|---|---|
+| RQ_few, enemy without a boomerang (287) | -.20 | +.60 | 5% |
+| RQ_few, enemy armed (96) | +.45 | -.50 | 11% |
+| G1_CR_few, all | +.22 | -.25 | 71% |
+| flag4x, all | +.70 | -.22 | 0% |
+  It came close to the boomerang only because Allen stood there: with the boomerang taken out of its inputs it walks the same way (+.26 against +.29).
+- **It hardly calls it back either** (48 rounds each against PC_s55 and SK_118, share of the time its boomerang is out; `recallworth.py`): RQ_few holds recall 2.4%, the button pulls .8%. G1_CR_few 50% and 34%. flag4x 0. RQ_few is without a boomerang 83% of the time.
+
+**Allen:** "if our bot punches another bot and makes them drop their boomerang [...] How would we be teaching that? [...] if we're currently unarmed, it should auto route us to the nearest boomerang on the ground" (row 223).
+- **The rule of the game:** a boomerang knocked out of a hand is nobody's once it slows down, and whoever gets there first takes it (sim.rs, public_timer; Player.cs 2537, 2643). One that was thrown stays its owner's.
+- **The gap:** the router's place "my disc" asks for mine > .9 (goals.py and allen_goals.rs), and a knocked-out one is marked .5, nobody's. So no router bot is ever led to one, not even to its own.
+- **The rule itself was tested** (D278): "the enemy, or its own disc when it has none" 77.4, always the enemy 72.5, the taught router with 13 places 78.2. Allen chose the one with 13 places.
+- **How often** (`probes/loosedisc.py`, main three maps, against PC_s55, SA_118, SK_118, G2_SMCO; who got it is judged by who stood nearer when it vanished):
+| | flag4x, 823 rounds | flag3g, 751 rounds |
+|---|---|---|
+| knocked out of a hand, in 100 rounds | 36 | 40 |
+| we knocked out his | 275 | 277 |
+| - we take it; rounds won | 10%; 100% | 14%; 94% |
+| - he gets it back; rounds won | 15%; 69% | 17%; 53% |
+| - nobody takes it; rounds won | 75%; 95% | 68%; 93% |
+| he knocked out ours | 21 | 21 |
+| - we get it back; rounds won | 43%; 100% | 29%; 83% |
+| - nobody takes it; it lies for; rounds won | 38%; 21 s; 50% | 48%; 25 s; 55% |
+- **What it can be worth** (ANALYSIS, rough: as if every lost race became a won one, and nothing else differed): 2 to 3.5 points.
+- **Proposed:** "my disc" becomes the nearest boomerang he may take, his own or nobody's on the ground. First without training on flag4x and flag3g (is it picked up more often?), then a training with two seeds an arm.
