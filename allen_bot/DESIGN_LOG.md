@@ -7807,3 +7807,27 @@ Laptop only (`beside.py`). With two flagships the graphics chip was busy 95-98% 
 **Why it did not work before:** torch needed 60 ms for a critic step on one core, 8-11 on the chip. Only 13 of them were the big products; the rest was the gradient of GELU, one number at a time, and the small map pictures. Both are written as a few large steps now (the same sums, apart by 1e-6): 25 ms.
 **The same learning:** the rows of every step are drawn as before, the numbers differ by rounding. After three updates the critic's weights are within .2% of their way from those learned on the chip, its values within .1%; the same start gives the same weights twice. A state saved either way goes on either way (test_beside.py).
 Nets whose critic reads the actor's map or shares it, `--overlap`, `--rewind`, extra critic passes and nets without a memory keep the critic on the chip. `ALLEN_CRITIC_BESIDE=0` switches it off, for a run that has to match an older one.
+
+## D318 (2027-01-01): The bots do not know that Maze's portal leads anywhere
+Row 226, Allen on 20270101_232425_maze_botmatch_r6_Human_vs_G1_RW_26: "It does not seem like the bot is aware that I'm across the portal. It only reacts once I go through the portal." **Allen is right, for all our bots.** Maze is the only one of the three maps with a portal (one pair: right wall, left wall; 25 to walk from one mouth to the other).
+
+**The round.** In 139 decisions (4.6 s) Allen stood 3 or more nearer through the portal: 6.7 through it on average, 18.2 in a straight line. The arrow to the enemy said 21.3 to walk and pointed away from the portal (cos -.85 to it). The bot moved at 2.6 then, at 7.5 in the 113 decisions in which Allen was under 8 away without a portal.
+
+**What knows the portal.** The round was fed to the bot twice, the second time with the portals taken out of its map. Of 2,561 numbers 5 ever differ, in at most 4 of 308 decisions (flag4x, which has the router: 9 numbers, at most 16):
+| input | knows the portal? |
+|---|---|
+| where a dash lands, where a flying boomerang goes | yes (D148, D243); all that differed here was the enemy's dash |
+| where the enemy is, how far | no: the straight line |
+| the arrow to the enemy and how far to walk (zonenav.py, bodyroute.py, allen_arrow.rs) | no |
+| auto router and navigator (routes.py: walk, jump, crate, lever) and their places | no |
+| the pay for following the navigator (goals.pay) | no: walking up to the portal to get at him makes the way longer, which costs pay |
+| the map pictures (mapgrid.py: wall, box, switch, hazard, edge) | no: the portal is not drawn |
+| shots.py (sure throws) | no, and it says so |
+| the simulator's own inputs (the run above could not show it, they came from a map with its portals both times) | no: nothing about portals in `write_observations_v2`; the enemy across the portal or as far elsewhere changes his position only |
+
+**How much.** Of all pairs of places on Maze the portal is the shorter way for 14%, by 3 or more for 9%. `probes/portals.py`, 646 rounds on Maze between our bots: it is 3 or more shorter in 3 to 10% of the time, and they go through it 57 times, 9 in 100 rounds. In 34 recorded Maze rounds against a human: humans 54 times, bots once. In those rounds the bot stands still in 33% of the frames with the human near across the portal, in 18% with the human as near without it.
+ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. So both are needed: inputs that count the portal, and opponents that use it. Our own bots may become those once their router leads them through.
+
+**Not the portal:** in the same round its boomerang lay on its own side from 3.3 s to the end, 9 to 11 to walk, and it never fetched it. G1_RW_26 has no router (as RQ_few, D314).
+
+**Proposed:** 1. the portal as a fifth kind of step in the routes, for the navigator, the arrow, the distances and the pay; 2. the enemy as seen through the portal (where, how far) and the portal on the map pictures, for a net that is taught them as in widen.py; 3. tested as in D314: the same nets without training first, then 2 short trainings with and 2 without.
