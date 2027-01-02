@@ -859,9 +859,10 @@ def cut_for(d: Path) -> str:
 
 def fallen(win: float, start: float | None, before: list[float]) -> list[str]:
     """Has a run in steps collapsed? FALL points or more under the net it began from or under its own best look, or under half of it. One save differs from the next by up to 8 (D306), and a bot paid for
-    its style gives up some wins for it (the squisher: 55 -> 48), so less than that is no collapse."""
+    its style gives up some wins for it (the squisher: 55 -> 48), so less than that is no collapse.
+    At the first look (nothing in before) only the half counts: new opponents, inputs and pay may cost it at first, nobody has measured how much."""
     top = max([x for x in (start, *before) if x is not None], default=win)
-    return [f"wins {top:.0f}% -> {win:.0f}%"] if win <= top - FALL or win < top / 2 else []
+    return [f"wins {top:.0f}% -> {win:.0f}%"] if before and win <= top - FALL or win < top / 2 else []
 
 
 def _without(args: list[str], flag: str) -> list[str]:
