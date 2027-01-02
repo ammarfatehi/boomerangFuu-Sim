@@ -86,15 +86,16 @@ def free_gb() -> tuple[float, float]:
         return 999.0, 999.0
 
 
-WINDOWS = "/mnt/d"  # the disk of the PC's Linux is a file on that drive (D:\WSL). It grows, never shrinks by itself, and with the drive full nothing in Linux can be written: all trainings died of it on 2027-01-02
+DRIVES = Path("/mnt")  # the disk of the PC's Linux is a file on a Windows drive (X:\WSL). It grows, never shrinks by itself, and with the drive full nothing in Linux can be written: all trainings died of it on 2027-01-02
 DISK_LEAST = 15  # GB: with less than that no training begins
 
 
 def disk() -> tuple[int, str]:
     """-> (GB that can still be written, where that is when it is not simply "the disk")"""
     free = {"": shutil.disk_usage(Path.home()).free}
-    if sys.platform != "darwin" and os.path.ismount(WINDOWS):
-        free[f" on drive {WINDOWS[-1].upper()}:, which holds the disk of Linux"] = shutil.disk_usage(WINDOWS).free
+    if sys.platform != "darwin" and DRIVES.is_dir():
+        on = {f.parents[2] for f in DRIVES.glob("?/WSL/*/ext4.vhdx")} or {d for d in (DRIVES / "c",) if d.is_dir()}  # where nobody moved it, Windows keeps it on C:
+        free.update({f" on drive {d.name.upper()}:, which holds the disk of Linux": shutil.disk_usage(d).free for d in on})
     where = min(free, key=lambda k: free[k])
     return round(free[where] / 1e9), where
 

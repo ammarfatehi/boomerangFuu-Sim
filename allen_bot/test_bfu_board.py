@@ -230,15 +230,19 @@ def test_status_and_page_say_the_same(monkeypatch, capsys):
     assert "Speed 5,000 steps/s" in s and "3.00 of 6M, 5,000/s, done " in s and "GPU 48%" in s and s.count(bfu.clock(r["ends"])) == 3  # the machine, the run, the plan
 
 
-def test_a_full_windows_drive_says_so(monkeypatch):
+def test_a_full_windows_drive_says_so(monkeypatch, tmp_path):
     """2027-01-02: `bfu status` said 709 GB, the room inside Linux, while drive D:, on which its disk lies, was full"""
-    free = {str(bfu_there.HOME): 709e9, "/mnt/d": 3e7}; there = {"/mnt/d"}
-    monkeypatch.setattr(trainq.sys, "platform", "linux"); monkeypatch.setattr(trainq.os.path, "ismount", lambda p: p in there); monkeypatch.setattr(trainq.shutil, "disk_usage", lambda p: SimpleNamespace(free=free[str(p)]))
+    def drive(x):
+        (tmp_path / x / "WSL/Ubuntu").mkdir(parents=True); (tmp_path / x / "WSL/Ubuntu/ext4.vhdx").touch(); return tmp_path / x / "WSL/Ubuntu/ext4.vhdx"
+    (tmp_path / "c").mkdir(); (tmp_path / "e").mkdir(); file = drive("d"); free = {Path.home(): 709e9, tmp_path / "c": 143e9, tmp_path / "d": 3e7, tmp_path / "e": 353e9}
+    monkeypatch.setattr(trainq.sys, "platform", "linux"); monkeypatch.setattr(trainq, "DRIVES", tmp_path); monkeypatch.setattr(trainq.shutil, "disk_usage", lambda p: SimpleNamespace(free=free[Path(p)]))
     gb, at = trainq.disk(); assert gb == 0 and "drive D:" in at
     full = {**dict(mac=False, empty=False, battery=None, free_gb=9.0), **rep()}; say = lambda **k: [x for x in bfu_there.trouble({**full, **k}) if "GB left" in x]
     assert say(disk_gb=gb, disk_at=at) == ["only 0 GB left on drive D:, which holds the disk of Linux: at 0 everything there dies"] and say(disk_gb=12) and not say(disk_gb=132, disk_at=at)
-    free["/mnt/d"] = 132e9; assert trainq.disk()[0] == 132
-    there.clear(); assert trainq.disk() == (709, "")
+    free[tmp_path / "d"] = 132e9; assert trainq.disk()[0] == 132
+    file.unlink(); drive("e"); assert trainq.disk()[0] == 353 and "drive E:" in trainq.disk()[1]  # somebody moved it
+    (tmp_path / "e/WSL/Ubuntu/ext4.vhdx").unlink(); assert trainq.disk()[0] == 143 and "drive C:" in trainq.disk()[1]  # where Windows puts it
+    monkeypatch.setattr(trainq, "DRIVES", tmp_path / "none"); assert trainq.disk() == (709, "")
 
 
 def test_a_laptop_that_is_too_hot_says_so(monkeypatch):
