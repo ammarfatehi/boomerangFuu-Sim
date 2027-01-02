@@ -26,6 +26,12 @@ import numpy as np
 from allen_bot.cores import CHECKS, crew
 
 
+def real_maps(names: str) -> str:
+    """"maze,maze~1" -> "maze,maze": a start for practice (eval_bots.at_the_door, D319) is no map of a match. The harness does not know it, so the check played 27 minutes
+    in the slow way and then had no verdict (Speed 46)."""
+    return ",".join(n.strip().partition("~")[0] for n in names.split(",") if n.strip())
+
+
 def _train_side(args):
     ck, opp, episodes, seed, greedy, envs, side = args
     import torch
@@ -142,7 +148,7 @@ def harness_rounds(npz: str, opp: str, n: int, seed: int, greedy: bool, arenas: 
     the harness, with the match bot's own code, plays the first of the same rounds too, and they have to come out the same, to the tick. If not, it plays them all."""
     def play(ks) -> list:
         ks = sorted(ks, key=lambda k: -quick[k][2]) if quick else list(ks)  # the longest first: a round of half a minute that begins last is waited for (Speed 26)
-        got = dict(zip(ks, pool.map(_harness_side, [(npz, opp, k, seed + k, greedy, arenas) for k in ks], chunksize=1)))
+        got = dict(zip(ks, pool.imap(_harness_side, [(npz, opp, k, seed + k, greedy, arenas) for k in ks], chunksize=1)))  # imap: a round that cannot be played is said at once, `map` plays all the others first
         return [got[k] for k in sorted(got)]
     if quick is None:
         return play(range(n)), "all in the harness"
@@ -213,7 +219,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=20261221)
     a = ap.parse_args()
     os.environ.setdefault("ALLEN_BIAS_DIR", "1")  # the deployed route input (submission_v2); xs.sh trains with it
-    os.environ.setdefault("ALLEN_ARENAS", "rooms,maze,enclosed")
+    os.environ["ALLEN_ARENAS"] = real_maps(os.environ.get("ALLEN_ARENAS", "rooms,maze,enclosed"))
     from allen_bot.submission_v2 import export
 
     tmp = tempfile.mkdtemp()

@@ -18,6 +18,7 @@ class Pool:
     def map(self, f, jobs, chunksize=1):
         self.asked += [j[2] for j in jobs]
         return [f(j) for j in jobs]
+    imap = map
     def map_async(self, f, jobs, chunksize=1):
         done = self.map(f, jobs)
         return type("Later", (), {"get": lambda _: done})()
@@ -54,6 +55,12 @@ def test_side_by_side_is_the_harness(tmp_path, monkeypatch):
     monkeypatch.setenv("ALLEN_OLD_EXAM", "1"); assert gate._side_by_side(npz, "juker", 4, 0, False, MAPS, 1) is None
 
 
+def test_practice_starts_are_played_as_their_map():
+    """A run that starts half of its rounds at a doorway (D319): the match has no such map, and the gate must not go the slow way because of it."""
+    assert gate.real_maps("maze,maze, maze~1,maze~3") == "maze,maze,maze,maze" and gate.real_maps("rooms,maze,enclosed") == "rooms,maze,enclosed"
+    assert set(gate.real_maps(",".join(Q.MAPS + ["maze~2"])).split(",")) == set(Q.MAPS)
+
+
 def test_the_whole_gate(monkeypatch, capsys):
     """The way through main: with the rounds side by side it says what it says without them, and it says how they were played."""
     real = lambda j: (float(j[2] % 5 != 0), 0.0, 100 + j[2] % 7, 1.0, j[2] % 2, j[5][(j[2] // 2) % len(j[5])])
@@ -65,7 +72,7 @@ def test_the_whole_gate(monkeypatch, capsys):
         def __enter__(self): return self
         def __exit__(self, *a): pass
     monkeypatch.setattr(gate, "crew", lambda *_: type("C", (), {"Pool": Here}))
-    monkeypatch.setenv("ALLEN_ARENAS", ",".join(MAPS)); out = []
+    monkeypatch.setenv("ALLEN_ARENAS", ",".join(["maze~1"] + MAPS[1:])); out = []
     for quick in (False, True):
         here = []; monkeypatch.setattr(gate, "_side_by_side", lambda npz, opp, n, seed, greedy, arenas, procs: [real((npz, opp, k, seed, greedy, arenas)) for k in range(n)] if quick else None)
         monkeypatch.setattr(sys, "argv", ["gate", "x.pt", "mickbot", "--episodes", "200", "--procs", "2"])

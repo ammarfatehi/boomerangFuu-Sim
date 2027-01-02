@@ -7878,3 +7878,10 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 
 **2. Playstyle: plan `style200`.** A new flagship from nothing (three starts, the best at 3M), 200M, told the autoencoder's 3 numbers, four more move heads, otherwise the recipe of the next flagship, which is its twin. Waits for a free place behind Gen 3.
 - **Marks, before the run.** At 20, 40, 60, 100, 150 and 200M the same net is told the right style, nothing, and another bot's, against strangers and outside bots. It uses it: right is 3 or more above nothing and above another's, at 150 and 200M. In the final bot: that, and not under its twin. Right under 1.5 above nothing at 100M and at 150M: it ends there and the input is out for good.
+
+## Speed 46 (2027-01-02): the check before a run that practises at a doorway
+Found at 00:20: the check "training = real match" of SQ_EDGE_1_1 (D319) had held the PC's only free check place for 27 minutes, with two sessions' tests and the next squisher behind it. It could not end well. Half of its rounds are on "maze~1" to "maze~3", starts for practice that only the training knows. The side-by-side way (quickexam) did not know these names and left all 400 rounds to the slow harness; the harness did not know them either, and `pool.map` says so only when all other rounds are played: no verdict, and the same again for the next run.
+- `gate.real_maps`: the check plays a practice start as its map (maze), on both sides, so the side-by-side way plays it as for every other run. A match never starts at a doorway, so nothing that can happen in a match goes unchecked.
+- `pool.imap` in place of `map`: a round that cannot be played ends the check at once.
+- `numbers_on` (the exam's `--maps`) takes maze~1 as maze too; before, the score after such a run would have stopped with an error.
+Checks of runs without "~" are as they were.
