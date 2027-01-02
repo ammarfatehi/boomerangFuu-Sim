@@ -125,17 +125,25 @@ def test_every_answer_of_real_play(monkeypatch, fast, together, style, router):
 STEPS = 240
 
 
-def test_the_card_picks_the_places(monkeypatch):
+@pytest.mark.parametrize("portal", (False, True))
+def test_the_card_picks_the_places(monkeypatch, portal):
     """Speed 37: the auto router on the card names the place a worker's own would, for our bot and for its opponents, and everybody hears the same way there. One opponent is not led: nothing is written into its inputs.
-    The card rounds in its own way, so two places rated alike to the sixth digit may change sides."""
+    The card rounds in its own way, so two places rated alike to the sixth digit may change sides.
+    portal (D318): on Maze, the two in front of the two mouths, so they see each other through the portal and the ways there are told from that line."""
     from allen_bot.cardplay import Card, buffers
     from allen_bot.env import AllenVecEnv
     from allen_bot.navigator import NAV_AT, NAV_W, SPOTS_W
     from allen_bot.snapshot import SnapshotPool
     monkeypatch.setenv("ALLEN_ARENAS", EVENT)
     n = 48
-    env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, nav_input=True, body_route=True, **KW)
-    me, foes, told = net(env.obs_dim, 1, 64, nav=True), [net(env.obs_dim, 2, 64, nav=True), net(env.obs_dim, 3, 0), net(env.obs_dim, 4, 64, nav=True)], np.random.default_rng(5)
+    more, arch = {}, dict(nav=True)
+    if portal:
+        from allen_bot import env as E
+        from allen_bot.test_beyond import _posts
+        monkeypatch.setenv("ALLEN_ARENAS", "maze"); more, arch = dict(map_truth=True, portal_foe=True, spawn_jitter=.5), dict(nav=True, map=True, foe=True)
+        posts = [_posts(AllenVecEnv(num_envs=1, seed=3, **KW).arena_infos[0])]; monkeypatch.setattr(E, "spawn_alts", lambda *a: posts)
+    env = AllenVecEnv(num_envs=n, seed=3, seat_flip=.5, nav_input=True, body_route=True, **KW, **more); through = 0
+    me, foes, told = net(env.obs_dim, 1, 64, **arch), [net(env.obs_dim, 2, 64, **arch), net(env.obs_dim, 3, 0), net(env.obs_dim, 4, 64, **arch)], np.random.default_rng(5)
     for p in (me, foes[0], foes[2]):
         with torch.no_grad():
             p.actor_enc.trunk[0].weight.normal_(0, .03)  # they listen to all inputs
@@ -153,7 +161,7 @@ def test_the_card_picks_the_places(monkeypatch):
     for t in range(STEPS):
         pool.ask_card(env, box, {0, 1, 2})
         env.navigator.ask(box["spots"])
-        q, sides = pool._asked, []
+        q, sides = pool._asked, []; through += 0 if env._look is None else len(env._look.r)
         for nav, feat, pick in ((env.navigator, env._feat_obs, "pick"), (pool.nav, q["feat"], "foe_pick")):
             if nav is not None and nav.open is not None and len(nav.open[0]):
                 r, spots = nav.open
@@ -180,7 +188,7 @@ def test_the_card_picks_the_places(monkeypatch):
         assert not feat[q["rows"][~led]][:, here].any() and (feat[q["rows"][led], NAV_AT] == 1).all()
         fresh = env.ended.copy()
     print("picked", asked, "other than the worker", other, "rated apart by", gap, "places", sorted(places))
-    assert asked > 10000 and other <= asked // 2000 and gap < .05 and len(places) > 5  # .05 of SHARP = 200: .00025 of a rating
+    assert asked > 10000 and other <= asked // 2000 and gap < .05 and len(places) > (3 if portal else 5) and (through > 500) == portal, through  # .05 of SHARP = 200: .00025 of a rating
 
 
 def test_side_by_side_says_the_same(monkeypatch):
