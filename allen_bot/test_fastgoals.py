@@ -61,13 +61,49 @@ def test_my_disc_is_the_nearest_one_he_may_take(monkeypatch, rust):
     x, foe, far, near, his = (spots(rng, nav, 0, n) for _ in range(5)); O, D, W = G.O, G.D, G.W; gap = lambda q: np.hypot(*(q - x).T); far, near = np.where((gap(far) > gap(near))[:, None], far, near), np.where((gap(far) > gap(near))[:, None], near, far)
 
     def place(*discs, armed=0.0, take=.4):
-        monkeypatch.setattr(G, "TAKE", take); g = G.Goals(I, n, body=True); f = np.zeros((n, F.DISC_SLICE_END + 7), np.float32); f[:, :2], f[:, 6] = (x - mid) / wh * 2, armed; f[:, O:O + 2], f[:, O + 4] = (foe - x) / wh, 1
+        monkeypatch.setattr(G, "TAKE", take); monkeypatch.setattr(G, "WALKED", False); g = G.Goals(I, n, body=True); f = np.zeros((n, F.DISC_SLICE_END + 7), np.float32); f[:, :2], f[:, 6] = (x - mid) / wh * 2, armed; f[:, O:O + 2], f[:, O + 4] = (foe - x) / wh, 1
         for d, (q, mine) in enumerate(discs): f[:, D + d * W:D + d * W + 2], f[:, D + d * W + 6], f[:, D + d * W + 7] = (q - x) / wh, 1, mine
         if not rust: g.core = False
         out = g.refresh(z, f, wh, mid, np.zeros((n, 11), np.float32), (L.home[z], np.zeros((n, 4), np.float32), pb), None, L.sync(z, L.home[z], pb)); assert (g.core is not False) == rust; return g.ok[:, G.DISC].copy(), out[:, 4 * G.DISC:4 * G.DISC + 4].copy()
     free, mine = place((his, 0), (near, .5), (far, 1)), place((near, 1)); same(free[1], mine[1]); assert free[0].mean() > .9 and (free[0] == mine[0]).all()
     same(place((near, 1), (far, .5))[1], mine[1]); same(place((near, .5), (far, 1), take=.9)[1], place((far, 1))[1])
     assert not place((his, 0))[0].any() and not place((near, .5), (far, 1), armed=1.0)[0].any() and not place((near, .5), take=.9)[0].any()
+
+
+def two(I, L, g, x, discs):
+    """Nobody near, he stands at x without a disc, and these lie on the ground: one he may take has 1 or .5 -> refresh"""
+    n = len(x); z = np.zeros(n, np.int64); wh, mid = (np.tile(np.array(I[0][k], np.float32), (n, 1)) for k in ("size", "center")); pb = np.zeros((n, L.n_pr), np.float32); D, W = G.D, G.W
+    f = np.zeros((n, F.DISC_SLICE_END + 7), np.float32); f[:, :2] = (x - mid) / wh * 2
+    for d, (q, mine) in enumerate(discs): f[:, D + d * W:D + d * W + 2], f[:, D + d * W + 6], f[:, D + d * W + 7] = (q - x) / wh, 1, mine
+    return g.refresh(z, f, wh, mid, np.zeros((n, 11), np.float32), (L.home[z], np.zeros((n, 4), np.float32), pb), None, L.sync(z, L.home[z], pb))
+
+
+@pytest.mark.parametrize("rust", [True, False])
+@pytest.mark.parametrize("arena", ["maze", "square"])
+def test_the_nearest_is_the_shortest_walk(monkeypatch, arena, rust):
+    """D326: of two he may take the one he is at sooner on foot, wherever the other lies; the enemy's own counts for nothing"""
+    n = 120; I, nav, L = world(monkeypatch, arena, n); rng = np.random.default_rng(3); x, a, b, his = (spots(rng, nav, 0, n) for _ in range(4)); new = lambda: G.Goals(I, n, body=True)
+    def one(discs):
+        g = new(); g.core = None if rust else False; two(I, L, g, x, discs); assert (g.core is not False) == rust; return g.dist[:, G.DISC].copy(), g.next[:, G.DISC].copy(), g.ok[:, G.DISC].copy()
+    (da, na, oa), (db, nb, ob), (d, m, ok) = one([(a, 1)]), one([(b, .5)]), one([(his, 0), (a, 1), (b, .5)]); near = np.minimum(np.where(oa, da, 99), np.where(ob, db, 99))
+    assert (ok == oa | ob).all() and (d[ok] <= near[ok] + 1.5).all()  # a cell is 1 wide, a step across it 1.4
+    sure = ok & (abs(np.where(oa, da, 99) - np.where(ob, db, 99)) > 3); assert sure.sum() > 60; same(m[sure], np.where((da < db)[:, None], na, nb)[sure])
+    crow = lambda q: np.hypot(*(q - x).T); assert (sure & ((crow(a) < crow(b)) != (da < db))).sum() >= 4  # where the old way was wrong
+    same(d, one([(b, .5), (his, 0), (a, 1)])[0])  # in any order
+
+
+def test_who_follows_it_arrives(monkeypatch):
+    """Allen, 2027-01-02: "whenever it starts heading to that direction, the other boomerang becomes closer". Maze, the way he is told taken to the letter from 150 places, two discs lying still"""
+    n = 150; I, nav, L = world(monkeypatch, "maze", n); rng = np.random.default_rng(4); x0, a, b = (spots(rng, nav, 0, n) for _ in range(3)); x0[0], a[0], b[0] = (-10.45, -9.03), (-15.45, -11.03), (-14.45, 4.97)
+    def stuck(walked):
+        monkeypatch.setattr(G, "WALKED", walked); g, x, going, other = G.Goals(I, n, body=True), x0.copy(), np.ones(n, bool), np.zeros(n, bool)
+        for _ in range(500):
+            two(I, L, g, x, [(a, 1), (b, .5)]); other |= (g.lever[:, G.DISC] >= 0) | g.crate[:, G.DISC] | ~g.ok[:, G.DISC]  # there he has to hit something
+            going &= np.minimum(np.hypot(*(a - x).T), np.hypot(*(b - x).T)) > 1.0; v = g.next[:, G.DISC] - x; l = np.hypot(*v.T)[:, None]; go = going & ~other
+            x = np.where(go[:, None], np.where(g.jump[:, [G.DISC]] | (l < .25), g.next[:, G.DISC], x + v / np.maximum(l, 1e-6) * .25), x).astype(np.float32); t = g.t[0]
+            for (door, _), (out, _) in zip(getattr(t, "doors", ()), getattr(t, "beyond", ())): x[go & (np.hypot(*(x - t.cells[door]).T) < .3)] = t.cells[out]  # a portal he is led into (D318)
+        assert other.sum() < n / 2; return going & ~other
+    assert stuck(False)[0] and not stuck(True).any()  # the first version of D326 counted from the middle of his cell: two equally far ones, and it still went on for ever in 6 of 14,000
 
 
 def test_only_his_own_disc_if_asked_so(monkeypatch):
