@@ -109,6 +109,8 @@ G2_DMFW = { gen = 2, box = "direct many far open", sum = "01440ac07827fa4f" }
 G2_WT_far = { gen = 2, box = "direct few far open", sum = "dd98a111fd0b42c4" }
 G2_RB_few = { gen = 2, box = "return few close open", win = 67, sum = "037f5ba46a985989" }
 G2_RB_many = { gen = 2, box = "return many close open", win = 81, sum = "95d7fe7c36a48bdf" }
+SQ_EDGE_20 = { gen = 2, of = "SQ_EDGE", at = 20, box = "bounce many far open", sum = "2cfe3af75029dc2f" }
+SQ_EDGE_30 = { gen = 2, of = "SQ_EDGE", at = 30, box = "return many far open", sum = "f3f4bad78440e4ba" }
 
 [out]
 PA = "paid by what a study of Ian's bot showed (D206)"

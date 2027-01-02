@@ -7952,7 +7952,24 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
 - The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
 - **SQ_RW_36_1 at 5M: nothing yet.** .2 +- .1 squishes of 100 rounds (RW_36, its start: .6 +- .1), .5% of its switch hits squish (1.9%), wins 29% (32%). Looked at again at 10M and 20M; neither mark there at 20M ends it.
-- **SQ_RW_36_1 at 10M: going the other way.** .1 +- .1 squishes of 100 rounds, switch hits a round .13 (its start: .30), wins 38% (32%): it wins more and leaves the switches alone. ANALYSIS, likely: it hits a switch so seldom that the pay almost never comes, so nothing pulls it there, while EDGE_1 began at .42. The rule stays: judged at 20M. SQ_EDGE_1 counted again at 10M in the same rounds: 3.6 +- .6, 5.1% of its hits, both marks passed.
+- **SQ_RW_36_1 at 10M: going the other way.** .1 +- .1 squishes of 100 rounds, switch hits a round .13 (its start: .30), wins 38% (32%): it wins more and leaves the switches alone. ANALYSIS, likely: the pay comes too seldom to pull it there (.6 to .9 squishes in 100 rounds at its start). EDGE_1 began with fewer squishes and learned all the same, so this does not explain the difference. The rule stays: judged at 20M. SQ_EDGE_1 counted again at 10M in the same rounds: 3.6 +- .6, 5.1% of its hits, both marks passed.
+
+**Result of both (2027-01-02, D319).** Plain Maze, normal spawns; the last column: rooms, maze and enclosed, four foes (`boxes.py`, seeds 11 and 12).
+| | squished him, of 100 rounds | share of its kills | of its switch hits | wins on Maze | wins, three maps |
+|---|---|---|---|---|---|
+| EDGE_1 (start) | .1 to .3 | .4 to .6% | .4 to .7% | 47 to 55% | 60% |
+| 10M | 3.6 to 4.0 | 7 to 8% | 5.1% | 50% | 50% |
+| 16M | 6.1 +- .7 | 15% | 4.4% | 44% | 51% |
+| 20M | 4.7 +- .6 | 14% | 3.4% | 44% | 54% |
+| 30M | 9.7 +- .9 | 24% | 7.7% | 42% | 42% |
+| 40M | 4.5 +- .6 | 15% | 3.7% | 36% | 33% |
+| RW_36 (start) | .6 to .9 | 2 to 3% | 1.9 to 3.0% | 31% | |
+| SQ_RW_36_1 20M | .2 +- .1 | .5% | .5% | 34% | |
+- SQ_EDGE_1 passes both marks at every look. SQ_RW_36_1 passes neither at 20M: stopped there, as written before the runs.
+- **More steps made the good one worse.** Between 20M and 40M it lost 21 points on the three maps. It trained on Maze alone, half of the rounds at a door, against four flagships. Which of these did it was not tested. By D327's rule (15 under the start) it would have ended at 30M.
+- In the league: SQ_EDGE_20 and SQ_EDGE_30, one family, Gen 2. 30M was picked as the best of seven saves, so its 9.7 flatters it a little; 18 points fewer wins than its start is the price for the most squishes. 40M is left out.
+- It is a practice bot that squishes, not one that kills mostly by it: three quarters of its kills are throws even at 30M.
+- Why one learned and the other did not is open: both began with about the same switch hits (.33 to .42 and .30 to .32 a round), and RW_36 even with more squishes. One seed each: it may be luck.
 - The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
 
 ## D327 (2027-01-02): One place for the shares; all of Gen 3 trains by it; collapse ends a run; 11 more styles

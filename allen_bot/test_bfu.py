@@ -502,7 +502,7 @@ def test_four_groups_of_opponents_are_sorted_and_counted():
     r = bfu.plan_of(d)["runs"]; L = bfu._league(); a, b = r["OLD_1"], r["NEW_1"]; pool = list(b["pool"]); i = b["args"].index("--pool-groups"); n, m = map(int, b["args"][i + 1:i + 3])
     assert sorted(pool) == sorted(a["pool"]) and "--pool-groups" not in a["args"] and pool[:7] == list(bfu.PRACTICE) and n == 7
     all_ = L.read(); newest = max(x.get("gen", 0) for x in all_.values()); strong = {k[len("past:~/.bfu/league/"):-3] for k in pool[7:7 + m]}
-    assert strong == {k[len("past:~/.bfu/league/"):-3] for k in L.strong()} and {k for k, x in all_.items() if x["kind"] == "flagship" or x.get("gen", 0) == newest} <= strong and len(pool) > 7 + m
+    assert strong == {k[len("past:~/.bfu/league/"):-3] for k in L.strong()} and {k for k, x in all_.items() if x["kind"] == "flagship" or x.get("gen", 0) == newest and x.get("at", 0) == max(y.get("at", 0) for y in all_.values() if y.get("of") == x.get("of"))} <= strong and len(pool) > 7 + m
     named = {"practice": 1, "past:laptop:~/.bfu/league/flag4x.pt": 1, "past:laptop:~/src/x/other.pt": 1}; x = bfu.plan_of({**d, "pool": named, "arms": {"A": d["arms"]["NEW"]}})["runs"]["A_1"]
     assert list(x["pool"])[7].endswith("flag4x.pt") and x["args"][x["args"].index("--pool-groups") + 1:][:2] == ["7", "1"]
     for bad, why in (("--pool-split 0.35 0.35 0.2 0.1 --pool-keep 7 0.5", "says it all"), ("--pool-split 0.35 0.35 0.2 0.1 --pool-groups 7 3", "counted here")):
