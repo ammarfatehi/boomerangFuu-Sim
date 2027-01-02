@@ -69,6 +69,9 @@ def extras(b, seen: np.ndarray, said: np.ndarray | None = None) -> np.ndarray:
     if "actor_enc.map_input" in b.w:  # D308
         from allen_bot.mapindex import index_of
         x.append(np.ascontiguousarray(index_of(seen), F32))
+    if "actor_enc.change_input" in b.w:  # row 228
+        from allen_bot.mapchange import change_of
+        x.append(np.ascontiguousarray(change_of(seen), F32))
     return np.concatenate(x, -1) if x else np.zeros((len(seen), 0), F32)
 
 

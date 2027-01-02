@@ -21,16 +21,27 @@ RUST_BOTS = {"random": 1, "chaser": 2, "spammer": 3}
 STAT = {"kills": 0, "deaths": 2, "d_boom": 5, "d_slash": 6, "d_hazard": 3, "d_sd": 4, "self_k": 1, "parries": 8, "throws": 12, "slashes": 14, "pickups": 10}
 
 
+def at_the_door(arena_json: str, k: int) -> str:
+    """D319, "maze~1": the same map, and the two start at moving wall k (from 1): one where the wall stands after the next switch, the other in front of the nearest switch
+    (each up to 1.5 from there by the tournament's own jitter, and who gets which place is a coin, as on any map). For practice starts of a bot that shall learn to squish."""
+    a = json.loads(arena_json); m = a["moving_walls"][k - 1]["positions"][1]
+    s = min(a["switches"], key=lambda s: (s["x"] - m["x"]) ** 2 + (s["y"] - m["y"]) ** 2)
+    a["player_spawns"] = [{"x": s["x"] + .9 * s["up_x"], "y": s["y"] + .9 * s["up_y"]}, {"x": m["x"], "y": m["y"]}]
+    return json.dumps(a)
+
+
 def load_world(arena_glob: str = "*.json"):
     const = (ROOT / "data" / "game_constants.json").read_text()
     files = sorted((ROOT / "data" / "arenas").glob(arena_glob))
     only = os.environ.get("ALLEN_ARENAS")  # D73: e.g. "rooms,maze,enclosed" = the tournament maps
     if only and arena_glob == "*.json":
         want = [n.strip() for n in only.split(",") if n.strip()]
-        files = [ROOT / "data" / "arenas" / f"{n}.json" for n in want]
+        files = [ROOT / "data" / "arenas" / f"{n.partition('~')[0]}.json" for n in want]
         missing = [str(f) for f in files if not f.exists()]
         assert not missing, f"ALLEN_ARENAS: no such arena {missing}"
     jsons = [f.read_text() for f in files]
+    if only and arena_glob == "*.json":
+        jsons = [at_the_door(j, int(n.partition("~")[2])) if "~" in n else j for j, n in zip(jsons, want)]
     wh = []
     for j in jsons:
         b = json.loads(j)["bounds"]

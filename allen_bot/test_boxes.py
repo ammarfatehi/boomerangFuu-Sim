@@ -15,7 +15,7 @@ import bfu_league as L  # noqa: E402
 
 def bot(weapon="map", main=70, dashes=42.0, close=100.0, wall=60.0, win=50.0, own=40):
     rest = [w for w in B.WEAPONS if w != weapon]
-    return dict(weapon=weapon, share={weapon: main, **{w: (100 - main) / 4 for w in rest}}, dashes=dashes, close=close, wall=wall, win=win, own=own)
+    return dict(weapon=weapon, share={weapon: main, **{w: (100 - main) / len(rest) for w in rest}}, dashes=dashes, close=close, wall=wall, win=win, own=own)
 
 
 def test_a_net_keeps_its_style_until_it_is_clearly_across_a_line():

@@ -5,6 +5,7 @@ import sys
 
 import torch
 
+from allen_bot.mapchange import CHANGE_W
 from allen_bot.policy import AllenPolicy, arch_from_state_dict, ckpt_obs_dim
 
 
@@ -101,7 +102,7 @@ def add_edge(sd: dict) -> dict:
     if "actor_enc.edge_input" in sd: raise ValueError("it is told already")
     out = {k: v.clone() for k, v in sd.items()}
     for e in ["actor_enc."] + ["actor_enc.router.enc."] * ("actor_enc.router.head.weight" in sd):  # the auto router's net reads the same inputs
-        t = e + "trunk.0.weight"; out[t] = _room(sd[t], EDGE_W, sd, e, {"nav_input": NAV_W, "map_input": INDEX_W}); out[e + "edge_input"] = torch.tensor(1.0)
+        t = e + "trunk.0.weight"; out[t] = _room(sd[t], EDGE_W, sd, e, {"nav_input": NAV_W, "map_input": INDEX_W, "change_input": CHANGE_W}); out[e + "edge_input"] = torch.tensor(1.0)
     return out
 
 
@@ -111,7 +112,7 @@ def add_nav(sd: dict) -> dict:
     from allen_bot.navigator import NAV_W
     if "actor_enc.nav_input" in sd or "actor_enc.goals" in sd: raise ValueError("it is told already, or it has places of its own (--goals)")
     out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"
-    out[t] = _room(sd[t], NAV_W, sd, "actor_enc.", {"map_input": INDEX_W}); out["actor_enc.nav_input"] = torch.tensor(1.0)
+    out[t] = _room(sd[t], NAV_W, sd, "actor_enc.", {"map_input": INDEX_W, "change_input": CHANGE_W}); out["actor_enc.nav_input"] = torch.tensor(1.0)
     return out
 
 
@@ -120,7 +121,15 @@ def add_index(sd: dict) -> dict:
     from allen_bot.mapindex import INDEX_W
     if "actor_enc.map_input" in sd: raise ValueError("it is told already")
     out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"
-    out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], INDEX_W)], 1); out["actor_enc.map_input"] = torch.tensor(1.0)
+    out[t] = _room(sd[t], INDEX_W, sd, "actor_enc.", {"change_input": CHANGE_W}); out["actor_enc.map_input"] = torch.tensor(1.0)
+    return out
+
+
+def add_change(sd: dict) -> dict:
+    """Row 228: the same net, told that the walls are moving. The weights of the new inputs start at 0: move for move as before."""
+    if "actor_enc.change_input" in sd: raise ValueError("it is told already")
+    out = {k: v.clone() for k, v in sd.items()}; t = "actor_enc.trunk.0.weight"
+    out[t] = torch.cat([sd[t], torch.zeros(sd[t].shape[0], CHANGE_W)], 1); out["actor_enc.change_input"] = torch.tensor(1.0)
     return out
 
 
@@ -156,6 +165,8 @@ if __name__ == "__main__":
         torch.save(add_hold(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("asked whether it keeps holding:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "style":  # OUT.pt IN.pt style HEADS
         torch.save(add_style(torch.load(sys.argv[2], map_location="cpu", weights_only=True), int(sys.argv[4])), sys.argv[1]); print("told how the enemy plays:", sys.argv[1]); sys.exit()
+    if sys.argv[3] == "change":  # OUT.pt IN.pt change
+        torch.save(add_change(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told that the walls are moving:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "index":  # OUT.pt IN.pt index
         torch.save(add_index(torch.load(sys.argv[2], map_location="cpu", weights_only=True)), sys.argv[1]); print("told which map this is:", sys.argv[1]); sys.exit()
     if sys.argv[3] == "nav":  # OUT.pt IN.pt nav

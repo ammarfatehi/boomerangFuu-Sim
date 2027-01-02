@@ -31,6 +31,7 @@ INPUTS = {
     "--edge-input": ("edge_input", _w("add_edge"), ("--no-history", "--input-scales"), "where each dash would land, and what it flies over (D264)"),
     "--nav-input": ("nav_input", _w("add_nav"), ("--no-history", "--input-scales"), "which way to walk to the place the auto router names (D286)"),
     "--map-input": ("map_input", _w("add_index"), ("--no-history", "--input-scales"), "which map this is (D308)"),
+    "--change-input": ("change_input", _w("add_change"), ("--no-history", "--input-scales"), "a switch was hit, the walls are moving (row 228)"),
     "--body-route": ("body_route", _mark("body_route"), (), "the arrow to the enemy, and the navigator, never lead into a corner (D272)"),
 }
 NEED = ("--true-inputs", "--menu")
