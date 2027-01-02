@@ -99,6 +99,29 @@ def test_a_training_that_did_not_take_a_setting_over():
     assert there.not_as_asked({"--pool-weights": "1 1"}, a) and there.not_as_asked({"--menu": ""}, {"--menu": False})
 
 
+def test_a_plan_that_goes_on_keeps_what_its_finished_runs_had():
+    """2027-01-02: between the two halves of plan portal the league and its shares changed"""
+    run = lambda arm, seed, foes, *more, **env: dict(arm=arm, seed=seed, env={"INIT": "laptop:~/a.pt", **env}, pool={f"~/.bfu/league/{k}.pt": 1.0 for k in foes}, args=["--menu", *more, "--seed", str(seed)])
+    was = dict(steps=5_000_000, stop_at=None, runs={"OLD_1": run("OLD", 1, "ab", "--pool-keep", "7", "0.5", ALLEN_X="0"), "NEW_1": run("NEW", 1, "ab", "--pool-keep", "7", "0.5", ALLEN_X="1")})
+    now = lambda **k: dict(dict(steps=5_000_000, stop_at=None, runs={f"{a}_{s}": run(a, s, "abc", "--pool-split", "1", "2", ALLEN_X=x) for a, x in (("OLD", 0), ("NEW", 1), ("THIRD", 2)) for s in (1, 2)}), **k)
+    p = now(); assert bfu.as_it_was(p, was, ["OLD_1"]) == ["--pool-keep", "--pool-split", "its opponents"]
+    assert p["runs"]["NEW_1"] == was["runs"]["NEW_1"] and p["runs"]["NEW_2"]["pool"] == was["runs"]["NEW_1"]["pool"] and p["runs"]["NEW_2"]["args"] == ["--menu", "--pool-keep", "7", "0.5", "--seed", "2"] and p["runs"]["NEW_2"]["env"]["ALLEN_X"] == "1"
+    assert len(p["runs"]["THIRD_1"]["pool"]) == 3  # a new arm is not touched: compare() refuses it, for its opponents
+    assert bfu.as_it_was(p, {**was, "runs": dict(p["runs"])}, ["OLD_1"]) == []
+    with pytest.raises(bfu.Bad, match="cannot be compared"): bfu.as_it_was(now(steps=8_000_000), was, ["OLD_1"])
+
+
+def test_linux_on_a_full_drive_is_left_alone(monkeypatch):
+    """2027-01-02: each look of `bfu status` started it again on a disk it could not write to"""
+    ran = []; monkeypatch.setattr(bfu.os, "name", "nt"); monkeypatch.setattr(bfu, "Path", lambda d: type("D", (), dict(drive=d[:2], glob=lambda s, q: iter([q] if d[0] == "D" else [])))())
+    monkeypatch.setattr(bfu.subprocess, "run", lambda c, **k: ran.append(c[0]) or subprocess.CompletedProcess(c, 0, b"", b"")); room = {}
+    monkeypatch.setattr(bfu.shutil, "disk_usage", lambda d: type("U", (), dict(free=room[d.drive]))())
+    room["D:"] = 3e7
+    with pytest.raises(bfu.Bad, match="drive D: is full"): bfu.on("pc", "true")
+    assert not ran; bfu.on("laptop", "true"); assert ran == ["ssh"]
+    room["D:"] = 132e9; bfu.on("pc", "true"); assert ran == ["ssh", "wsl.exe"]
+
+
 @pytest.fixture
 def machine(tmp_path, monkeypatch):
     """A training machine out of folders: nothing of the real one is seen"""

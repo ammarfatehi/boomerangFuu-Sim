@@ -176,8 +176,16 @@ class Bad(Exception):
 
 
 # ------------------------------------------------------------------------------------------------------------ machines
+def let_lie(m: str, free=lambda d: shutil.disk_usage(d).free) -> None:
+    """Every wsl call starts the PC's Linux, and that writes. With the Windows drive full on which its disk lies, that only does harm (2027-01-02): it is left alone until there is room"""
+    for d in (Path(f"{x}:/") for x in "CDEFGH" if m == "pc" and os.name == "nt"):
+        if any(d.glob("WSL/*/ext4.vhdx")) and free(d) < 1e9:
+            raise Bad(f"drive {d.drive} is full, and the disk of the PC's Linux lies on it: nothing is asked or started there until there is room")
+
+
 def on(m: str, script: str, data: bytes | None = None, t: float = 60) -> subprocess.CompletedProcess:
     """Runs a bash script on a machine. The script goes in over stdin, because wsl.exe expands every $ of a command line; with `data` that is stdin instead, and the script must be plain."""
+    let_lie(m)
     head = ["wsl.exe", "--"] if m == "pc" else ["ssh", "-o", "ConnectTimeout=12", "-o", "BatchMode=yes", "laptop"]
     try:
         if data is None:
@@ -461,6 +469,25 @@ def few_seeds(plan: dict, had: dict | None) -> None:
         raise Bad(f"[arms.{a}] {len(runs)} seeds: {MOST_SEEDS} an arm at most. What {MOST_SEEDS} cannot show is too small to matter now")
 
 
+def as_it_was(plan: dict, was: dict, ready: list[str]) -> list[str]:
+    """A plan that goes on gives its new runs the opponents and settings that its finished ones had -> what its file says differently by now. 2027-01-02: between WALL and DOOR of one plan five nets and
+    other shares came into league.toml, and DOOR would have met another league than the runs it is compared with"""
+    if odd := [f"{k} {was.get(k)} and now {plan.get(k)}" for k in ("steps", "stop_at") if was.get(k) != plan.get(k)]:
+        raise Bad(f"{', '.join(ready)} finished with {'; '.join(odd)}: that cannot be compared. Take another name for the new length")
+    other = set()
+    for n, r in plan["runs"].items():
+        o = was["runs"].get(n) or next((x for x in was["runs"].values() if x["arm"] == r["arm"]), None)
+        if not o:
+            continue  # a new arm: compare() says what it has different
+        mine = [*o["args"][:o["args"].index("--seed") + 1], str(r["seed"]), *o["args"][o["args"].index("--seed") + 2:]]
+        name = lambda pool: {k.rsplit("/", 1)[-1]: w for k, w in pool.items()}
+        other |= ({"its opponents"} if set(name(o["pool"])) != set(name(r["pool"])) else set()) | {k for k in {*o["env"], *r["env"]} - {"INIT"} if str(o["env"].get(k)) != str(r["env"].get(k))}
+        a, b = (_there().flags(x) for x in (mine, r["args"]))
+        other |= {k for k in {*a, *b} if a.get(k) != b.get(k)}
+        r.update(env=dict(o["env"]), pool=dict(o["pool"]), args=mine)
+    return sorted(other)
+
+
 def compare(plan: dict, args: dict[str, dict]) -> list[str]:
     """What differs between the arms, as lines. Raises when that is not the test, or nothing."""
     T = _there()
@@ -539,6 +566,8 @@ def start(a) -> int:
         old["alive"] = True  # it will train again: a plan that was done did not get the speedups that came since, and without them nothing starts
         if f"bfu-{plan['name']}" in bfu_speedup.bring(m, r, sys.modules[__name__], say):
             raise Bad(f"{folder} could not get the newest speedups (see above), so its new runs would be stopped as old code: take another name, with all the seeds in it")
+        if other := as_it_was(plan, json.loads(fetch(m, f"{folder}/plan.json")), ready):
+            say(f"its new runs get what {', '.join(ready)} had, and not what the plan would bring today: {', '.join(other)}")
     else:
         say(f"{folder} on the {m} gets {plan['commit']}")
         sys.path.insert(0, str(HERE))

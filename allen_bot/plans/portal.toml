@@ -16,7 +16,7 @@ without = ["GA_walk", "SK_119", "RW_49", "RR_1", "CT_many"]   # the judges that 
 INIT = "laptop:~/.bfu/league/flag4x.pt"
 NAV  = 0                            # the navigator pays for the way
 ALLEN_PORTAL_OLD = 1                # the opponents' old arrow knows it in both arms: only our side differs
-args = "--lstm 384 --pool-live --pool-keep 7 0.5 --dash-right --nav-pay 0.25"
+args = "--lstm 384 --pool-live --dash-right --nav-pay 0.25"   # WALL had --pool-keep 7 0.5, from before the shares stood in league.toml, and DOOR gets the same (bfu.as_it_was)
 
 [score]                             # eight that neither arm meets. Not the tournament bots: this decides something
 vs = "~/.bfu/league/SK_117.pt,~/.bfu/league/GA_walk.pt,~/.bfu/league/SA_119.pt,~/.bfu/league/SK_119.pt,~/.bfu/league/CR_many.pt,~/.bfu/league/RW_49.pt,~/.bfu/league/RR_1.pt,~/.bfu/league/CT_many.pt"
