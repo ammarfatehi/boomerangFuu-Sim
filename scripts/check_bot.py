@@ -257,6 +257,8 @@ def rollout(bot: Any, rep: Report) -> None:
             act_live = np.asarray(a_live.act(np.asarray(o_live, np.float32)), np.float32)
             total += 1
             agree += bool(np.allclose(act_sim, act_live, atol=1e-3))
+            if act_sim.shape != ACTION_LOW.shape:  # already a contract FAIL; keep the rollout going
+                act_sim = np.zeros_like(ACTION_LOW)
             acts = {"player_0": np.clip(np.nan_to_num(act_sim), ACTION_LOW, ACTION_HIGH)}
             if "player_1" in env.agents:
                 acts["player_1"] = np.asarray(other.act(env.get_observations_version(1)["player_1"]), np.float32)

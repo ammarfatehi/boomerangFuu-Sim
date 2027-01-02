@@ -519,3 +519,21 @@ def test_state_snapshot_cs_serializes_explosive_and_boomerangs_held() -> None:
     assert "has_discs = p.HasDiscs," in cs_text
     assert "boomerangs_held = p.HasDiscs," in cs_text
     assert "explosive = d.IsAnExplosive()" in cs_text
+
+
+def test_a_book_that_was_picked_up_is_gone_for_live_bots_too() -> None:
+    """Its picture stays for a moment after the pickup; the stand-in for the real game still called it active, and check_bot failed bots for it."""
+    from bfu_sim.env import BoomerangFuEnv
+
+    env = BoomerangFuEnv(arena_id="rooms", active_players=2, powerups_enabled=True)
+    env.reset(seed=1)
+    arena = env.get_arena_dict()
+    snap = env.get_snapshot()
+    me = snap["players"][0]
+    book = {"id": 1, "x": me["x"] + 1.0, "y": me["y"], "kind": "shield"}
+    for collected in (False, True):
+        tick = MockBfuBridgeServer.snapshot_to_bridge_tick(
+            {**snap, "powerups": [{**book, "collected": collected}]}, arena, tick=0, round_num=1, scene_name="rooms",
+            active_players=2, controlled_slots={0})
+        obs = BridgeObsConverter(arena).build_obs(tick, 0, obs_version=1)
+        assert bool(np.any(obs[134:146] != 0.0)) is not collected

@@ -365,7 +365,7 @@ class MockBfuBridgeServer:
                     "id": int(bk["id"]),
                     "pos": [round(kx_u, 5), round(ky_u, 5)],
                     "kind": str(bk["kind"]),
-                    "state": "Active",
+                    "state": "Collected" if bk.get("collected") else "Active",
                 }
             )
 
