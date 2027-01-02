@@ -61,6 +61,7 @@ def play(pipe, k, walker, foes, weights, N, seed, file) -> None:
     from allen_bot.lstm import Runner
     from allen_bot.preflight import _duel
     from allen_bot.reward import RewardCfg
+    from allen_bot.train_ppo import late_pay
     env, p = _duel(walker, foes, N, seed, each=N); dice = np.random.default_rng(seed + 1); w = np.array(weights, float) / sum(weights)  # each=N: a list of enemies; who plays is drawn below
     env._sample = lambda e: int(dice.choice(len(foes), p=w))
     zero = {f: 0.0 for f, v in vars(RewardCfg()).items() if isinstance(v, float) and f not in ("gamma", "nav_free", "nav_cap", "idle_far", "idle_speed")}
@@ -85,7 +86,8 @@ def play(pipe, k, walker, foes, weights, N, seed, file) -> None:
             _, r, end, _, _ = env.step(np.stack([torch.multinomial(torch.softmax(y, -1), 1)[:, 0].numpy() for y in L], -1)); run.reset(env.ended)
             R[t], E[t] = r, end
             W += [(float(i["win"]) + .5 * float(i["draw"]) * (not i["win"])) for i in env.pop_infos()]
-        pipe.send((X, A, P, R, E, M, F, W, env.alive.reshape(-1).copy()))
+        pipe.send((X, A, P, late_pay(R, M), E, M, F, W,  # a kill after his own death goes to his last decision, so both dead is worth nothing
+                    env.alive.reshape(-1).copy()))
 
 
 class Judge:

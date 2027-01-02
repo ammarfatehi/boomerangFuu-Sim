@@ -53,6 +53,6 @@ def test_a_lesson_is_what_was_played():
         x = torch.from_numpy(X[:RT.T][M]).float()
         with torch.no_grad(): lp = torch.log_softmax(RT.logits(r, x), -1).gather(1, torch.from_numpy(A[M].astype(np.int64))[:, None])[:, 0].numpy()
         assert np.abs(lp - P[M]).mean() < .02, np.abs(lp - P[M]).mean()
-        assert set(np.unique(F)) <= {0, 1} and not R[~M & (R != 0)].size or (np.abs(R[~M]) <= .5).all()
+        assert set(np.unique(F)) <= {0, 1} and (R[~M] == 0).sum() >= (~M).sum() - 1  # paid after his death: moved to his last decision, unless that was in the lesson before
         assert (np.isin(np.round(R[M & E], 3), (-.5, 0, .5))).all() and (R[M & ~E] >= -1e-6).all()  # who dies is at his end
     here.send(None); assert won > 5
