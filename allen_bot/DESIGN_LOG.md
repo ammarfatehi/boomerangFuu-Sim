@@ -7442,8 +7442,10 @@ These are two trials of 90 s. `bfu move` and `bfu start` count with 9,500 alone 
 |---|---|---|---|---|---|
 | 40M (SAME_12) | 74.3 | 87.7, 65.4, 69.8 | 56.4 | 65.3 | |
 | 60M | 77.4 | 89.4, 68.5, 74.2 | 56.8 | 67.1 | +1.8 |
+| 80M | 78.8 | 86.9, 71.0, 78.3 | 62.1 | 70.4 | +5.1 |
 
 60M: inside the luck of one net (2.2). The gain is at the outside bots this time, not at the strangers.
+80M: both looks are up, +4.5 and +5.7. The mark is judged at 250 and 300M, not here. What it cannot tell yet: how much comes from the length and how much from training on the main three maps alone; SAME3 of plan `split` shows that.
 
 ## D307 (2027-01-01): The recall box in two, and only the main 3 maps
 **Allen** (rows 217, 218): "I heard that we weren't actually scoring the recalls correctly. Does that mean we need to clear some boxes [...] maybe we need to add a new meta box for like one for killing on boomerangs coming back, and then one for actually recalling and controlling that." And: "are we training on all the maps or just the main 3? It should just be the main 3 right now."
