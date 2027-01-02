@@ -621,7 +621,7 @@ def test_a_run_goes_on_as_long_as_it_keeps_its_style(tmp_path, monkeypatch):
 def test_a_bot_that_collapses_ends_too(tmp_path, monkeypatch):
     """Allen, 2027-01-02: "pruning bots that are like collapsing or like ditching their playstyle" """
     f = there.fallen
-    assert f(50, 62, []) == [] and f(47, 62, []) and f(47, None, [55]) == [] and f(47, None, [55, 62]) and f(12, 26, []) and f(14, 26, []) == [] and f(50, None, []) == []
+    assert f(50, 62, [55]) == [] and f(47, 62, [55]) and f(47, 62, []) == [] and f(30, 62, []) and f(47, None, [55]) == [] and f(47, None, [55, 62]) and f(12, 26, []) and f(14, 26, []) == [] and f(50, None, []) == []
     monkeypatch.chdir(tmp_path); monkeypatch.setattr(there, "RUNS", tmp_path / "r"); monkeypatch.setattr(there.time, "sleep", lambda s: None); (tmp_path / "out").mkdir()
     wins = {("W_A_1_10M", 0): 70, ("W_A_1_20M", 0): 54, ("W_A_1_20M", 1): 60, ("W_B_1_10M", 0): 50, ("W_B_1_20M", 0): 34, ("W_B_1_20M", 1): 33}  # A has one bad look, B has fallen from its start (50)
     real, went = subprocess.Popen, []

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
 
 import numpy as np
 
@@ -90,7 +91,7 @@ class Routes:
         # one crate is crossed in about 2 to 3 cells: its cost is spread over them
         pen = np.where(crate[at[:, 0], at[:, 1]], CRATE_COST / 2.5, 0.0).astype(np.float32); self.in_crate = pen > 0
         self.pic = np.zeros(base.shape, np.float32); self.pic[at[:, 0], at[:, 1]] = pen
-        self.S = np.stack([self._sight(g) for g in ok])
+        self.S = self._shots() if body and os.environ.get("ALLEN_COVER", "1") != "0" else np.stack([self._sight(g) for g in ok])
         self.fits = self._body_sight(self.ok) if body else self.S
         jumps = np.full((n, DIRS), -1) if walk_only else self._jumps(mi, base, x0, y0, walls, moving, crate)  # landing cell or -1
         jumps[V] = -1
@@ -194,6 +195,16 @@ class Routes:
         """(C, nx, ny) uint8: ways._edges with every pot broken and the gates as in each state"""
         C = len(self.cfgs); nav, mw = self.body_world(mi)
         return np.stack([self._ways._edges(0, nav._state(0, None, mw[c, :len(self.gate_pos)])[0], 0)[1] for c in range(C)])
+
+    def _shots(self):
+        """D328: (C, n, n): does a disc fly straight from one cell to the other? Cover is where it does not. Before (ALLEN_COVER=0) it was where he could not WALK straight, so water and the strip along a wall counted as
+        cover: a third of the covers he was sent to lay open. Pots count as broken: the first throw takes them away"""
+        from allen_bot.physics import DISC_CAST_R
+        S = np.ones((len(self.ok), self.n, self.n), bool); a, b = np.triu_indices(self.n, 1); v = self.cells[b] - self.cells[a]; l = np.maximum(self.gap[a, b], np.float32(1e-6)); u = v / l[:, None]
+        for c in range(len(S)):
+            for x in range(0, len(a), 1 << 17):
+                x = slice(x, x + (1 << 17)); hit, *_ = self._live.cast(np.full(len(a[x]), c, np.int64), *self.cells[a[x]].T, *u[x].T, l[x], DISC_CAST_R); S[c, a[x], b[x]] = S[c, b[x], a[x]] = ~hit
+        return S
 
     def _body_sight(self, ok):
         """(C, n, n): can his body walk from the middle of one cell straight to that of another, at most LOOK away"""

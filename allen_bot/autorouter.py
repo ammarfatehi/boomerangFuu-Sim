@@ -20,20 +20,7 @@ from allen_bot.recall import REC_W
 
 FILE = Path(os.path.expanduser(os.environ["ALLEN_ROUTER"])) if os.environ.get("ALLEN_ROUTER") else Path(__file__).with_name("auto_router.npz")  # ALLEN_ROUTER: another one, to compare
 READS = TOTAL_FEAT_DIM_PATH + REC_W
-LIES = 9  # of a boomerang's numbers: it is on the ground
-STICK = float(os.environ.get("ALLEN_STICK", KEEP / 200))  # D187, D328: a place has to be rated this much better (.026) than the one he walks to, or he stays with that
-SHARP = KEEP / STICK
-FETCH = os.environ.get("ALLEN_FETCH", "")  # D328 (Allen, row 223: "if we're currently unarmed, it should auto route us to the nearest boomerang on the ground [...] And if there's no boomerangs on the ground, then it should just route us to the enemy instead"). lying: unarmed and one he may take lies there: that one, no second thoughts. rule: and the enemy whenever none lies there. "": the ratings decide
-
-
-def settle(v, seen, places, xp):
-    """v (R, N_GOALS): the ratings after goals.block -> with what is not left to them. xp: numpy or torch"""
-    if not FETCH: return v
-    q = seen[:, D:D + 12 * W].reshape(len(seen), 12, W); sure = xp.zeros_like(v); there = places[:, :4 * N_GOALS:4] > 0.5
-    lies = ((q[..., 6] > 0.5) & (q[..., 7] > TAKE) & (q[..., LIES] > 0.5)).any(1) & (seen[:, 6] < 0.5) & there[:, DISC]  # unarmed, and he may take it
-    sure[:, DISC] = xp.where(lies, 1e6, 0.0)
-    if FETCH == "rule": sure[:, ENEMY] = xp.where(~lies & there[:, ENEMY], 1e6, 0.0)
-    return v + sure
+SHARP = 200.0  # D187: a place has to be rated this much better (KEEP / 200 = .026) than the one he walks to, or he stays with that
 
 
 class AutoRouter:
@@ -53,7 +40,7 @@ class AutoRouter:
 
     def pick(self, seen: np.ndarray, places: np.ndarray) -> np.ndarray:
         """(R,): the best place there is"""
-        return settle(block(self.rate(seen, places) * SHARP, places, np), seen, places, np).argmax(1)
+        return block(self.rate(seen, places) * SHARP, places, np).argmax(1)
 
 
 @lru_cache(1)
@@ -85,7 +72,7 @@ class CardRouter:
 
     def pick(self, seen, places):
         import torch
-        v = settle(block(self.rate(seen, places) * SHARP, places, torch), seen, places, torch)
+        v = block(self.rate(seen, places) * SHARP, places, torch)
         return torch.where(v == v.amax(1, True), torch.arange(N_GOALS, device=v.device), N_GOALS).amin(1)  # of equals the first, as numpy
 
 

@@ -7840,7 +7840,7 @@ Row 226, Allen on 20270101_232425_maze_botmatch_r6_Human_vs_G1_RW_26: "It does n
 | shots.py (sure throws) | no, and it says so |
 | the simulator's own inputs (the run above could not show it, they came from a map with its portals both times) | no: nothing about portals in `write_observations_v2`; the enemy across the portal or as far elsewhere changes his position only |
 
-**How much.** Of all pairs of places on Maze the portal is the shorter way for 14%, by 3 or more for 9%. `probes/portals.py`, 646 rounds on Maze between our bots: it is 3 or more shorter in 3 to 10% of the time, and they go through it 57 times, 9 in 100 rounds. In 34 recorded Maze rounds against a human: humans 54 times, bots once. In those rounds the bot stands still in 33% of the frames with the human near across the portal, in 18% with the human as near without it.
+**How much.** Of all pairs of places on Maze the portal is the shorter way for 14%, by 3 or more for 9%. `probes/portals.py`, 646 rounds on Maze between our bots: it is 3 or more shorter in 3 to 10% of the time, and they go through it about once in 100 rounds (29 times in 1,340 rounds, both sides counted; here stood 9 in 100 until Jan 2: the script took every death for a trip). In 34 recorded Maze rounds against a human: humans 54 times, bots once (36 rounds on Jan 2, each jump checked from mouth to mouth: 55 and 3). In those rounds the bot stands still in 33% of the frames with the human near across the portal, in 18% with the human as near without it.
 ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. So both are needed: inputs that count the portal, and opponents that use it. Our own bots may become those once their router leads them through.
 
 **Not the portal:** in the same round its boomerang lay on its own side from 3.3 s to the end, 9 to 11 to walk, and it never fetched it. G1_RW_26 has no router (as RQ_few, D314).
@@ -7857,7 +7857,20 @@ ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. 
 2. Untrained, on Maze, same seeds: at least twice as many trips through the portal, and no fewer wins than can be luck.
 3. Trained 5M from flag4x, two with and two without, same opponents, judged on the three maps: better or can't tell: it stays (the input was wrong before). Worse: out again.
 
-**Mark 1, the round fed again** (139 decisions, 6.7 away through the portal): flag4x passes: the arrow points to the portal (cos .99, was -.85; above .5 in all of them, was none) and says 6.4 (was 20.0). G1_RW_26, which has the old arrow, passes in direction (cos .99), **not in distance**: it says 12.5 (was 21.3), why was not looked at. Untrained, neither walks to the portal more than before: the net has to learn it.
+**Mark 1, the round fed again** (139 decisions, 6.7 away through the portal): flag4x passes: the arrow points to the portal (cos .99, was -.85; above .5 in all of them, was none) and says 6.4 (was 20.0). G1_RW_26, which has the old arrow, passes in direction (cos .99), **not in distance**: it says 12.5 (was 21.3), why was not looked at. Untrained, neither walks to the portal more than before in this round.
+
+**Mark 2, untrained nets on Maze, same seeds: passed.** `probes/portals.py`, both sides with the fix or both without:
+| | rounds | trips through the portal, both sides | won |
+|---|---|---|---|
+| flag4x and flag3g among themselves, without | 1,340 | 29 | 48.7% |
+| with | 1,345 | 335 | 49.7% |
+| G1_RW_26 (no router) against them, without | 438 | 33 | 29.5% |
+| with | 376 | 164 | 25.0%, can be luck |
+| against MickBot, who has portal rules of its own: flag4x | 1,878 and 1,931 | 0 and 5 by flag4x | 94% and 96% |
+| flag3g | 1,830 and 1,837 | 1 and 3 by flag3g | 89% and 88% |
+| G1_RW_26 | 300 and 332 | 0 and 3 by it | 28% and 30% |
+So they do use it at once, twelve times as often against each other. Against MickBot hardly: the portal is the shorter way there 14 to 18% of the time, and still they go 3 to 5 times in 1,900 rounds. Why was not looked at.
+- Seen by the way: MickBot went through the portal 739 times in 300 rounds against G1_RW_26 in the one run, 62 in the other. It looks like going to and fro; not looked at.
 
 **Maps with several portal colours (row 236).** 15 maps have portals, 8 of them two or three pairs. Found by letting walkers that only follow the navigator go all over every map in the real simulator (`probes/follow.py`):
 - The cell in front of a mouth was moved to the mouth, up to 1.5 away, while the tables went on counting 1 to it: he stopped in between or went to and fro. Now the cells stay, and the mouth is one more point he can walk to. Where a pair could not be reached all portals of that map were off; now only that pair is. Through several portals in a row is found too.
@@ -7939,6 +7952,7 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 - Both marks passed at 10M and at 16M. The start squished twice in 480 rounds over two counts, so "times the parent" is rough; 5.7% against about 1% of its hits is not.
 - The aim came by 5M and has been about level since; what grows is how often it goes for a switch.
 - **SQ_RW_36_1 at 5M: nothing yet.** .2 +- .1 squishes of 100 rounds (RW_36, its start: .6 +- .1), .5% of its switch hits squish (1.9%), wins 29% (32%). Looked at again at 10M and 20M; neither mark there at 20M ends it.
+- **SQ_RW_36_1 at 10M: going the other way.** .1 +- .1 squishes of 100 rounds, switch hits a round .13 (its start: .30), wins 38% (32%): it wins more and leaves the switches alone. ANALYSIS, likely: it hits a switch so seldom that the pay almost never comes, so nothing pulls it there, while EDGE_1 began at .42. The rule stays: judged at 20M. SQ_EDGE_1 counted again at 10M in the same rounds: 3.6 +- .6, 5.1% of its hits, both marks passed.
 - The check "training = real match" had broken on the names maze~1 to maze~3 (mended in Speed 46). Done by hand for the 16M save on Maze: PASS against Mick (.516 and .568) and flag_new (.344 and .307), 48 of 48 rounds the same side by side.
 
 ## D327 (2027-01-02): One place for the shares; all of Gen 3 trains by it; collapse ends a run; 11 more styles
@@ -7950,10 +7964,10 @@ Both are for the rollout workers, where the coming 200M runs (gen3pc, gen3lap) s
 | `[shares.flagship]` (D322) | 20% | 55%: flagships and the newest meta bots | 15% | 10% |
 | `[shares.meta]` | 10% | 65%: flagships only | 15% | 10% |
 
-**Why meta bots get another mix** (my proposal, asked back to Allen): a meta bot is there to find holes of our flagships, not to beat everybody. Gen 1 trained against the league and 31 of 57 ended in one box (D289); but it had no pay for the dashes either, so that is a hint, not proof. Flagships alone: 200M against few nets may be learned by heart. **Not tested.**
+**Why meta bots get another mix** (my proposal; Allen, 2027-01-02: "Ok"): a meta bot is there to find holes of our flagships, not to beat everybody. Gen 1 trained against the league and 31 of 57 ended in one box (D289); but it had no pay for the dashes either, so that is a hint, not proof. Flagships alone: 200M against few nets may be learned by heart. **Not tested.**
 What changed against D317: L300 had half of the time, now it is one family of 14 flagships; inside the 65% those a bot loses to most get most, so it gets more than an even part. Old flagships it beats get little.
 
-**2. Collapse** (`bfu_there.fallen`): at each look, every 10M, a run also ends when it wins 15 points less than the net it began from (same rounds) or than its own best look, or under half of it; a second look with other rounds has to say so too. 15: one save differs from the next by up to 8, and the squisher gave up 7 for its style. The style check is as it was (`boxes.strays`), its limit too: what the start net did not have is not "lost", so a bot that never gets the style it is paid for is not ended by it.
+**2. Collapse** (`bfu_there.fallen`): at each look, every 10M, a run also ends when it wins 15 points less than the net it began from (same rounds) or than its own best look, or under half of it; a second look with other rounds has to say so too. At the first look, 10M, only "under half" counts: opponents, inputs and pay are new to it and may cost it at first; nobody has measured how much. 15: one save differs from the next by up to 8, and the squisher gave up 7 for its style. The style check is as it was (`boxes.strays`), its limit too: what the start net did not have is not "lost", so a bot that never gets the style it is paid for is not ended by it.
 
 **3. Plans `gen3pc2` (6) and `gen3lap2` (5)**, behind gen3pc and gen3lap: the styles without a Gen 2 bot. Start nets, looked at today (four foes, 900 steps, main three maps): share of kills by the asked weapon, wins:
 | style | start | share | wins |

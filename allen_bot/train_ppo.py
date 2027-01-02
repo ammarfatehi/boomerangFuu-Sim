@@ -1008,6 +1008,8 @@ def main() -> None:
     if args.edge_input and (args.no_history or not (args.true_inputs and args.menu)):
         raise SystemExit("--edge-input needs --true-inputs and --menu and does not go with --no-history")
     arch["edge"] = args.edge_input
+    if args.disc_way and (args.nav_input or args.goals):
+        raise SystemExit("--disc-way tells the walk to his disc in the place of where it lies, and the places of the router are worked out from where it lies (D328): not with --nav-input or --goals")
     if args.init and bool(arch.get("nav")) != args.nav_input:
         raise SystemExit("--nav-input: the --init net was trained the other way (python -m allen_bot.widen OUT.pt IN.pt nav)")
     if args.nav_pay and not (args.nav_input and args.rollout_workers and args.workers > 1 and args.learner_seats == 1):
