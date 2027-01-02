@@ -7821,7 +7821,7 @@ Row 226, Allen on 20270101_232425_maze_botmatch_r6_Human_vs_G1_RW_26: "It does n
 | the pay for following the navigator (goals.pay) | no: walking up to the portal to get at him makes the way longer, which costs pay |
 | the map pictures (mapgrid.py: wall, box, switch, hazard, edge) | no: the portal is not drawn |
 | shots.py (sure throws) | no, and it says so |
-| the simulator's own inputs | not one that differed |
+| the simulator's own inputs (the run above could not show it, they came from a map with its portals both times) | no: nothing about portals in `write_observations_v2`; the enemy across the portal or as far elsewhere changes his position only |
 
 **How much.** Of all pairs of places on Maze the portal is the shorter way for 14%, by 3 or more for 9%. `probes/portals.py`, 646 rounds on Maze between our bots: it is 3 or more shorter in 3 to 10% of the time, and they go through it 57 times, 9 in 100 rounds. In 34 recorded Maze rounds against a human: humans 54 times, bots once. In those rounds the bot stands still in 33% of the frames with the human near across the portal, in 18% with the human as near without it.
 ANALYSIS: nothing in training teaches it, as hardly any opponent comes through. So both are needed: inputs that count the portal, and opponents that use it. Our own bots may become those once their router leads them through.
