@@ -33,6 +33,7 @@ from allen_bot.maptruth import RAYS, MapTruth, floor_infos, put_edge
 from allen_bot.pushes import free_border, put_push
 from allen_bot.edges import put_edges
 from allen_bot.mapindex import index_of, index_rows
+from allen_bot.mapchange import put_change
 from allen_bot.navigator import Navigator
 from allen_bot.bodyroute import put_route
 from allen_bot.discway import put_way
@@ -61,7 +62,8 @@ FALL = "fall_kill"  # D262: per kill by water, a cliff or the border of the map;
 CLOSE = ("back_close", "out_close")  # D250: killed by our disc on its way back / on its way out, from up close: all of it within 3.5, nothing from 6 on
 WALLS = ("wall_slash", "wall_far", "wall_close", "wall_bank")  # D263: a kill after a second (of the last two) behind a wall with an opening close by: by slash, by our disc on its way out from afar (all of it from 6 on, nothing within 4), the same from up close (CLOSE), by our disc on its way out after a bounce (half of it for that, half for the wall)
 # one box of the playstyle grid each: a kill with this weapon, from this far, in the open or from behind a useful wall
-BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map", "return") for r in ("far", "close") for p in ("open", "wall"))
+BOXES = tuple(f"box_{w}_{r}_{p}" for w in ("slash", "direct", "bounce", "recall", "map", "return", "squish") for r in ("far", "close") for p in ("open", "wall"))
+# box_squish_*: the walls of a switch he hit squished the enemy (row 227). box_map_* paid for these too until 2027-01-02, and no bot learned it from that: 0 to 20% of the map killers' kills on Maze
 # box_return_*: the other kills with the boomerang on its way back, those it makes by itself (row 217)
 # box_recall_* and the recall of "vary" pay only for a recall made with the button (D297). Every disc flies back by itself, and the bots that were paid for "recall" before (RFFO) pressed for 1/30 s at a time, which moves nothing.
 PULLS, PULLED = 1.0 - 0.8 ** 0.25, 30  # Disc.CalculateRetrieve: how far the button is charged (0 to 1.4 in 4 s each 1) before it pulls at all, .22 s; and a disc counts as recalled for this many ticks after it was last pulled
@@ -150,6 +152,7 @@ class AllenVecEnv:
         body_route: bool = False,  # D272: the arrow to the enemy and the navigator only lead where his body fits (bodyroute.py, routes.py)
         disc_way: bool = False,  # D270: the direction to my own disc is the way to walk there (discway.py)
         map_input: bool = False,  # D308: which map this is (mapindex.py)
+        change_input: bool = False,  # row 228: a switch was hit, the walls are moving (mapchange.py)
         nav_input: bool = False,  # D286: which way the navigator leads, to the place the auto router names (navigator.py)
         edge_input: bool = False,  # D264: where each dash lands and how near a drop it comes (edges.py)
         push_input: bool = False,  # D262: who is thrown into water or over the border if we clash (pushes.py)
@@ -351,6 +354,9 @@ class AllenVecEnv:
         self.map_input = bool(map_input)
         if map_input and (not (true_inputs and menu) or self.active_players > 4):
             raise ValueError("map_input needs true_inputs and the menu, and sits in an enemy slot that is empty up to 4 players")
+        self.change_input = bool(change_input)
+        if change_input and (not (true_inputs and menu) or self.active_players > 4):
+            raise ValueError("change_input needs true_inputs and the menu, and sits in an enemy slot that is empty up to 4 players")
         self.navigator, self.pick_later = None, False  # pick_later: the graphics card picks the places (cardplay.py, Speed 37)
         self.ask_foes = None  # called in step() as soon as all that the opponents see is there, before our own inputs are made (cardplay.py, Speed 41)
         if nav_input:
@@ -629,6 +635,8 @@ class AllenVecEnv:
             put_edges(self._feat_obs, raw, self.oob_side[:, : self.L].reshape(len(raw), -1), walls, w_idx, wh_rep, c_rep, self.free_border[ai_rep], self.alive.reshape(-1))
         if self.map_input:
             index_of(self._feat_obs)[:] = self.index_rows[ai_rep]
+        if self.change_input:
+            put_change(self._feat_obs, np.repeat(self.vec.get_map_moving(), self.L))
         if self.shield_input:
             put_shield(self._feat_obs, raw, np.repeat(self.vec.get_shields(), self.L, axis=0), self.alive.reshape(-1))
         if self.map_truth:
@@ -856,19 +864,19 @@ class AllenVecEnv:
                     add(k, x[:, None])
             if "vary" in b or any(k in b for k in BOXES):
                 one = lambda c: stats[:, 1, c] > 0
-                bounced, back = self.vec.get_tick_extra()[:, 0, 6] > 0, self._was_back[:, 0]; kill = killed[:, 0]
-                how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6))
+                extra = self.vec.get_tick_extra(); bounced, back, flat = extra[:, 0, 6] > 0, self._was_back[:, 0], extra[:, 1, 7] > 0; kill = killed[:, 0]
+                how = dict(slash=kill & one(6), direct=disc & ~bounced, bounce=disc & bounced, recall=kill & one(5) & back, map=kill & (one(3) | one(4)) & ~one(5) & ~one(6) & ~flat, squish=kill & flat)
                 span = dict(far=np.clip((far - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - far) / 2.5, 0.0, 1.0)); by = self._clash[:, 0] <= THROWN; at = np.where(by, self._clash[:, 1], far)
                 span_map = dict(far=np.clip((at - 4.0) / 2.0, 0.0, 1.0), close=np.clip((6.0 - at) / 2.5, 0.0, 1.0)); fits = self._in_pace()
-                behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, **{"return": 0.3 + 0.7 * throw}, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
-                self.kill_box = how, np.where(how["map"], at, far), np.where(how["map"], np.where(by, self._clash[:, 2], wall), np.where(how["slash"], slash, throw))  # for boxes.py: with what, how far apart, how much of a wall between
+                behind = dict(slash=slash, direct=throw, bounce=0.3 + 0.7 * throw, recall=0.3 + 0.7 * throw, **{"return": 0.3 + 0.7 * throw}, squish=0.3 + 0.7 * wall, map=0.3 + 0.7 * np.where(by, self._clash[:, 2], wall))
+                self.kill_box = how, np.where(how["map"], at, far), np.where(how["map"], np.where(by, self._clash[:, 2], wall), np.where(how["slash"], slash, np.where(flat, wall, throw)))  # for boxes.py: with what, how far apart, how much of a wall between
                 self.by_button = self._pull_ago[:, 0] <= PULLED
                 paid = how | {"recall": how["recall"] & self.by_button, "return": how["recall"] & ~self.by_button}
                 for k in BOXES:
                     if k in b:
                         _, w, r, p = k.split("_"); add(k, (paid[w] * (span_map if w == "map" else span)[r] * (behind[w] if p == "wall" else 1.0) * fits)[:, None])
                 if "vary" in b:
-                    kinds = np.stack([paid[w] for w in VARY], 1)
+                    kinds = np.stack([paid[w] | (w == "map") & paid["squish"] for w in VARY], 1)
                     add("vary", (kinds @ self.worth())[:, None])
                     for i in np.nonzero(kinds)[1]:
                         self._ways *= VARY_KEEP; self._ways[i] += 1.0

@@ -58,7 +58,7 @@ def test_the_env_pays_the_right_kill(monkeypatch):
     stats = np.zeros((9, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[0, 1, 6] = 1; stats[1:7, 1, 5] = 1; stats[7, 1, 3] = 1; stats[8, 0, 0], stats[8, 1, 6] = 0, 1
     # slash; disc from 5, 6, 3.5; the disc was coming back; from 9; from 9 with a wall still between; the map; not my kill
     np.testing.assert_allclose(e._bias_pay(stats, np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, fin)[:, 0], [50, .25 * (5 + .4), 2.5, .25, 0, 2.5, 5, 0, 0], atol=1e-3)
-    e.sand.ring[:] = 0; e.sand.ring[:, :15] = 1; e.sand.i = 20; e._apart[:, 0] = 5; e._was_back[:, 0] = np.arange(9) == 4; extra = np.zeros((9, 6, 7)); extra[[1, 4, 7, 8], 0, 6] = 1; extra[2, 1, 6] = 1  # it had bounced: 1, 4 (coming back), 7 (the map), 8 (not my kill); 2: his did
+    e.sand.ring[:] = 0; e.sand.ring[:, :15] = 1; e.sand.i = 20; e._apart[:, 0] = 5; e._was_back[:, 0] = np.arange(9) == 4; extra = np.zeros((9, 6, 8)); extra[[1, 4, 7, 8], 0, 6] = 1; extra[2, 1, 6] = 1  # it had bounced: 1, 4 (coming back), 7 (the map), 8 (not my kill); 2: his did
     vec, e.bias = e.vec, dict(wall_bank=1.0); e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices()))()
     np.testing.assert_allclose(e._bias_pay(stats, np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, fin)[:, 0], [0, .75, 0, 0, 0, 0, 0, 0, 0], atol=1e-6); e.vec = vec
     e._bias_pay(np.zeros_like(stats), np.zeros_like(e.obs), up, np.ones((9, 1), bool), on, wh, ~fin); assert not e.sand.ring.any()  # a new round starts from nothing
@@ -66,10 +66,10 @@ def test_the_env_pays_the_right_kill(monkeypatch):
 
 def test_each_box_pays_its_own_kill_only(monkeypatch):
     monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot import env as E; from allen_bot.env import BOXES, AllenVecEnv
-    assert len(BOXES) == 24; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
+    assert len(BOXES) == 28; n = 12; e = AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias={BOXES[0]: 1.0}); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
     #  0 slash 3 | direct: 1 from 7, 2 from 3 | bounced: 3 from 7, 4 from 3 | recalled: 5 from 7, 6 from 3 (it bounced before) | map: 7 far, 8 close by the zone | 9 his kill | 10 direct from 5 | 11 slash, no kill of mine
     dist = [3, 7, 3, 7, 3, 7, 3, 7, 3, 3, 5, 3]; col = [6, 5, 5, 5, 5, 5, 5, 3, 4, 6, 5, 6]; stats = np.zeros((n, 6, 32), np.float32); stats[:, 0, 0] = 1; stats[[9, 11], 0, 0] = 0; stats[np.arange(n), 1, col] = 1
-    extra, clocks = np.zeros((n, 6, 7)), np.zeros((n, 6, 6)); extra[[3, 4, 6], 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices(), get_clocks=lambda s: clocks))()
+    extra, clocks = np.zeros((n, 6, 8)), np.zeros((n, 6, 6)); extra[[3, 4, 6], 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices(), get_clocks=lambda s: clocks))()
     def pays(k, share, ago=0):
         e._pull_ago[:, 0] = ago
         e.bias = {k: 1.0}; e.sand.ring[:] = 0; e.sand.ring[:, :int(30 * share)] = 1; e.sand.i = 40; e._apart[:, 0] = dist; e._was_back[:, 0] = np.isin(np.arange(n), (5, 6))
@@ -101,7 +101,7 @@ def test_the_rarer_a_kind_of_kill_the_more_it_pays(monkeypatch):
     """D284: and all kills together bring what they brought without it, whatever he does."""
     monkeypatch.setattr(W, "WallTable", _Fake); monkeypatch.setenv("ALLEN_ARENAS", "rooms,square"); from allen_bot.env import VARY, AllenVecEnv; monkeypatch.setattr(_Fake, "far", 1.0, raising=False)
     make = lambda n=6, **b: AllenVecEnv(num_envs=n, learner_seats=1, active_players=2, seed=1, obs_version=2, frame_skip=2, bias=b); n = 6; e = make(vary=.4); wh = np.full((n, 2), 20.0, np.float32); up = np.ones((n, 6), bool); vec = e.vec
-    extra = np.zeros((n, 6, 7)); extra[2, 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices(), get_clocks=lambda s: np.ones((n, 6, 6))))(); e._pull_ago[:] = 0
+    extra = np.zeros((n, 6, 8)); extra[2, 0, 6] = 1; e.vec = type("v", (), dict(get_tick_extra=lambda s: extra, get_arena_indices=lambda s: vec.get_arena_indices(), get_clocks=lambda s: np.ones((n, 6, 6))))(); e._pull_ago[:] = 0
     full = np.zeros((n, 6, 32), np.float32); full[:, 0, 0] = 1; full[5, 0, 0] = 0; full[np.arange(n), 1, [6, 5, 5, 5, 3, 6]] = 1  # slash, direct, bounced, recalled, the map, and one that is his
     def pays(who):
         s = np.zeros_like(full); s[who] = full[who]; e._was_back[:, 0] = np.arange(n) == 3
