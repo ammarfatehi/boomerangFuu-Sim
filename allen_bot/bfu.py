@@ -81,6 +81,8 @@ HELP = {
   # INIT = "pc:~/src/.../start.pt", ENT = 0.01: any setting of xs.sh, in capitals
   # RESUME = 1: goes on where a run of another folder or machine stopped (D291). First `bfu start PLAN --check`, then put its resume.pt and metrics.jsonl, without final.pt, into runs/xs/ARM_SEED of the new folder, then start
 
+  # style_every = 10_000_000          # practice bots, row 225: every run trains so far, is looked at, and goes on only if it still has the style its arm names: style = "bounce many far open".
+                                      # Needs INIT, score = false. After each step it goes to the end of the line. The nets: stages/RUN_10M.pt; `bfu league stages PLAN` puts those that kept their style into the league
   # more = "L85 +5.1, margin 8.0: close, and it decides the recipe"     # only when seeds are added: 2 seeds an arm come first (see below)
   [arms.L90]                          # the first arm is the one the others are compared with. Its runs: L90_7, L90_8
   seeds = [7, 8]
@@ -127,6 +129,7 @@ Builds the viewer of origin/main, puts it and the server on the laptop (~/src/bf
 --check: only says which commit the laptop has and what it lacks. Never copy single files there by hand: until 2026-12-31 nothing said which version it was, and it stood 8 days still.""",
     "league": """bfu league                      shows the list, and copies what a machine lacks
 bfu league add NAME=laptop:~/src/bfu-x/n/NET.pt --box "slash many close open" [--gen 0] [--win 61] [--flagship] [--replaces RW_35,RW_44 --why "85 against 48 over the three main bots"]
+bfu league stages PLAN [--gen 3]   every net of a plan with style_every that kept its style, as G3_SMCO_10, G3_SMCO_20 ... (row 225). Call it as often as you like: only the new ones
 
 --replaces: a bot that ended in another box than it was made for and is better there than those who hold it takes their place (D287). Same box, same rounds, 5 points or more. They go to [out]; no file is deleted.
 allen_bot/league.toml is the only list: [pool] league = 1 in a plan stands for everybody in it. The nets lie in ~/.bfu/league on both machines. The tournament bots (Ian, Ammar, Chiraag) are the test and are refused.""",
@@ -285,15 +288,15 @@ def read_plan(f: str | Path) -> dict:
 
 def plan_of(d: dict) -> dict:
     """A plan file, checked and written out: every run with all its settings"""
-    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut", "title", "about", "metas", "more", "keep_best_at", "keep_best"}
+    known = {"name", "where", "why", "idea", "steps", "stop_at", "test", "pool", "all", "arms", "score", "trial", "cut", "title", "about", "metas", "more", "keep_best_at", "keep_best", "style_every"}
     if odd := set(d) - known:
         raise Bad(f"a plan has no {', '.join(sorted(odd))}; it has {', '.join(sorted(known))}")
     if miss := [k for k in ("name", "where", "why", "steps", "pool", "arms", "title", "about") if not d.get(k)]:
         raise Bad(f"the plan says nothing about: {', '.join(miss)}")
     if not re.fullmatch(r"[a-z][a-z0-9_]{1,19}", d["name"]):
         raise Bad("name: small letters, digits and _, at most 20: it becomes the folder")
-    says = {k: {x: a[x] for x in ("title", "about") if a.get(x)} for k, a in d["arms"].items()}
-    for k, x, most in [("title", d["title"], 60), ("about", d["about"], 160), *((f"[arms.{k}] {x}", t, 160 if x == "about" else 60) for k, a in says.items() for x, t in a.items())]:
+    says = {k: {x: a[x] for x in ("title", "about", "style") if a.get(x)} for k, a in d["arms"].items()}
+    for k, x, most in [("title", d["title"], 60), ("about", d["about"], 160), *((f"[arms.{k}] {x}", t, 160 if x == "about" else 60) for k, a in says.items() for x, t in a.items() if x != "style")]:
         if not isinstance(x, str) or not 4 <= len(x) <= most or re.search(r"\bD\d{2,}|\brow \d|--[a-z]|_\w+=", x):
             raise Bad(f"{k}: for Allen's page, 4 to {most} characters in plain words, without log numbers and flags. Those belong in why")
     if d.get("metas") and (miss := [k for k, a in says.items() if "title" not in a]):
@@ -335,7 +338,7 @@ def plan_of(d: dict) -> dict:
     for arm, a in d["arms"].items():
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", arm) or arm.startswith("TRY"):
             raise Bad(f"[arms.{arm}] letters, digits and _ only")
-        env, args, drop = part(f"arms.{arm}", a, ("seeds", "pool", "title", "about"))
+        env, args, drop = part(f"arms.{arm}", a, ("seeds", "pool", "title", "about", "style"))
         seeds = a.get("seeds")
         if not seeds or not all(isinstance(s, int) for s in seeds) or len(set(seeds)) < len(seeds):
             raise Bad(f"[arms.{arm}] seeds = [1, 2, ...], each once")
@@ -375,6 +378,12 @@ def plan_of(d: dict) -> dict:
         raise Bad(f"keep_best_at = 3_000_000: 2 to {MOST_SEEDS} seeds of ONE arm train that far (whole millions, less than the run's end), then only the best goes on. Not for comparing two recipes: it hides what a recipe does")
     if (few := d.get("keep_best")) is not None and (type(few) is not int or not at or not 1 <= few < len(runs)):
         raise Bad("keep_best = 2: how many of the seeds go on after keep_best_at, fewer than there are")
+    if every := d.get("style_every"):  # row 225
+        from_ = [n for n, r in runs.items() if not r["env"].get("INIT")]
+        if type(every) is not int or every % 1_000_000 or not 1_000_000 <= every <= d["steps"] or d["steps"] % every or at or d.get("stop_at") or d.get("score") is not False or from_:
+            raise Bad("style_every = 10_000_000: whole millions, a whole number of them in steps, every arm with an INIT (whose style it keeps), score = false, and no stop_at or keep_best_at")
+        if odd := [k for k in d["arms"] if not re.fullmatch(r"(slash|direct|bounce|recall|return|map) (many|few) (close|far) (open|wall)", says[k].get("style", ""))]:
+            raise Bad(f'[arms.{odd[0]}] style = "bounce many far open": what it is paid for, which is looked at every {every:,} steps')
     test = d.get("test", [])
     if len(d["arms"]) > 1 and not test:
         raise Bad('with two arms the plan must say what the test is: test = ["--gae-lambda"]. Everything else has to be the same in both')
@@ -385,7 +394,7 @@ def plan_of(d: dict) -> dict:
         if odd := set(score) - set(SCORE):
             raise Bad(f"[score] {', '.join(odd)}: unknown, it has {', '.join(SCORE)}")
         score = {**SCORE, **score}
-    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), title=d["title"], about=d["about"], metas=bool(d.get("metas")), says=says, runs=runs, score=score or None, more=str(d.get("more", "")), keep_best_at=d.get("keep_best_at"), keep_best=few)
+    return dict(name=d["name"], where=d["where"], why=d["why"], steps=int(d["steps"]), stop_at=d.get("stop_at"), test=test, arms=list(d["arms"]), trial=int(d.get("trial", 150_000)), cut=d.get("cut", True), title=d["title"], about=d["about"], metas=bool(d.get("metas")), style_every=every, says=says, runs=runs, score=score or None, more=str(d.get("more", "")), keep_best_at=d.get("keep_best_at"), keep_best=few)
 
 
 def _league():
@@ -938,7 +947,7 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("game")
     p.add_argument("--check", action="store_true")
     p = sub.add_parser("league")
-    p.add_argument("what", nargs="?", choices=("show", "add"), default="show")
+    p.add_argument("what", nargs="?", choices=("show", "add", "stages"), default="show")
     p.add_argument("net", nargs="?")
     p.add_argument("--box")
     p.add_argument("--gen", type=int, default=0)

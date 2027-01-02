@@ -95,3 +95,15 @@ def test_a_real_match_is_counted(tmp_path, monkeypatch):
     assert q["rounds"] > 5 and q["ticks"] > 5000 and q["dashes"] > 20 and q["won"] + q["drawn"] <= q["rounds"]
     assert q["game_kills"] >= 2 and len(q["kills"]) == q["game_kills"]  # each kill in one box, none in two
     assert all(w in B.WEAPONS and d >= 0 and 0 <= s <= 1 and b in (True, False) for w, d, s, b in q["kills"])
+
+def test_a_style_is_lost_only_when_it_had_it():
+    def bot(dashes=40, **share):
+        return dict(dashes=dashes, kinds={w: dict(n=share.get(w, 0) * 3, share=share.get(w, 0), close=10, wall=10) for w in B.KINDS})
+    old = bot(bounce=30, direct=60, slash=10)
+    say = lambda r, style="bounce many far open": B.strays(style, old, r)
+    assert not say(old) and not say(bot(bounce=70, direct=20, slash=10))  # more of it is no loss, though the first weapon is another one now
+    assert "half" in say(bot(bounce=12, direct=80))[0] and "only" in say(bot(bounce=2, direct=90))[0]
+    assert say(bot(dashes=15, bounce=30, direct=60)) == ["dashes 40 -> 15"] and not say(bot(dashes=22, bounce=30, direct=60))  # over the line, but inside the luck
+    assert not say(bot(bounce=30, direct=60), "bounce few far open") and say(bot(slash=70, direct=30), "direct many far open") == ["kills mostly by slash, no longer by direct (60% -> 30%)"]
+    far = bot(bounce=30, direct=60); far["kinds"]["bounce"]["close"] = 90
+    assert say(far) == ["close 10 -> 90"]

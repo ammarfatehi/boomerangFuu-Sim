@@ -1,5 +1,5 @@
 """How does a net fight, and is it still the bot it was? The five-column grid of D266 (weapon, dashes, distance, walls), counted by the training's own `box_` rewards, so that the count and the pay cannot disagree.
-   python -m allen_bot.boxes PROCS OUT.json PARENT.pt NET.pt [NET.pt ..] [--foes past:NET.pt ..] [--steps 1200] [--seeds 11] [--maps rooms,maze,enclosed]
+   python -m allen_bot.boxes PROCS OUT.json PARENT.pt NET.pt [NET.pt ..] [--foes past:NET.pt ..] [--steps 1200] [--seeds 11] [--maps rooms,maze,enclosed] [--style "bounce many far open"]
 The parent comes first. For every other net: its box, how strong it is, and whether it KEEPS its parent's style. `bfu style PLAN` calls this.
 Four foes that fight unlike each other, not PC_s55 alone, whom the boxes in league.toml are measured against (that box is shown too): Edge bot 2 killed PC_s55 with the map in 49% of its kills and ten others in 28% (D269)."""
 import argparse
@@ -133,6 +133,24 @@ def lost(parent: dict, r: dict) -> list[str]:
     return out
 
 
+def strays(style: str, parent: dict, r: dict) -> list[str]:
+    """Row 225: what a net has lost of the style it is paid for; empty: it keeps it. Not `lost`, which asks for the parent's own first weapon: a bounce thrower whose parent killed more by straight
+    throws would be lost the moment it bounces most. What the parent did not have either is not lost."""
+    w, dashes, far, wall = style.split()
+    a, b = parent["kinds"][w], r["kinds"][w]
+    top = lambda x: max(x["kinds"], key=lambda k: x["kinds"][k]["share"])
+    out = [] if b["n"] >= 10 else [f"only {b['n']} kills by {w}"]
+    if top(parent) == w != top(r):
+        out.append(f"kills mostly by {top(r)}, no longer by {w} ({a['share']:.0f}% -> {b['share']:.0f}%)")
+    elif b["share"] < HALF * a["share"]:
+        out.append(f"kills by {w} less than half as much as its parent ({a['share']:.0f}% -> {b['share']:.0f}%)")
+    for k, high, x, y in (("dashes", dashes == "many", parent["dashes"], r["dashes"]), ("close", far == "close", a["close"], b["close"]), ("wall", wall == "wall", a["wall"], b["wall"])):
+        line, slack = LINES[k]
+        if (x >= line) == high != (y >= line) and abs(y - line) > slack:
+            out.append(f"{k} {x:.0f} -> {y:.0f}")
+    return out
+
+
 def pick(parent: dict, kids: dict[str, dict]) -> str | None:
     """the strongest net that keeps the style, if one of them is stronger than the parent"""
     ok = {n: r for n, r in kids.items() if not lost(parent, r)}
@@ -143,7 +161,7 @@ def pick(parent: dict, kids: dict[str, dict]) -> str | None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("procs", type=int); ap.add_argument("out"); ap.add_argument("nets", nargs="+")
-    ap.add_argument("--foes", nargs="+", default=FOES); ap.add_argument("--steps", type=int, default=1200); ap.add_argument("--seeds", type=int, nargs="+", default=[11]); ap.add_argument("--envs", type=int, default=32); ap.add_argument("--maps", help="instead of the six that the boxes of league.toml are counted on")
+    ap.add_argument("--foes", nargs="+", default=FOES); ap.add_argument("--steps", type=int, default=1200); ap.add_argument("--seeds", type=int, nargs="+", default=[11]); ap.add_argument("--envs", type=int, default=32); ap.add_argument("--maps", help="instead of the six that the boxes of league.toml are counted on"); ap.add_argument("--style", help="what the nets are paid for: says in OUT.json what each has lost of it (strays)")
     a = ap.parse_args()
     os.environ["ALLEN_ARENAS"] = a.maps or os.environ.get("ALLEN_ARENAS", MAPS); os.environ.setdefault("ALLEN_MENU_OPEN", "0"); os.environ.setdefault("ALLEN_RUST_BOTS", "1")
     foes = [f.replace("~", str(Path.home()), 1) for f in a.foes]
@@ -166,6 +184,10 @@ def main() -> None:
         name = f"{Path(n).parent.name}/{Path(n).stem}"[-24:]
         print(f"{name:24s} {r['win']:4.0f}%  {r['box']:26s} " + " ".join(f"{r['share'][w]:5.0f}" + f"   ({r['button']:3.0f}%)" * (w == "recall") for w in WEAPONS) + f" | {r['dashes']:5.0f} {r['close']:5.0f} {r['wall']:4.0f} | {r['rounds']:4d}   | {r['first']:24s} "
               + ("parent" if n not in kids else "LOST: " + "; ".join(gone) if gone else "keeps its style" + ("  <- THE ONE" if n == best else "")))
+    if a.style:
+        for n in kids:
+            R[n]["strays"] = strays(a.style, parent, R[n])
+            print(f"{Path(n).stem}: {'LOST: ' + '; '.join(R[n]['strays']) if R[n]['strays'] else 'keeps'} {a.style}")
     if kids:
         print(f"PICK {best}" if best else "PICK none: the parent stays")
     Path(a.out).expanduser().write_text(json.dumps(dict(parent=nets[0], pick=best, nets=R), indent=1), encoding="utf-8")

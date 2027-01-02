@@ -1,0 +1,90 @@
+name  = "gen3pc"
+where = "pc"
+title = "Gen 3, masters of their style, first half"
+about = "Each practice bot trains up to 200M steps. Every 10M we look at its style: lost means it ends there, kept means that version joins the league."
+metas = true
+why   = "D317, row 225 (Allen): every playstyle up to 200M, a checkpoint every 10M, pruned when the style is lost, every checkpoint that keeps it into the league. Recipe of Gen 2 (D298), other opponents"
+idea  = 225
+steps = 200_000_000
+style_every = 10_000_000
+test  = ["--bias", "--init", "--start-recalls"]
+trial = 40_000
+cut   = false                       # Allen: as long as it keeps its style
+score = false
+
+[pool]                              # half of the time L300_12 (each the mean of three saves), three eighths the other big nets, one eighth the practice bots: one opponent alone would be learned by heart in 200M
+"past:pc:~/nets_gen3/L300_300.pt" = 4
+"past:pc:~/nets_gen3/L300_250.pt" = 2
+"past:pc:~/nets_gen3/L300_200.pt" = 2
+"past:laptop:~/.bfu/league/flag_new.pt" = 1
+"past:laptop:~/.bfu/league/flag2.pt" = 1
+"past:laptop:~/.bfu/league/flag4x.pt" = 1
+"past:laptop:~/.bfu/league/flag4xb.pt" = 1
+"past:laptop:~/.bfu/league/flag2g.pt" = 1
+"past:laptop:~/.bfu/league/flag3g.pt" = 1
+practice = 0.21
+
+[all]
+NAV = 0
+LAMBDA = 0.95
+PREFLIGHT = "warn"
+ALLEN_LOOSE = 0                     # the router's rule that L300_12 and Gen 2 trained with (before D314); the looks at the style have it too
+ARENAS = "rooms,maze,enclosed"
+args = "--lr-max 0.001 --dash-right --shaping-anneal 0.02 --reward kill=0.1 win=0 death=-0.15 unarmed_death=0 throw_cost=0 parry=0 w_armed=0 w_aim=0 w_danger=0 w_nav=0"   # shaping-anneal pays nothing here, the critic sees it: done after 4M, as in Gen 2
+drop = ["--foresee"]                # a kill has to pay .5 or more for it
+
+[arms.W_SMCO]
+title = "Slasher, many dashes, up close"
+style = "slash many close open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_SMCO.pt"
+args = "--bias box_slash_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.W_DMCO]
+title = "Straight thrower, many dashes, up close"
+style = "direct many close open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_DMCO.pt"
+args = "--bias box_direct_close_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.W_BMFO]
+title = "Bounce thrower, many dashes, from afar"
+style = "bounce many far open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_BMFO.pt"
+args = "--bias box_bounce_far_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.W_CR_many]
+title = "Recaller, many dashes, up close"
+style = "recall many close open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_CR_many.pt"
+args = "--bias box_recall_close_open=0.9 pace_many=1 pace_now=0.4 --start-recalls"
+
+[arms.W_SA_118]
+title = "Slasher, few dashes, up close"
+style = "slash few close open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_SA_118.pt"
+args = "--bias box_slash_close_open=0.9 pace_few=1 pace_now=0.4"
+
+[arms.W_WT_near]
+title = "Straight thrower, few dashes, up close, at walls"
+style = "direct few close wall"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_WT_near.pt"
+args = "--bias box_direct_close_wall=0.9 pace_few=1 pace_now=0.4"
+
+[arms.W_ST_far]
+title = "Kills as it flies back, many dashes, from afar"
+style = "return many far open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_ST_far.pt"
+args = "--bias box_return_far_open=0.9 pace_many=1 pace_now=0.4"
+
+[arms.W_RB_few]
+title = "Kills as it flies back, few dashes, up close"
+style = "return few close open"
+seeds = [1]
+INIT = "laptop:~/.bfu/league/G2_RB_few.pt"
+args = "--bias box_return_close_open=0.9 pace_few=1 pace_now=0.4"

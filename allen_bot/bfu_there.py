@@ -310,7 +310,7 @@ def report(hours: float = 24) -> dict:
             if not f or now - max(f) > hours * 3600 or (d.parents[2].name, d.name) in seen or d.name in alive or not (d / "manifest.txt").exists() or re.search(r"stopped|refused|old|bak", d.name) or d.parents[2].name.startswith("bfu-test-") or "everything fits together" in tail(d / "train.log", 300):
                 continue  # the last three: moved aside by hand, a folder of `bfu test`, a look before the trials (Speed 12)
             said = " ".join(tail(d / "STOPPED.txt", 300).split())
-            early = said if re.match(r"GOOD|clearly worse", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
+            early = said if re.match(r"GOOD|clearly worse|style lost", said) else ""  # earlystop.py, curvewatch.py: the run gave its answer early
             ok = (d / "final.pt").exists() and not (d / "STOPPED.txt").exists() or bool(early)
             g = [x for x in tail(d / "preflight.txt", 20000).splitlines() if re.match(r"FAIL |GATE FAIL|.*ERROR", x) and "directions do the same" not in x and "offered in" not in x]  # those two: true of every net with a menu
             out["ended"].append(dict(name=d.name, folder=d.parents[2].name, ok=ok, early=early, at=max(f), why="" if ok else why_ended(d), step=(numbers(d) or {}).get("step", 0), check="; ".join(x[:110] for x in g[-2:])))
@@ -614,7 +614,7 @@ class Runner:
             return self.fail("; ".join(x))
         if self.p.get("keep_best_at") and load(Path("out/pick.json")):  # chosen already, and this plan goes on
             self.p["trial"] = 0
-        out = {n: why for n in self.p["runs"] if self.p.get("cut", True) and (why := cut_for(Path("runs/xs") / n))}
+        out = {n: why for n in self.p["runs"] if (self.p.get("cut", True) or self.p.get("style_every")) and (why := cut_for(Path("runs/xs") / n))}
         todo = {n: r for n, r in self.p["runs"].items() if n not in out and not ((Path("runs/xs") / n / "final.pt").exists() and not (Path("runs/xs") / n / "STOPPED.txt").exists())}
         for n in self.p["runs"]:
             if n not in todo:
@@ -625,6 +625,8 @@ class Runner:
             return self.fail(bad)
         if todo and self.p["trial"] and (bad := self.trials(want)):
             return self.fail(bad)
+        if self.p.get("style_every"):
+            return self.in_stages(want)
         on = {}
         if self.p.get("keep_best_at"):
             if bad := self.best_of(want):
@@ -658,6 +660,79 @@ class Runner:
         if self.p.get("score") and (bad := self.score()):
             return self.fail(bad)
         self.tell("done", "all done" + (f", {'not the best, ended early' if self.p.get('keep_best_at') else 'cut as clearly worse'}: {', '.join(gone)}" if gone else "") + (f", judge them: bfu judge {self.p['name']}" if self.p.get("score") else ""))
+        return 0
+
+    def in_stages(self, want: dict) -> int:
+        """Row 225 (Allen, 2027-01-01: "checkpoints at every 10 million steps. And at each checkpoint, we should check if the bot is keeping its playstyle. And if it's not, we prune the training"):
+        every run trains `style_every` further, then asks for its place in the line again, behind all others; meanwhile boxes.py looks whether it still has the style its arm names. A style counts as lost
+        only if a second look with other rounds says so too. Each net that keeps it stays as stages/RUN_10M.pt; `bfu league stages PLAN` puts them in. out/stages.json: what came out."""
+        every, steps, runs, f, jobs = self.p["style_every"], self.p["steps"], self.p["runs"], Path("out/stages.json"), {}
+        Path("stages").mkdir(exist_ok=True)
+        book = {n: load(f).get(n, []) for n in runs}
+        net = lambda n, at: Path("stages") / f"{n}_{at // 1_000_000}M.pt"
+        fate = lambda n, **k: (self.s["runs"][n].update(**k), self.tell())
+
+        def train(n: str) -> None:
+            at, d = (book[n][-1]["at"] if book[n] else 0) + every, Path("runs/xs") / n
+            if at > steps:
+                return fate(n, state="done", why="")
+            if (d / "final.pt").exists() and not net(n, at).exists() and (numbers(d) or {}).get("step", 0) >= at:  # this runner died before it put the net away
+                shutil.move(d / "final.pt", net(n, at))
+            if net(n, at).exists():  # trained already, and the plan was started again before the look
+                return look(n, at, 0)
+            go_on = {"RESUME": "1"} if (d / "resume.pt").exists() else {}
+            fate(n, state="in line", why="")
+            jobs[n] = self.go(n, {**runs[n], "args": _without(runs[n]["args"], "--stop-at") + ["--stop-at", str(at)]}, steps, GATE_LATER="1", **go_on, **({"PREFLIGHT": "off"} if book[n] else {})), at, None
+
+        def look(n: str, at: int, nth: int) -> None:
+            e, out = runs[n]["env"], f"out/style_{n}_{at // 1_000_000}M_{nth}.json"
+            cmd = STAGE.format(run=n, out=out, parent=e["INIT"], net=net(n, at).as_posix(), seeds=" ".join(str(11 + 2 * nth + i) for i in (0, 1)), maps=e.get("ARENAS", "rooms,maze,enclosed"), style=self.p["says"][runs[n]["arm"]]["style"])
+            env = {**os.environ, "PYTHONPATH": ".", "OMP_NUM_THREADS": "1", "RAYON_NUM_THREADS": "1", "CUDA_VISIBLE_DEVICES": "", "PATH": f"{VENV}/bin:{os.environ['PATH']}", **{k: str(v) for k, v in e.items() if k.startswith("ALLEN_")}}
+            with open(f"out/style_{n}.log", "a") as log:
+                jobs[n] = subprocess.Popen(["bash", "-c", cmd], env=env, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL), at, (nth, out)
+
+        self.tell("runs", f"{len(runs)} runs in steps of {every / 1e6:g}M, each as long as it keeps its style")
+        bad = []
+        for n in runs:
+            if self.s["runs"][n]["state"] != "cut":
+                train(n)
+                time.sleep(3)
+        while jobs:
+            time.sleep(3)
+            for n, (p, at, seen) in list(jobs.items()):
+                if p.poll() is None:
+                    continue
+                del jobs[n]
+                d = Path("runs/xs") / n
+                if seen is None:
+                    if p.returncode or not (d / "final.pt").exists() or (x := not_as_asked(want[n]["flags"], got(n))):
+                        bad.append(n)
+                        fate(n, state="failed", why=why_ended(d) if p.returncode or not (d / "final.pt").exists() else "; ".join(x))
+                        continue
+                    (shutil.copy if at + every > steps else shutil.move)(d / "final.pt", net(n, at))  # with a final.pt a run counts as finished
+                    look(n, at, 0)
+                    continue
+                r = next((v for k, v in load(Path(seen[1])).get("nets", {}).items() if Path(k).name == net(n, at).name), None)
+                if p.returncode or r is None:
+                    bad.append(n)
+                    fate(n, state="failed", why=f"the look at its style broke: {' '.join(tail(Path(f'out/style_{n}.log'), 400).split())[-250:]}")
+                    continue
+                if r["strays"] and seen[0] == 0:
+                    look(n, at, 1)
+                    continue
+                book[n].append(dict(at=at, net=net(n, at).as_posix(), lost=r["strays"], box=r["box"], win=r["win"], kills=r["kills"], kinds=r["kinds"], dashes=r["dashes"]))
+                save(f, book)
+                if r["strays"]:
+                    why = f"{LOST} at {at / 1e6:g}M: {'; '.join(r['strays'])}"
+                    (d / "STOPPED.txt").write_text(why + "\n")
+                    fate(n, state="cut", why=why)
+                    self.tell(say=f"{n}: {why}")
+                else:
+                    self.tell(say=f"{n}: keeps its style at {at / 1e6:g}M, {r['win']:.0f}% won against the four")
+                    train(n)
+        if bad:
+            return self.fail("; ".join(f"{n} {self.s['runs'][n].get('why')}" for n in bad))
+        self.tell("done", f"all done: {sum(not x['lost'] for b in book.values() for x in b)} nets kept their style, {sum(k['state'] == 'cut' for k in self.s['runs'].values())} of {len(runs)} runs ended early")
         return 0
 
     def best_of(self, want: dict) -> str:
@@ -757,6 +832,12 @@ def scorers() -> int:
     return getattr(queue(), "MANY", 4) if MAC else 4
 
 
+LOST = "style lost"  # how STOPPED.txt begins when a run ended at a look at its style
+STAGE = r"""P=$(python3 -I allen_bot/trainq.py take check style_{run} --pid $$ --total 0); [[ $P =~ ^[1-9]$ ]] || P=2
+trap 'python3 -I allen_bot/trainq.py give check --pid $$ > /dev/null' EXIT
+python -W ignore -m allen_bot.boxes $P {out} {parent} {net} --seeds {seeds} --maps {maps} --style '{style}'"""  # the parent plays again each time: the same dice, and its own numbers stand beside
+
+
 JUDGES = ("GA_walk", "SA_119")  # of the league: the early sign was measured against these two (D284)
 
 
@@ -769,7 +850,7 @@ def best_seen(seen: dict[str, dict], few: int = 0) -> str | list[str]:
 def cut_for(d: Path) -> str:
     """Why curvewatch.py ended this run, or "" """
     said = " ".join(tail(d / "STOPPED.txt", 300).split())
-    return said if said.startswith("clearly worse") else ""
+    return said if said.startswith(("clearly worse", LOST)) else ""
 
 
 def _without(args: list[str], flag: str) -> list[str]:

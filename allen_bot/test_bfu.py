@@ -547,3 +547,56 @@ def test_a_net_is_scored_with_the_settings_it_trained_with(tmp_path, monkeypatch
     r = there.Runner.__new__(there.Runner); r.p, r.s = {**q, "name": "p", "score": dict(vs="a", rounds=12, seed=1, procs=2, average=1)}, dict(runs={n: dict(state="done") for n in names}); r.tell = lambda *a, **k: None
     assert r.score() == "" and said == [([f"nets/x/{names[0]}.pt", f"nets/x/{names[2]}.pt"], None), ([f"nets/x/{names[1]}.pt"], "0")]
     assert set(there.load(Path(r.s["scores"]))) == {f"{n} vs a" for n in names}
+
+STAGED = dict(steps=30_000_000, style_every=10_000_000, score=False, cut=False, metas=True, test=["--bias", "--init"],
+              arms={"W_A": dict(title="Slasher", style="slash many close open", seeds=[1], INIT="laptop:~/a.pt", args="--bias box_slash_close_open=0.9"),
+                    "W_B": dict(title="Bouncer", style="bounce many far open", seeds=[1], INIT="laptop:~/b.pt", args="--bias box_bounce_far_open=0.9")})
+
+
+def test_a_plan_in_steps_names_every_style():
+    p = plan(**STAGED)
+    assert p["style_every"] == 10_000_000 and p["says"]["W_B"]["style"] == "bounce many far open"
+    for bad in (dict(style_every=7_000_000), dict(style_every=500_000), dict(stop_at=10_000_000), dict(score={})):
+        with pytest.raises(bfu.Bad, match="style_every"):
+            plan(**{**STAGED, **bad})
+    for k, v in dict(style="bounce often", INIT=None).items():
+        a = json.loads(json.dumps(STAGED["arms"])); a["W_B"].pop(k); a["W_B"] |= {k: v} if v else {}
+        with pytest.raises(bfu.Bad, match="style"):
+            plan(**{**STAGED, "arms": a})
+
+
+def test_a_run_goes_on_as_long_as_it_keeps_its_style(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(there, "RUNS", tmp_path / "r"); monkeypatch.setattr(there.time, "sleep", lambda s: None); (tmp_path / "out").mkdir()
+    went, looks, strays = [], [], {("W_A_1_10M", 0), ("W_B_1_20M", 0), ("W_B_1_20M", 1)}  # A slips once and the second look takes it back, B is lost at 20M
+
+    def go(self, n, r, total, **more):
+        went.append((n, int(there.flags(r["args"])["--stop-at"]) // 10**6, total // 10**6, more.get("RESUME"), more.get("PREFLIGHT")))
+        d = tmp_path / "runs/xs" / n; d.mkdir(parents=True, exist_ok=True); (d / "final.pt").write_text(str(went[-1][1])); (d / "resume.pt").write_text("x")
+        return real([sys.executable, "-c", ""])
+    real = subprocess.Popen
+
+    def popen(cmd, **k):
+        net, out = re.search(r"stages/(\S+)\.pt", cmd[2]).group(1), re.search(r"out/\S+\.json", cmd[2]).group(0)
+        nth = int(out[-6]); looks.append((net, nth)); assert re.search(r"--style '(slash many close|bounce many far) open'", cmd[2])
+        gone = ["dashes 36 -> 10"] if (net, nth) in strays else []
+        (tmp_path / out).write_text(json.dumps(dict(nets={"/p.pt": {}, f"stages/{net}.pt": dict(strays=gone, box="b", win=50, kills=100, kinds={}, dashes=30)})))
+        return real([sys.executable, "-c", ""])
+    for k, f in dict(go=go, look=lambda s, w: "", trials=lambda s, w: "").items():
+        monkeypatch.setattr(there.Runner, k, f)
+    monkeypatch.setattr(there, "asked", lambda p: {n: dict(missing=[], error="", flags={}) for n in p["runs"]}); monkeypatch.setattr(there, "got", lambda n: {}); monkeypatch.setattr(there.subprocess, "Popen", popen)
+    monkeypatch.setattr(there, "queue", lambda: type("Q", (), dict(processes=staticmethod(lambda: {os.getpid(): (1, 0.0, "x")}))))
+    p = json.loads(json.dumps(plan(**STAGED))); r = there.Runner(p); assert r.run() == 0
+    assert sorted(x[:2] for x in went) == [("W_A_1", 10), ("W_A_1", 20), ("W_A_1", 30), ("W_B_1", 10), ("W_B_1", 20)] and {x[2] for x in went} == {30}
+    assert {x[3:] for x in went if x[1] == 10} == {(None, None)} and {x[3:] for x in went if x[1] > 10} == {("1", "off")}
+    assert ("W_A_1_10M", 1) in looks and ("W_A_1_20M", 1) not in looks
+    assert r.s["runs"]["W_A_1"]["state"] == "done" and r.s["runs"]["W_B_1"]["state"] == "cut" and "style lost at 20M" in r.s["runs"]["W_B_1"]["why"] and there.cut_for(tmp_path / "runs/xs/W_B_1").startswith("style lost")
+    assert (tmp_path / "runs/xs/W_A_1/final.pt").exists() and (tmp_path / "stages/W_A_1_20M.pt").read_text() == "20"
+    book = json.loads((tmp_path / "out/stages.json").read_text())
+    went.clear(); assert there.Runner(p).run() == 0 and not went  # the same plan again: nothing left
+    book["W_A_1"] = book["W_A_1"][:1]; (tmp_path / "out/stages.json").write_text(json.dumps(book)); (tmp_path / "runs/xs/W_A_1/final.pt").unlink(); (tmp_path / "stages/W_A_1_30M.pt").unlink()
+    looks.clear(); r = there.Runner(p); assert r.run() == 0 and looks[0] == ("W_A_1_20M", 0) and [x[:2] for x in went] == [("W_A_1", 30)]  # 20M was trained, its look was not made yet
+    L = bfu._league(); runs = {n: dict(arm=x["arm"], style=p["says"][x["arm"]]["style"]) for n, x in p["runs"].items()}
+    new = L.from_stages("x", 3, runs, json.loads((tmp_path / "out/stages.json").read_text()), {"G3_A_10"})
+    assert [x[0] for x in new] == ["G3_A_20", "G3_A_30", "G3_B_10"] and new[2][1:] == ("~/src/bfu-x/stages/W_B_1_10M.pt", 'gen = 3, box = "bounce many far open", ')
+    s = L.with_line(L.LIST.read_text(encoding="utf-8"), "meta", f'G9_A_20 = {{ {new[0][2]}sum = "{"0" * 16}" }}\n')
+    f = tmp_path / "l.toml"; f.write_text(s, encoding="utf-8"); assert set(L.read(f)) == set(L.read()) | {"G9_A_20"} and L.read(f)["G9_A_20"]["kind"] == "meta"

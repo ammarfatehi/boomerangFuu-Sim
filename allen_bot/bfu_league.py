@@ -107,7 +107,56 @@ def replaced(s: str, new: str, old: list[str], box: str, why: str) -> str:
     return s
 
 
+def with_line(s: str, kind: str, row: str) -> str:
+    """The text of league.toml with one more line under [kind]"""
+    head = f"[{kind}]\n"
+    i = s.index(head) + len(head)
+    j = s.find("\n[", i)
+    j = len(s) if j < 0 else j + 1
+    return s[:j].rstrip("\n") + "\n" + row + ("\n" + s[j:] if j < len(s) else "")
+
+
+def put_in(n: str, m: str, path: str, says: str, kind: str, B) -> None:
+    """One net onto both machines, and its line into league.toml. says: what stands there before its sum"""
+    b = B.fetch(m, path)
+    for k in B.MACHINES:
+        B.put(k, f"{AT}/{n}.pt", b)
+    LIST.write_text(with_line(LIST.read_text(encoding="utf-8"), kind, f'{n} = {{ {says}sum = "{hashlib.sha256(b).hexdigest()[:16]}" }}\n'), encoding="utf-8")
+    read()
+
+
+def from_stages(plan: str, gen: int, runs: dict, book: dict, have: set[str]) -> list[tuple[str, str, str]]:
+    """Row 225 (Allen, 2027-01-01: "every single checkpointed bot can be added into our league"): (name, file, what it is) of every net of a plan with style_every that kept its style and is not in yet"""
+    out = []
+    for n, looks in book.items():
+        for x in looks:
+            name = f"G{gen}_{re.sub(r'^[A-Z]_', '', runs[n]['arm'])}_{x['at'] // 1_000_000}"
+            if not x["lost"] and name not in have:
+                out.append((name, f"~/src/bfu-{plan}/{x['net']}", f'gen = {gen}, box = "{runs[n]["style"]}", '))
+    return out
+
+
+def stages(plan: str, gen: int, B) -> int:
+    import json
+    m, _ = B.find_plan(plan)
+    p = json.loads(B.fetch(m, f"~/src/bfu-{plan}/plan.json"))
+    if not p.get("style_every"):
+        raise B.Bad(f"{plan} does not train in steps (style_every)")
+    book = json.loads(B.fetch(m, f"~/src/bfu-{plan}/out/stages.json"))
+    runs = {n: dict(arm=r["arm"], style=p["says"][r["arm"]]["style"]) for n, r in p["runs"].items()}
+    new = from_stages(plan, gen, runs, book, set(read()) | set(tomllib.loads(LIST.read_text(encoding="utf-8")).get("out", {})))
+    for n, path, says in new:
+        put_in(n, m, path, says, "meta", B)
+        print(f"in: {n}", flush=True)
+    print(f"{len(new)} new bots from {plan}" + (". Commit allen_bot/league.toml, then `bfu league`" if new else ""))
+    return 0
+
+
 def main(a, B) -> int:
+    if a.what == "stages":
+        if not a.net:
+            raise B.Bad("bfu league stages PLAN [--gen 3]")
+        return stages(a.net, a.gen or 3, B)
     if a.what == "add":
         if not (x := re.fullmatch(r"(\w+)=((?:pc|laptop):.+\.pt)", a.net or "")):
             raise B.Bad("bfu league add NAME=laptop:~/.../net.pt --box \"slash many close open\" [--gen 0] [--win 61] [--flagship]")
@@ -128,12 +177,8 @@ def main(a, B) -> int:
         b = B.fetch(m, path)
         for k in B.MACHINES:
             B.put(k, f"{AT}/{n}.pt", b)
-        row = f'{n} = {{ gen = {a.gen}, ' * (not a.flagship) + f"{n} = {{ " * bool(a.flagship) + (f'box = "{a.box}", ' if a.box else "") + (f"win = {a.win:g}, " if a.win is not None else "") + f'sum = "{hashlib.sha256(b).hexdigest()[:16]}" }}\n'
-        head = f"[{'flagship' if a.flagship else 'meta'}]\n"
-        i = s.index(head) + len(head)
-        j = s.find("\n[", i)
-        j = len(s) if j < 0 else j + 1
-        LIST.write_text(s[:j].rstrip("\n") + "\n" + row + ("\n" + s[j:] if j < len(s) else ""), encoding="utf-8")
+        says = f"gen = {a.gen}, " * (not a.flagship) + (f'box = "{a.box}", ' if a.box else "") + (f"win = {a.win:g}, " if a.win is not None else "")
+        LIST.write_text(with_line(s, "flagship" if a.flagship else "meta", f'{n} = {{ {says}sum = "{hashlib.sha256(b).hexdigest()[:16]}" }}\n'), encoding="utf-8")
         read()
         if old:
             print(f"out, their files stay: {', '.join(old)}")
